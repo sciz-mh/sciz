@@ -36,7 +36,7 @@ export function normalizeEvent (item) {
   const repr = item.repr || ''
   const lines = repr.split('\n').map((l) => l.trimEnd())
   // La première ligne commence par l'horodatage "14/12/2026 10h16:10 " : on le retire pour l'affichage
-  const first = (lines[0] || '').replace(/^\d{2}\/\d{2}\/\d{4} \d{2}h\d{2}:\d{2}\s*/, '')
+  const first = (lines[0] || '').replace(/^\d{2}\/\d{2}\/\d{2,4} \d{2}h\d{2}:\d{2}\s*/, '')
   const type = typeOf(e.sciz_type)
   return {
     id: e.id,

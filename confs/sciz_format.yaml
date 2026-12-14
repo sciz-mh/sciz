@@ -5,7 +5,8 @@
 Réécritures:
   - ['X\s*=\s*(-?\d+)\s*\|?\s*Y\s*=\s*(-?\d+)\s*\|?\s*N\s*=\s*(-?\d+)', '\1/\2/\3']   # position X/Y/N
   - ['\b(\d+)\s+tours?\b', '\1 t.']                                                    # « 2 tours » → « 2 t. »
-  - ['(\w)\(e\)', '\1e']                                                               # « esquivé(e) » → « esquivée »
+  - ['(?m)(\((?!\d+\))[^()\n]*)\)\s*\((?!\d+\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 · ']   # « (1 PA) (px +0) » en fin de ligne → « (1 PA · px +0) » (pas les numéros)
+  - ['(?m)(\((?!\d+\))[^()\n]*)\)\s*\((?!\d+\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 · ']   # 2e passe, pour 3 parenthèses ou plus
 
 Abréviations:
   # Abréviations de la Mountypedia (Mountyhall/Abreviations), appliquées aux notifications et à la Volière.
@@ -84,7 +85,7 @@ Event:
   Attributs:
     Horodatage:
       Attribut: '{o.time}'
-      Format temporel: '%d/%m/%Y %Hh%M:%S'
+      Format temporel: '%d/%m/%y %Hh%M:%S'
     Troll:
       Préfixe: ''
       Attribut: '{o.owner.nom}'
