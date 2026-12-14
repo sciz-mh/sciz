@@ -5,7 +5,7 @@ import { wallMs } from './time'
 export const EVENT_TYPES = [
   { key: 'combat', sciz: 'Combat', label: 'Combats', color: 'ev-combat' },
   { key: 'cdm', sciz: 'Connaissance des Monstres', label: 'CdM', color: 'ev-cdm' },
-  { key: 'aa', sciz: 'Analyse Anatomique', label: 'Analyses', color: 'ev-aa' },
+  { key: 'aa', sciz: 'Analyse Anatomique', label: 'AA', color: 'ev-aa' },
   { key: 'tresor', sciz: 'Trésor', label: 'Trésors', color: 'ev-tresor' },
   { key: 'champi', sciz: 'Champignon', label: 'Champignons', color: 'ev-champi' },
   { key: 'tp', sciz: 'Téléportation', label: 'Portails', color: 'ev-tp' },
