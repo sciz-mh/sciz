@@ -11,6 +11,7 @@ from classes.being import Being
 from classes.being_troll import Troll
 from classes.being_troll_private import TrollPrivate
 from classes.being_mob import Mob
+from classes.being_mob_meta import MetaMob
 from classes.being_mob_private import MobPrivate
 from classes.tresor import Tresor
 from classes.tresor_private import TresorPrivate
@@ -303,14 +304,20 @@ def get_mobs_list():
     data = request.get_json()
     if 'search' not in data:
         return jsonify(message='Une erreur est survenue...'), 400
-    v = sg.flatten(data.get('search'))
-    f = or_(unaccent(cdmEvent.mob_nom).ilike('%' + v + '%'), unaccent(cdmEvent.mob_age).ilike('%' + v + '%'))
-    cdms = sg.db.session.query(cdmEvent).distinct(cdmEvent.mob_nom, cdmEvent.mob_age).filter(f).group_by(Event.id, cdmEvent.id, cdmEvent.mob_nom, cdmEvent.mob_age).all()
-    l = []
-    for cdm in cdms:
-        l.append({'nom': cdm.mob_nom + ' [' + cdm.mob_age + ']', 'blason_uri': cdm.mob.blason_uri})
-    res = jsonify(l)
-    return res, 200
+    # Chaque mot doit apparaître dans le nom ou l'âge (« Gobelin Magique », « gobelin jeune »)
+    words = [w for w in (sg.flatten(p) for p in re.split(r'\W+', data.get('search') or '')) if w]
+    if not words:
+        return jsonify([]), 200
+    # Une ligne par (nom, âge), en ne lisant que event_cdm : charger les CdM complètes
+    # avec leur événement prenait 15 à 40 s quand elles n'étaient pas en cache
+    query = sg.db.session.query(cdmEvent.mob_nom, cdmEvent.mob_age, func.min(cdmEvent.mob_id))
+    for w in words:
+        query = query.filter(or_(unaccent(cdmEvent.mob_nom).ilike('%' + w + '%'), unaccent(cdmEvent.mob_age).ilike('%' + w + '%')))
+    rows = query.group_by(cdmEvent.mob_nom, cdmEvent.mob_age).order_by(cdmEvent.mob_nom, cdmEvent.mob_age).all()
+    # Blasons en une seule requête
+    mob_ids = {r[2] for r in rows if r[2] is not None}
+    blasons = dict(sg.db.session.query(Mob.id, MetaMob.blason_uri).join(MetaMob, Mob.metamob_id == MetaMob.id).filter(Mob.id.in_(mob_ids)).all()) if mob_ids else {}
+    return jsonify([{'nom': nom + ' [' + age + ']', 'blason_uri': blasons.get(mob_id)} for nom, age, mob_id in rows]), 200
 
 @webapp.route('/api/nbCDM', endpoint='get_nb_cdm', methods=('GET',))
 @user_jwt_check
