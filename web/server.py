@@ -448,7 +448,7 @@ def delete_coterie(id):
 @webapp.route('/api/share/invite/<int:id>', endpoint='accept_or_refuse_invite', methods=('DELETE', 'POST'))
 @user_jwt_check
 def accept_or_refuse_invite(id):
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}  # DELETE (refuse) has no body
     coterie = sg.db.session.query(Coterie).get(id)
     if coterie.has_pending_partage(get_jwt_identity()):
         now = datetime.datetime.now()
