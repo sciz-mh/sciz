@@ -198,7 +198,7 @@ await step('Thème, pied de page, puis déconnexion', async () => {
   expect(dark, 'le thème sombre ne s\'applique pas')
   expect(await page.locator('.footer-bar a[href="/conditions"]').count() === 1, 'lien des conditions absent du pied de page')
   await page.locator('.user-chip').click()
-  expect(await page.getByText('Conditions et confidentialité').count() === 0, 'les conditions sont encore dans le menu')
+  expect(await page.locator('.v-overlay').getByText('Conditions et confidentialité').count() === 0, 'les conditions sont encore dans le menu')
   await page.getByText('Déconnexion').click()
   await page.waitForURL(BASE + '/')
   await page.goto(BASE + '/profil')
