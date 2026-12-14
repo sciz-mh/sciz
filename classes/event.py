@@ -3,7 +3,7 @@
 
 # IMPORTS
 from classes.being_troll import Troll
-from sqlalchemy import event, Column, Integer, String, Text, Boolean, DateTime, ForeignKey, PrimaryKeyConstraint
+from sqlalchemy import event, Column, Integer, String, Text, Boolean, DateTime, ForeignKey, PrimaryKeyConstraint, Index
 from sqlalchemy.orm import relationship
 import re, datetime, os
 import modules.globals as sg
@@ -45,6 +45,14 @@ class Event(sg.sqlalchemybase):
 
     # SQL Table Mapping
     __tablename__ = 'event'
+    # Indexes created by hand in production, declared here for new installs (same names)
+    __table_args__ = (
+        Index('event_time_idx', 'time'),
+        # Volière: latest events of a member (classes/coterie.py, get_events)
+        Index('event_owner_time', 'owner_id', 'time', 'id'),
+        # Volière filtered by type: latest events of a member for one type
+        Index('event_owner_type_time', 'owner_id', 'sciz_type', 'time', 'id'),
+    )
     __mapper_args__ = {
         'polymorphic_identity': 'Evénement',
         'polymorphic_on': sciz_type,
