@@ -10,6 +10,8 @@ Réécritures:
   - ['([-+])\d+D\d+\s+(?=\1\d+(?!\w))', '']   # même chose quand SCIZ a déjà retiré la parenthèse imbriquée
   - ['(?m)^(.*?-\d+PV\b.*?)\s*\bPV\s*:?\s*-\d+D\d+\b', '\1']   # « -62PV (PV -31D3 …) » : les dés sont redondants avec les PV perdus
   - ['(?<![\w/.+-])([-+]?\d+(?:/\d+)?)\s?(PA|PV)\b', '\2 \1']   # « 6 PA » « 216/235 PV » « -47PV » → « PA 6 » « PV 216/235 » « PV -47 »
+  - ['\breste PV (\d+)', 'PV restants \1']   # « reste PV 180 » → « PV restants 180 »
+  - ['\bsoin\s+\+?(\d+)', 'SOIN +\1']        # « soin +20 » → « SOIN +20 »
   - ['\s*(?:[,;·]|\bet\b)\s+(?=(?:Dé\s+)?(?:[A-Z]{2,}\b|Fat\.|Conc\.|[-+]?\d))', ' ']   # pas de séparateur entre caractéristiques : un espace
   - ['\s+\|\s+', ' ']
   - ['(?m)(\((?!\d+\))[^()\n]*)\)\s*\((?!\d+\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # « (1 PA) (PX +0) » en fin de ligne → « (1 PA PX +0) » (pas les numéros)
