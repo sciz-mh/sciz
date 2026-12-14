@@ -286,103 +286,11 @@ def coterie_status(coterie, now=None):
             'pdv': own.pdv, 'pdv_max': pdv_max, 'fatigue': own.fatigue, 'concentration': own.concentration,
             'bm_tour': (own.bonus_tour_phy or 0) + (own.bonus_tour_mag or 0)
                        if own.bonus_tour_phy is not None or own.bonus_tour_mag is not None else None,
-            'states': states, 'sp4': own.last_sp4_update_at, 'effects': [],
+            'states': states, 'sp4': own.last_sp4_update_at,
         })
-    _add_effects(session, rows, events, now)
     # Ceux qui peuvent jouer maintenant d'abord, puis par prochaine DLA
     far = datetime.datetime.max
     rows.sort(key=lambda r: (r['stale'], not r['can_play'], r['dla'] or far, r['nom'].lower()))
     hidden.sort(key=lambda r: r['nom'].lower())
     return rows, hidden
 
-
-# EFFETS EN COURS (pouvoirs de monstres, sorts, potions… reçus) -----------------------------------
-
-EFFECT_DAYS = 7  # un effet dure quelques tours : inutile de remonter plus loin
-EFFECT_LABELS = {'att': 'ATT', 'attaque': 'ATT', 'esq': 'ESQ', 'esquive': 'ESQ', 'deg': 'DEG', 'dégâts': 'DEG',
-                 'degats': 'DEG', 'dégats': 'DEG', 'reg': 'REG', 'régénération': 'REG', 'regeneration': 'REG',
-                 'arm': 'ARM', 'armure': 'ARM', 'vue': 'VUE', 'mm': 'MM', 'rm': 'RM', 'pv': 'PV', 'tour': 'TOUR',
-                 'dé deg': 'Dé DEG', 'dé att': 'Dé ATT', 'dé esq': 'Dé ESQ', 'concentration': 'Concentration'}
-EFFECT_ORDER = ['ATT', 'Dé ATT', 'ESQ', 'Dé ESQ', 'DEG', 'Dé DEG', 'REG', 'ARM', 'VUE', 'MM', 'RM', 'PV', 'TOUR', 'Concentration']
-_EFFECT_ITEM = re.compile(r'^\s*(?P<label>[^:]+?)\s*:\s*(?P<value>.+?)\s*$')
-_EFFECT_VALUE = re.compile(r'^(?P<flat>[+-]?\s*\d+)?\s*(?:(?P<dsign>[+-])?\s*(?P<dn>\d+)\s*D\s*(?P<dt>\d+))?\s*(?P<pct>%|min)?$', re.I)
-_EFFECT_PHYMAG = re.compile(r'^(?P<a>[+-]?\d+)\s*\\\s*(?P<b>[+-]?\d+)$')
-
-
-def _add_effects(session, rows, owners, now):
-    """Ajoute à chaque ligne les effets en cours sur ce trõll : effets (avec une durée en tours)
-    des combats et sorts vus par les membres qui partagent leurs événements, dont il reste des
-    tours, compte tenu des DLA activées par le trõll depuis."""
-    if not rows or not owners:
-        return
-    ids = [r['id'] for r in rows]
-    since = now - datetime.timedelta(days=EFFECT_DAYS)
-    found = session.execute(sql_text(
-        "SELECT DISTINCT e.time, b.type, b.capa_effet, b.capa_tour, COALESCE(b.def_id, b.att_id) AS target "
-        "FROM unnest(CAST(:owners AS int[])) AS m(o) CROSS JOIN LATERAL ("
-        "  SELECT e.id, e.time FROM event e WHERE e.owner_id = m.o AND e.sciz_type = 'Combat' AND e.time > :since"
-        "  ORDER BY e.time DESC LIMIT 500) e "
-        "JOIN event_battle b ON b.id = e.id "
-        "WHERE b.capa_effet IS NOT NULL AND b.capa_tour > 0 AND COALESCE(b.def_id, b.att_id) = ANY(:ids) "
-        "AND b.type NOT ILIKE 'Prendre un portail%'"),
-        {'owners': list(owners), 'since': since, 'ids': ids}).fetchall()
-    if not found:
-        return
-    targets = list({f.target for f in found})
-    activations = {}
-    for o, t in session.execute(sql_text(
-            "SELECT m.o, e.time FROM unnest(CAST(:ids AS int[])) AS m(o) CROSS JOIN LATERAL ("
-            "  SELECT e.id, e.time FROM event e WHERE e.owner_id = m.o AND e.sciz_type = 'Utilisateur' AND e.time > :since"
-            "  ORDER BY e.time DESC LIMIT 200) e JOIN event_user u ON u.id = e.id WHERE u.type = 'DLA activée'"),
-            {'ids': targets, 'since': since}).fetchall():
-        activations.setdefault(o, []).append(t)
-    by_id = {r['id']: r for r in rows}
-    seen = set()
-    for f in sorted(found, key=lambda f: f.time):
-        key = (f.target, f.time, (f.type or '').strip().lower(), f.capa_effet)
-        if key in seen:
-            continue
-        seen.add(key)
-        left = f.capa_tour - sum(1 for t in activations.get(f.target, []) if t > f.time)
-        if left > 0:
-            by_id[f.target]['effects'].append({'nom': (f.type or '').strip(), 'effet': f.capa_effet, 'tours': left, 'time': f.time})
-
-
-def effects_total(effects):
-    """Total des bonus/malus en cours, par caractéristique : ([(libellé, valeur)], [effets non chiffrables])."""
-    totals, other = {}, []
-    for e in effects:
-        for item in (e['effet'] or '').split('|'):
-            item = item.strip()
-            if not item or item.lower().startswith(('effet de zone', 'durée')):
-                continue
-            m = _EFFECT_ITEM.match(item)
-            label = EFFECT_LABELS.get(m.group('label').strip().lower()) if m else None
-            if label is None:
-                other.append(e['nom'] + ' : ' + item if m is None else item)
-                continue
-            value = m.group('value').replace(' ', '')
-            pm = _EFFECT_PHYMAG.match(value)
-            if pm:  # « +0\+2 » : physique \ magique
-                value = '%+d' % (int(pm.group('a')) + int(pm.group('b')))
-            v = _EFFECT_VALUE.match(value)
-            if not v or (v.group('flat') is None and v.group('dn') is None):
-                other.append(item)
-                continue
-            t = totals.setdefault((label, (v.group('pct') or '').lower()), {'flat': 0, 'dice': {}})
-            if v.group('flat'):
-                t['flat'] += int(v.group('flat').replace(' ', ''))
-            if v.group('dn'):
-                sign = -1 if v.group('dsign') == '-' or (v.group('flat') or '').strip().startswith('-') and v.group('dsign') is None else 1
-                t['dice'][int(v.group('dt'))] = t['dice'].get(int(v.group('dt')), 0) + sign * int(v.group('dn'))
-    res = []
-    for (label, pct), t in sorted(totals.items(), key=lambda kv: (EFFECT_ORDER.index(kv[0][0]) if kv[0][0] in EFFECT_ORDER else 99, kv[0][1])):
-        if label == 'TOUR' and pct == 'min' and not t['dice']:
-            m = abs(t['flat'])
-            res.append((label, ('-' if t['flat'] < 0 else '+') + '%dh%02d' % (m // 60, m % 60)))
-            continue
-        parts = ['%+dD%d' % (n, d) for d, n in sorted(t['dice'].items()) if n]
-        if t['flat'] or not parts:
-            parts.insert(0, '%+d' % t['flat'])
-        res.append((label, ''.join(parts) + (' ' + pct if pct else '')))
-    return res, other

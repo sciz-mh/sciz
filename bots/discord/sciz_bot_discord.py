@@ -685,18 +685,7 @@ def coterie_line(r, now):
         parts.append(', '.join(r['states']))
     if r['sp4'] is not None and now - r['sp4'] > datetime.timedelta(days=1):
         parts.append('profil du ' + _day(r['sp4'], now))
-    line = ' · '.join(parts)
-    if r['effects']:
-        totals, other = troll_lookup.effects_total(r['effects'])
-        grouped = {}
-        for e in r['effects']:
-            g = grouped.setdefault(e['nom'], [0, 0])
-            g[0] += 1
-            g[1] = max(g[1], e['tours'])
-        names = ', '.join(nom + (' ×' + str(n) if n > 1 else '') + ' ' + str(t) + ' t.' for nom, (n, t) in grouped.items())
-        bits = [label + ' ' + value for label, value in totals] + other
-        line += '\n  ↳ Effets en cours : ' + (' · '.join(bits) if bits else 'aucun malus chiffré') + ' (' + names + ')'
-    return line
+    return ' · '.join(parts)
 
 def _day(d, now):
     return d.strftime('%d/%m') if d.year == now.year else d.strftime('%d/%m/%Y')
@@ -734,8 +723,7 @@ def coterie_embeds(nom, rows, hidden):
     for i, c in enumerate(chunks):
         e = discord.Embed(title=nom + (' (suite)' if i else ''), description=c.strip(), color=0x8b5a2b)
         embeds.append(e)
-    foot = ['PV : 🟢 75 % et plus · 🟡 moins de 75 % · 🟠 moins de 50 % · 🔴 moins de 25 %',
-            'Effets en cours : vus par les membres qui partagent leurs événements ; t. = tours restants']
+    foot = ['PV : 🟢 75 % et plus · 🟡 moins de 75 % · 🟠 moins de 50 % · 🔴 moins de 25 %']
     if hidden:
         foot.append('Profil non partagé : ' + ', '.join(h['nom'] for h in hidden))
     embeds[-1].set_footer(text='\n'.join(foot)[:2048])
