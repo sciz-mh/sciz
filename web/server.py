@@ -174,9 +174,10 @@ def login_old():
 def login():
     client = WebApplicationClient(sg.conf[sg.CONF_MH_SECTION][sg.CONF_OAUTH_CLIENT_ID])
     authorization_url = 'https://games.mountyhall.com/mountyhall/libs/oauth2/authorize.php'
-    # Le retour de MountyHall arrive sur www.sciz.fr : le state doit être gardé dans la session de ce même hôte
-    if request.host != 'www.sciz.fr':
-        return redirect('https://www.sciz.fr/api/login')
+    # Le retour de MountyHall arrive sur www.sciz.fr : le state doit être gardé dans la session de ce même hôte.
+    # Derrière Passenger, request.host ne donne pas l'hôte public : on passe donc toujours une fois par www.sciz.fr.
+    if request.args.get('w') is None:
+        return redirect('https://www.sciz.fr/api/login?w=1')
     session['oauth_state'] = secrets.token_urlsafe(32)
     url = client.prepare_request_uri(
         authorization_url,
