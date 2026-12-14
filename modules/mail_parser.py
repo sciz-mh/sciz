@@ -89,8 +89,9 @@ class MailParser:
         except Exception as e:
             sg.logger.error('Failed to parse a mail: %s' % e)
             sg.logger.exception(e)
-        # Just in case some htmlentities were put in the mail...
+        # Just in case some htmlentities were put in the mail (MH does it in the subject too: Pétrìch&#337;re)
         mail_body = html.unescape(mail_body) if mail_body is not None else mail_body
+        mail_subject = html.unescape(mail_subject) if isinstance(mail_subject, str) else mail_subject
         # Extract mail headers also for later user (see parse)
         mail_headers = email.parser.HeaderParser().parsestr(msg.as_string())
         # Result
