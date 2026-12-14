@@ -18,7 +18,6 @@
           <v-btn v-bind="p" icon variant="text" aria-label="Plus d'actions"><v-icon :icon="mdiDotsVertical" /></v-btn>
         </template>
         <v-list density="comfortable">
-          <v-list-item v-if="coterie.mp_link" :prepend-icon="mdiEmailOutline" title="Écrire aux membres (MP)" :href="coterie.mp_link" target="_blank" />
           <v-list-item :prepend-icon="mdiExitRun" title="Quitter la coterie" :disabled="isAdmin && partages.admins.length <= 1" @click="leaveDialog = true" />
           <v-list-item v-if="isAdmin" :prepend-icon="mdiTrashCanOutline" title="Supprimer la coterie" base-color="error" @click="deleteDialog = true" />
         </v-list>
@@ -232,7 +231,7 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import {
-  mdiShieldCrownOutline, mdiShieldOffOutline, mdiAccountMultipleOutline, mdiDotsVertical, mdiEmailOutline, mdiExitRun, mdiTrashCanOutline,
+  mdiShieldCrownOutline, mdiShieldOffOutline, mdiAccountMultipleOutline, mdiDotsVertical, mdiExitRun, mdiTrashCanOutline,
   mdiEmailOpenHeartOutline, mdiBat, mdiCardAccountDetailsOutline, mdiEyeOutline, mdiBroadcast, mdiInformationOutline, mdiAccountRemoveOutline,
   mdiClockOutline, mdiOpenInNew, mdiContentCopy, mdiTuneVariant, mdiKeyChange, mdiKeyPlus, mdiPencilOutline,
 } from '@mdi/js'
