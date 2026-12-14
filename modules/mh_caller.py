@@ -19,7 +19,7 @@ from classes.champi import Champi
 from classes.champi_private import ChampiPrivate
 from classes.user_mh_call import MhCall
 from sqlalchemy.orm.exc import NoResultFound, MultipleResultsFound
-import requests, datetime, re, time
+import requests, datetime, re, time, html
 import modules.globals as sg
 
 
@@ -74,7 +74,7 @@ class MhCaller:
         sep = ';'
         mh_r = requests.get('https://%s/%s' % (self.ftpURL, self.ftpTrolls2))
         mh_r.encoding = None    # let request object find the encoding automagicaly
-        lines = mh_r.text.split('\n')
+        lines = html.unescape(mh_r.text).split('\n')  # MH encode certains caractères en entités HTML (&#337;)
         trolls = []
         i = 0
         for line in lines:
@@ -153,7 +153,7 @@ class MhCaller:
         sep = ';'
         mh_r = requests.get('https://%s/%s' % (self.ftpURL, self.ftpMonstres))
         mh_r.encoding = None    # let request object find the encoding automagicaly
-        lines = mh_r.text.split('\n')
+        lines = html.unescape(mh_r.text).split('\n')  # MH encode certains caractères en entités HTML (&#337;)
         session = sg.db.new_session()
         for line in lines:
             if line.count(sep) > 0:
@@ -189,7 +189,7 @@ class MhCaller:
         sep = ';'
         mh_r = requests.get('https://%s/%s' % (self.ftpURL, self.ftpTresors))
         mh_r.encoding = None    # let request object find the encoding automagicaly
-        lines = mh_r.text.split('\n')
+        lines = html.unescape(mh_r.text).split('\n')  # MH encode certains caractères en entités HTML (&#337;)
         session = sg.db.new_session()
         for line in lines:
             if line.count(sep) > 0:
@@ -210,7 +210,7 @@ class MhCaller:
         sep = ';'
         mh_r = requests.get('https://%s/%s' % (self.ftpURL, self.ftpSorts))
         mh_r.encoding = None    # let request object find the encoding automagicaly
-        lines = mh_r.text.split('\n')
+        lines = html.unescape(mh_r.text).split('\n')  # MH encode certains caractères en entités HTML (&#337;)
         session = sg.db.new_session()
         for line in lines:
             if line.find(sep) > 0:
@@ -224,7 +224,7 @@ class MhCaller:
         sep = ';'
         mh_r = requests.get('https://%s/%s' % (self.ftpURL, self.ftpComps))
         mh_r.encoding = None    # let request object find the encoding automagicaly
-        lines = mh_r.text.split('\n')
+        lines = html.unescape(mh_r.text).split('\n')  # MH encode certains caractères en entités HTML (&#337;)
         session = sg.db.new_session()
         for line in lines:
             if line.find(sep) > 0:
@@ -464,7 +464,7 @@ class MhCaller:
         sg.db.upsert(mh_call)
         # Parse the data
         mh_r.encoding = None    # let request object find the encoding automagicaly
-        lines = mh_r.text.split('\n')
+        lines = html.unescape(mh_r.text).split('\n')  # MH encode certains caractères en entités HTML (&#337;)
         flag = 0 # 1 is Troll, 2 is Mob, 3 is Orig, 4 is Lieux
         objs_set = None
         for line in lines:
@@ -602,7 +602,7 @@ class MhCaller:
         yesterday = datetime.date.today() - datetime.timedelta(days=1)
         mh_r = requests.get('https://%s/%s' % (self.ftpURL, self.ftpEvents.replace('yyyymmdd', yesterday.strftime("%Y%m%d")).replace('yyyy', yesterday.strftime("%Y"))))
         mh_r.encoding = None    # let request object find the encoding automagicaly
-        lines = mh_r.text.split('\n')
+        lines = html.unescape(mh_r.text).split('\n')  # MH encode certains caractères en entités HTML (&#337;)
         mobs = []
         i = 0
         for line in lines:
@@ -631,7 +631,7 @@ class MhCaller:
         sep = ';'
         mh_r = requests.get('https://%s/%s' % (self.ftpURL, self.ftpGuildes))
         mh_r.encoding = None    # let request object find the encoding automagicaly. This removes the BOM
-        lines = mh_r.text.split('\n')
+        lines = html.unescape(mh_r.text).split('\n')  # MH encode certains caractères en entités HTML (&#337;)
         #sg.logger.info('last line of guildes: %s' % lines[len(lines)-1])
         guildes = []
         i = 0
