@@ -1,6 +1,6 @@
 <template>
   <!-- Bureau : menu latéral -->
-  <v-navigation-drawer v-if="desktop" permanent :width="248" class="shell-drawer" border="0">
+  <v-navigation-drawer v-if="desktop" permanent :width="264" class="shell-drawer" border="0">
     <div class="d-flex align-center ga-3 px-5 pt-5 pb-4">
       <img :src="logo" alt="" class="brand-logo">
       <div class="brand-name">SCIZ</div>
@@ -33,9 +33,6 @@
               </template>
               <v-list-item-title class="font-weight-medium user-name" :title="session.user?.nom">{{ session.user?.nom }}</v-list-item-title>
               <v-list-item-subtitle>n° {{ session.user?.id }}</v-list-item-subtitle>
-              <template #append>
-                <v-icon :icon="mdiUnfoldMoreHorizontal" size="small" />
-              </template>
             </v-list-item>
           </template>
         </UserMenu>
@@ -62,11 +59,13 @@
   </v-app-bar>
 
   <v-main class="shell-main">
-    <div class="shell-page">
-      <div class="shell-content"><slot /></div>
-      <AppFooter compact />
-    </div>
+    <slot />
   </v-main>
+
+  <!-- Bureau : pied de page fixe et discret (absent sur mobile) -->
+  <v-footer v-if="desktop" app :height="32" class="shell-footer">
+    <AppFooter bar />
+  </v-footer>
 
   <v-bottom-navigation v-if="!desktop" grow color="primary" class="shell-bottom" :elevation="0">
     <v-btn v-for="item in nav" :key="item.to" :to="item.to" :aria-label="item.title">
@@ -83,7 +82,7 @@
 import { computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useDisplay } from 'vuetify'
-import { mdiBat, mdiBookOpenPageVariantOutline, mdiAccountGroupOutline, mdiAccountCircleOutline, mdiUnfoldMoreHorizontal } from '@mdi/js'
+import { mdiBat, mdiBookOpenPageVariantOutline, mdiAccountGroupOutline, mdiAccountCircleOutline } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
 import UserMenu from './UserMenu.vue'
 import ThemeToggle from './ThemeToggle.vue'
@@ -117,8 +116,6 @@ onMounted(() => { loadGroups().catch(() => {}) })
 .user-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.95rem; }
 .user-chip { padding-inline: 10px !important; }
 .user-chip :deep(.v-list-item__prepend > .v-list-item__spacer) { width: 10px; }
-.user-chip :deep(.v-list-item__append) { margin-inline-start: 4px; }
-.user-chip :deep(.v-list-item__append > .v-icon) { margin-inline-start: 0; }
 .user-chip { border: thin solid rgba(var(--v-border-color), var(--v-border-opacity)); }
 .shell-appbar {
   background: rgb(var(--v-theme-surface)) !important;
@@ -129,6 +126,9 @@ onMounted(() => { loadGroups().catch(() => {}) })
   padding-bottom: env(safe-area-inset-bottom);
 }
 .shell-main { min-height: 100vh; }
-.shell-page { display: flex; flex-direction: column; min-height: 100%; }
-.shell-content { flex: 1 0 auto; }
+.shell-footer {
+  background: rgb(var(--v-theme-surface)) !important;
+  border-top: thin solid rgba(var(--v-border-color), var(--v-border-opacity));
+  padding: 0 16px;
+}
 </style>

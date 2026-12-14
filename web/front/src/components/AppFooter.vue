@@ -1,5 +1,12 @@
 <template>
-  <footer class="app-footer" :class="{ compact }">
+  <!-- Version barre : une seule ligne discrète -->
+  <div v-if="bar" class="footer-bar">
+    <a v-for="l in links" :key="l.href" :href="l.href" target="_blank" rel="noopener">{{ l.label }}</a>
+    <span class="sep" />
+    <span>© 2019–{{ year }} SCIZ</span>
+    <router-link to="/conditions">Conditions et confidentialité</router-link>
+  </div>
+  <footer v-else class="app-footer">
     <div class="d-flex flex-wrap justify-center ga-4">
       <a v-for="l in links" :key="l.href" :href="l.href" target="_blank" rel="noopener" class="footer-link">
         <v-icon :icon="l.icon" size="16" class="mr-1" />{{ l.label }}
@@ -15,7 +22,7 @@
 <script setup>
 import { mdiForumOutline, mdiGithub, mdiAccountOutline } from '@mdi/js'
 
-defineProps({ compact: { type: Boolean, default: false } })
+defineProps({ bar: { type: Boolean, default: false } })
 
 const year = new Date().getFullYear()
 const links = [
@@ -32,11 +39,20 @@ const links = [
   padding: 48px 24px 28px;
   text-align: center;
 }
-.app-footer.compact {
-  padding: 32px 16px 20px;
-  border-top: thin solid rgba(var(--v-border-color), var(--v-border-opacity));
-  margin-top: 40px;
+.footer-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  overflow: hidden;
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
 }
+.footer-bar a { color: inherit !important; text-decoration: none; }
+.footer-bar a:hover { color: rgb(var(--v-theme-primary)); text-decoration: underline; }
+.footer-bar .sep { width: 1px; height: 12px; background: rgba(var(--v-border-color), var(--v-border-opacity)); }
 .footer-legal { color: inherit; }
 .footer-link { font-size: 0.9rem; text-decoration: none; display: inline-flex; align-items: center; }
 </style>
