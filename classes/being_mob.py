@@ -3,7 +3,7 @@
 
 # IMPORTS
 from classes.being import Being
-from sqlalchemy import event, inspect, Column, Integer, String, Boolean, ForeignKey
+from sqlalchemy import event, func, literal, Column, Integer, String, Boolean, ForeignKey
 from sqlalchemy.orm import relationship
 from sqlalchemy.ext.hybrid import hybrid_property
 from classes.being_mob_meta import MetaMob
@@ -46,19 +46,10 @@ class Mob(Being):
         return '%s [%s] (%d)' % (self.nom, self.age, self.id)
 
     @hybrid_property
-    def nom_anonyme(self):
-        return '%s [%s]' % (self.nom, self.age)
-
-    @hybrid_property
     def blason_uri(self):
         if self.mob_meta is not None:
             return self.mob_meta.blason_uri
         return None
-
-    @hybrid_property
-    def is_follower(self):
-        return any(p in self.nom.lower() for p in ['apprivoisé', 'familier', 'golem de cuir', 'golem de métal',
-                                                   'golem de mithril', 'golem de papier', 'nâ-hàniym-hééé'])
 
     @hybrid_property
     def link(self):
@@ -66,28 +57,26 @@ class Mob(Being):
 
     @staticmethod
     def link_metamob(mob, rebind=False):
-        # Loop over every metamobs to find the longest one matching the mob name
-        metamobs = sg.db.session.query(MetaMob).all()
-        len_found_metamob_nom = 0
-        for metamob in metamobs:
-            len_metamob_nom = len(metamob.nom)
-            if metamob.nom in mob.nom and len_metamob_nom > len_found_metamob_nom:
-                len_found_metamob_nom = len_metamob_nom
-                mob.metamob_id = metamob.id
-                if rebind:
-                    mob.mob_meta = sg.db.session.query(MetaMob).get(metamob.id)
-                # Get the race if we have a similar mob
-                similar_mob = sg.db.session.query(Mob).filter(Mob.metamob_id == mob.metamob_id).first()
-                if similar_mob is not None and similar_mob:
-                    mob.race = similar_mob.race
+        # Espèce du bestiaire au nom le plus long contenu dans le nom du monstre, cherchée par la base
+        if not mob.nom:
+            return mob
+        metamob = sg.db.session.query(MetaMob).filter(func.strpos(literal(mob.nom), MetaMob.nom) > 0) \
+            .order_by(func.length(MetaMob.nom).desc(), MetaMob.id).first()
+        if metamob is None:
+            return mob
+        mob.metamob_id = metamob.id
+        if rebind:
+            mob.mob_meta = metamob
+        # Get the race if we have a similar mob
+        similar_mob = sg.db.session.query(Mob).filter(Mob.metamob_id == mob.metamob_id).first()
+        if similar_mob is not None:
+            mob.race = similar_mob.race
         return mob
 
 # SQLALCHEMY LISTENERS (same listener types executed in order)
 @event.listens_for(Mob, 'before_insert')
 @event.listens_for(Mob, 'before_update')
 def link_metamob(mapper, connection, target):
-    state = inspect(target)
-    hist = state.get_history('metamob_id', True)
-    if hist.deleted is not None and target.metamob_id is None:
-      target = Mob.link_metamob(target)
+    if target.metamob_id is None:
+        Mob.link_metamob(target)
 

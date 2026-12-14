@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-#coding: utf-8
 
 # IMPORTS
 from classes.event_user import userEvent
@@ -11,9 +10,10 @@ from classes.event_cp import cpEvent
 from classes.event_champi import champiEvent
 from classes.event_tresor import tresorEvent
 from classes.event_battle import battleEvent
+from classes.event_move import moveEvent
 from classes.being import Being
 from modules.mail_helper import MailHelper
-import re, email, html.parser, json, datetime
+import re, email, html.parser, datetime
 import modules.globals as sg
 
 
@@ -38,37 +38,9 @@ class MailParser:
         mail_froms = []
         try:
             # From
-            tuples_from_charset = email.header.decode_header(msg['from'])
-            for tuple in tuples_from_charset:
-                _from = tuple[0]
-                charset = tuple[1]
-                if isinstance(_from, bytes):
-                    if charset is not None:
-                        charset = 'mac-roman' if (charset == 'macintosh') else charset  # Dirty hack for really old Apple mail clients (< OS X)
-                        charset = 'utf-8' if (charset == '8bit') or (charset == '7bit') else charset  # Dirty hack for really old mail clients using 7/8bits
-                        _from = _from.decode(charset)
-                    # Else use any global charset for the mail
-                    elif msg.get_content_charset() is not None:
-                        _from = _from.decode(msg.get_content_charset())
-                    else:
-                        _from = _from.decode(sg.DEFAULT_CHARSET)
-                mail_froms.append(_from)
+            mail_froms = [self.decode_header_part(value, charset, msg) for value, charset in email.header.decode_header(msg['from'])]
             # Subject
-            tuple_subject_charset = email.header.decode_header(msg['subject'])
-            subject = tuple_subject_charset[0][0]
-            charset = tuple_subject_charset[0][1]
-            # Use the embedded charset in the subject if any
-            if isinstance(subject, bytes):
-                if charset is not None:
-                    charset = 'mac-roman' if (charset == 'macintosh') else charset # Dirty hack for really old Apple mail clients (< OS X)
-                    charset = 'utf-8' if (charset == '8bit') or (charset == '7bit') else charset  # Dirty hack for really old mail clients using 7/8bits
-                    subject = subject.decode(charset)
-                # Else use any global charset for the mail
-                elif msg.get_content_charset() is not None:
-                    subject = subject.decode(msg.get_content_charset())
-                else:
-                    subject = subject.decode(sg.DEFAULT_CHARSET)
-            mail_subject = subject
+            mail_subject = self.decode_header_part(*email.header.decode_header(msg['subject'])[0], msg)
             # Body
             body = ''
             if msg.is_multipart():
@@ -89,8 +61,9 @@ class MailParser:
         except Exception as e:
             sg.logger.error('Failed to parse a mail: %s' % e)
             sg.logger.exception(e)
-        # Just in case some htmlentities were put in the mail...
+        # Just in case some htmlentities were put in the mail (MH does it in the subject too: Pétrìch&#337;re)
         mail_body = html.unescape(mail_body) if mail_body is not None else mail_body
+        mail_subject = html.unescape(mail_subject) if isinstance(mail_subject, str) else mail_subject
         # Extract mail headers also for later user (see parse)
         mail_headers = email.parser.HeaderParser().parsestr(msg.as_string())
         # Result
@@ -110,13 +83,23 @@ class MailParser:
                 return k, match.groupdict()
         return None, None
 
+    # Partie d'en-tête décodée : jeu de caractères de la partie, sinon celui du mail, sinon celui par défaut
+    @staticmethod
+    def decode_header_part(value, charset, msg):
+        if not isinstance(value, bytes):
+            return value
+        if charset is not None:
+            charset = 'mac-roman' if charset == 'macintosh' else charset  # Dirty hack for really old Apple mail clients (< OS X)
+            charset = 'utf-8' if charset in ('8bit', '7bit') else charset  # Dirty hack for really old mail clients using 7/8bits
+            return value.decode(charset)
+        return value.decode(msg.get_content_charset() or sg.DEFAULT_CHARSET)
+
     # Main regexp dispatcher and CLASS.build dispatcher
     def parse(self, subject, body, froms, headers, user):
         if subject is None or body is None:
             return None
         subject = str(subject).replace(r'\r', '').replace(r'\n', ' ')
         # Dictionary of dictionaries with the results of the regexp matching
-        # The first item has all the regexps matching at least one time
         # The following items are for occurences of regexps matching several times
         # At the end all the regexps of the first item not in the others are copied
         res = {0: {}}
@@ -146,27 +129,7 @@ class MailParser:
         # key that previously matched or at least the class name with all the
         # associated regexps to match in the mail
 
-        #if hasattr(self, 'debug'):
-        #    #sg.logger.info('_class=%s, nb regex=%d' % (_class, len(self.sections_regexps[_class])))
-        #    matchs = []
-        #    for (k, r) in self.sections_regexps[_class]:
-        #        m  = r.finditer(body)
-        #        matchs.append((k, m))
-        #        mLog = []
-        #        for m2 in m:
-        #            mLog.append(m2)
-        #        sg.logger.info('k=%s, r=%s' % (k, r))
-        #        sg.logger.info(mLog)
-        #else:
         matchs = [(k, r.finditer(body)) for (k, r) in self.sections_regexps[_class]]
-        #for (key, matchall) in matchs:
-        #    print('key=%s, nb=%d' % (key, len(matchall)))
-        #    print('key=%s' % key)
-        #    if matchall is not None:
-        #        for xxxx in matchall:
-        #            pass
-        #        if match is not None:
-        #            print(match)
         # We build a base event with the regexps that matched only once (first entry in res dictionnary)
         # And a list of events with the regexps that matched several time in the following entries of res dictionnary
         FLAG_EXCLUDE = 'FLAG_EXCLUDE'
@@ -181,10 +144,8 @@ class MailParser:
             for match in matchall:
                 if match is not None:
                     if hasattr(self, 'debug'):
-                        #print(key, match)
                         sg.logger.info('match key=' + str(key) + ', match=' + str(match))
                         for kgr in match.groupdict():
-                            #print('--', kgr, match[kgr])
                             sg.logger.info('--kgr=' + str(kgr) + ', v=' + str(match[kgr]))
                     if FLAG_EXCLUDE in match.groupdict(): # If an exclude is flagged, add it for next iterations (following regexp matchs at this position won't be processed)
                         excludes.append((match.start(), match.end()))
@@ -261,4 +222,7 @@ class MailParser:
             else:
                 obj.build()
             objs.append(obj)
+        # Mails décrivant plusieurs actions en un seul événement (ex. « Programmer deux actions »)
+        if _method in getattr(globals().get(_class), 'ONE_EVENT_PER_MAIL', ()):
+            objs = objs[:1]
         return objs

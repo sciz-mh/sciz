@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 
 # IMPORTS
-from sqlalchemy import event, Column, Integer, String, Boolean, DateTime, ForeignKey, PrimaryKeyConstraint
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, PrimaryKeyConstraint
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
 import modules.globals as sg
@@ -194,37 +194,40 @@ class TrollPrivate(sg.sqlalchemybase):
 
     @hybrid_property
     def pdv_max(self):
-        if any(e is None for e in [self.last_sp4_update_at, self.base_pdv_min, self.bonus_pdv_phy, self.bonus_pdv_mag]):
+        # Total de PV : base + bonus, connus par le mail d'activation de DLA ou par le SP4
+        if any(e is None for e in [self.base_pdv_min, self.bonus_pdv_phy, self.bonus_pdv_mag]) \
+                or self.base_pdv_min != self.base_pdv_max:
             return None
-        # Here _min attrs and _max attrs are supposed to be equal
         return self.base_pdv_min + self.bonus_pdv_phy + self.bonus_pdv_mag
 
     @hybrid_property
     def malus_blessure(self):
-        if self.last_sp4_update_at is not None:
-            return (250 * (self.pdv_max - self.pdv)) // self.pdv_max
+        pdv_max = self.pdv_max
+        if pdv_max and self.pdv is not None:
+            return max(0, (250 * (pdv_max - self.pdv)) // pdv_max)
         return None
 
     @hybrid_property
     def tour(self):
-        if self.last_sp4_update_at is not None:
-            # Here _min attrs and _max attrs are supposed to be equal, pdv is also supposed to be set
-            mins = self.base_tour_min
-            # Add stuff weight
-            mins += self.malus_poids_phy + self.malus_poids_mag
-            # Add wound malus
-            mins += self.malus_blessure
-            # Add bonuses (templates, flies, etc.)
-            mins += self.bonus_tour_phy + self.bonus_tour_mag
-            # Keep the result at minimum base tour
-            return max(self.base_tour_min, mins)
-        return None
+        # Durée normale, poids de l'équipement et bonus/malus : mail d'activation de DLA ou SP4
+        if any(e is None for e in [self.base_tour_min, self.malus_poids_phy, self.malus_poids_mag,
+                                   self.bonus_tour_phy, self.bonus_tour_mag]):
+            return None
+        mins = self.base_tour_min
+        # Add stuff weight
+        mins += self.malus_poids_phy + self.malus_poids_mag
+        # Add wound malus
+        mins += self.malus_blessure or 0
+        # Add bonuses (templates, flies, etc.)
+        mins += self.bonus_tour_phy + self.bonus_tour_mag
+        # Keep the result at minimum base tour
+        return max(self.base_tour_min, mins)
 
     @hybrid_property
     def estimate_dla(self):
-        if self.last_sp4_update_at is not None:
-            # Here the hybrid property is supposed to work
-            return self.next_dla + datetime.timedelta(minutes=self.tour)
+        tour = self.tour
+        if self.next_dla is not None and tour is not None:
+            return self.next_dla + datetime.timedelta(minutes=tour)
         return None
 
     @hybrid_property
@@ -260,7 +263,7 @@ class TrollPrivate(sg.sqlalchemybase):
         actions = ''
         if self.nb_parade_prog is not None and self.nb_parade_prog > 0: actions += 'Parade x' + str(self.nb_parade_prog) + ' | '
         if self.nb_ctr_att_prog is not None and self.nb_ctr_att_prog > 0: actions += 'Contre-Attaque x' + str(self.nb_ctr_att_prog) + ' | '
-        if self.nb_retraite_prog is not None and self.nb_retraite_prog > 0: actions += 'Retraite x' + str(self.nb_retraite_prog) + ' ( ' + self.dir_retraite_prog + ') | '
+        if self.nb_retraite_prog is not None and self.nb_retraite_prog > 0: actions += 'Retraite x' + str(self.nb_retraite_prog) + ' ( ' + str(self.dir_retraite_prog or '') + ') | '
         if len(actions) > 3: actions = actions[:-3]
         return actions
 
@@ -322,9 +325,44 @@ class TrollPrivate(sg.sqlalchemybase):
             return self.troll.nom_complet
         return None
 
+    def _reconciliation_target(self, viewer_id, given_session=None):
+        """Ligne existante (troll_id, viewer_id), en lecture seule, pour la réconciliation."""
+        if given_session is not None:
+            # Même transaction : on voit aussi ses modifications non encore enregistrées
+            with given_session.no_autoflush:
+                return given_session.get(TrollPrivate, (self.troll_id, viewer_id))
+        session = sg.db.new_session()
+        try:
+            row = session.get(TrollPrivate, (self.troll_id, viewer_id))
+            if row is not None:
+                session.expunge(row)
+            return row
+        finally:
+            session.close()
+
+    # Décompte les PA dépensés par une action du trõll (sans fiche : rien à décompter)
+    @staticmethod
+    def spend_pa(troll_id, n):
+        t = sg.db.session.get(TrollPrivate, (troll_id, troll_id))
+        if t is None:
+            return
+        t.pa = max(0, int(t.pa or 0) - n)
+        sg.db.upsert(t)
+
+    # Position du trõll connue par une de ses actions (portail, piège…) : la fiche est créée si besoin
+    @staticmethod
+    def seen_at(target, with_):
+        troll_private = sg.db.session.get(TrollPrivate, (target.owner_id, target.owner_id))
+        if troll_private is None: troll_private = TrollPrivate(troll_id=target.owner_id, viewer_id=target.owner_id)
+        troll_private.pos_x, troll_private.pos_y, troll_private.pos_n = target.pos_x, target.pos_y, target.pos_n
+        troll_private.last_seen_at = troll_private.last_event_update_at = target.time
+        troll_private.last_seen_by = troll_private.last_event_update_by = target.owner_id
+        troll_private.last_seen_with = with_
+        sg.db.upsert(troll_private)
+
     def reconciliate(self, given_session=None):
         from classes.user import User
-        user = sg.db.session.query(User).get(self.viewer_id)
+        user = sg.db.session.get(User, self.viewer_id)
         if user is not None:
             now = datetime.datetime.now()
             for my_partage in user.partages_actifs:
@@ -352,11 +390,28 @@ class TrollPrivate(sg.sqlalchemybase):
                             sg.copy_properties(self, troll_private,
                                                ['pi', 'pi_disp', 'pa', 'next_dla', 'malus_poids_phy', 'malus_poids_mag'],
                                                False)
+                        # Caractéristiques de base :
+                        # - la ligne propre d'un trõll (viewer = trõll) ne reçoit que son propre SP4 ;
+                        # - une valeur exacte du SP4 n'est remplacée que par une autre valeur exacte du SP4 ;
+                        # - une valeur vide ne remplace jamais une valeur connue.
+                        own_target = partage.user_id == self.troll_id and self.viewer_id != self.troll_id
+                        target = None if own_target else self._reconciliation_target(partage.user_id, given_session)
                         for attr in ['pdv', 'att', 'esq', 'deg', 'reg', 'arm', 'vue', 'tour']:
+                            if own_target:
+                                break
                             attr_min = 'base_' + attr + '_min'
                             attr_max = 'base_' + attr + '_max'
-                            setattr(troll_private, attr_min, sg.do_unless_none(max, (getattr(troll_private, attr_min), getattr(self, attr_min))))
-                            setattr(troll_private, attr_max, sg.do_unless_none(min, (getattr(troll_private, attr_max), getattr(self, attr_max))))
+                            src_min, src_max = getattr(self, attr_min), getattr(self, attr_max)
+                            if src_min is None and src_max is None:
+                                continue
+                            src_exact = self.last_sp4_update_at is not None and src_min is not None and src_min == src_max
+                            if target is not None and not src_exact and target.last_sp4_update_at is not None \
+                                    and getattr(target, attr_min) is not None and getattr(target, attr_min) == getattr(target, attr_max):
+                                continue
+                            if src_min is not None:
+                                setattr(troll_private, attr_min, src_min)
+                            if src_max is not None:
+                                setattr(troll_private, attr_max, src_max)
                             if my_partage.sharingProfile:
                                 sg.copy_properties(self, troll_private, ['bonus_' + attr + '_phy', 'bonus_' + attr + '_mag'], False)
                         sg.db.upsert(troll_private, given_session, False)

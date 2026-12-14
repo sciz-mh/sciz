@@ -58,7 +58,7 @@ class followerEvent(Event):
 @event.listens_for(followerEvent, 'after_insert')
 def upsert_mob_private(mapper, connection, target):
     # Get or create the MobPrivate
-    mob_private = sg.db.session.query(MobPrivate).get((target.follower_id, target.owner_id))
+    mob_private = sg.db.session.get(MobPrivate, (target.follower_id, target.owner_id))
     if mob_private is None: mob_private = MobPrivate(mob_id=target.follower_id, viewer_id=target.owner_id)
     mob_private.last_event_update_at = target.time
     mob_private.last_event_update_by = target.owner_id

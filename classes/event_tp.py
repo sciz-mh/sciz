@@ -6,7 +6,7 @@ from classes.being_troll_private import TrollPrivate
 from classes.event import Event
 from classes.lieu import Lieu
 from classes.lieu_portail import Portail
-from sqlalchemy import Column, Integer, ForeignKey, event, and_
+from sqlalchemy import Column, Integer, ForeignKey, event
 from sqlalchemy.orm import relationship
 import modules.globals as sg
 
@@ -50,9 +50,6 @@ class tpEvent(Event):
     }
 
     # Additional build logics
-    def build(self):
-        super().build()
-
     def icon(self):
         return 'portal.png'
 
@@ -60,7 +57,7 @@ class tpEvent(Event):
 @event.listens_for(tpEvent, 'before_insert')
 def upsert_lieu_portail(mapper, connection, target):
     # Get or create the Portail
-    portail = sg.db.session.query(Portail).get(target.portail_id)
+    portail = sg.db.session.get(Portail, target.portail_id)
     if portail is None:
         portail = Portail(id=target.portail_id, owner_id=target.owner_id, nom='Portail de Téléportation',
                           type='Portail', creation_datetime=target.time,
@@ -76,25 +73,11 @@ def upsert_lieu_portail(mapper, connection, target):
 
 @event.listens_for(tpEvent, 'after_insert')
 def upsert_troll_private(mapper, connection, target):
-    # Get or create the TrollPrivate
-    troll_private = sg.db.session.query(TrollPrivate).get((target.owner_id, target.owner_id))
-    if troll_private is None: troll_private = TrollPrivate(troll_id=target.owner_id, viewer_id=target.owner_id)
-    # Update it from the tpEvent
-    troll_private.pos_x = target.pos_x
-    troll_private.pos_y = target.pos_y
-    troll_private.pos_n = target.pos_n
-    troll_private.last_seen_at = target.time
-    troll_private.last_seen_by = target.owner_id
-    troll_private.last_seen_with = 'TP'
-    troll_private.last_event_update_at = target.time
-    troll_private.last_event_update_by = target.owner_id
-    # troll_private.last_event_update_id = target.id # FIXME : as it is an autoincrement this is not set already...
-    # Upsert it
-    sg.db.upsert(troll_private)
+    TrollPrivate.seen_at(target, 'TP')
 
 
 @event.listens_for(tpEvent, 'before_insert', propagate=True)
 def play(mapper, connection, target):
-    t = sg.db.session.query(TrollPrivate).get((target.owner_id, target.owner_id))
+    t = sg.db.session.get(TrollPrivate, (target.owner_id, target.owner_id))
     t.pa = 0
     sg.db.upsert(t)

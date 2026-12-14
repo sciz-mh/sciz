@@ -12,8 +12,7 @@ from classes.tresor_private import TresorPrivate
 from classes.event import Event
 from classes.lieu_piege import Piege
 from classes.capa_meta import MetaCapa
-from sqlalchemy import event, and_, Column, Integer, String, Boolean, ForeignKey, ForeignKeyConstraint
-from sqlalchemy.orm.exc import NoResultFound, MultipleResultsFound
+from sqlalchemy import event, and_, Column, Integer, String, Boolean, ForeignKey
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
 import re, math, datetime
@@ -175,7 +174,7 @@ class battleEvent(Event):
 
     @hybrid_property
     def tresor_private(self):
-        return sg.db.session.query(TresorPrivate).get((self.tresor_id, self.owner_id))
+        return sg.db.session.get(TresorPrivate, (self.tresor_id, self.owner_id))
 
     @hybrid_property
     def tresor_damaged(self):
@@ -396,6 +395,25 @@ class battleEvent(Event):
         if hasattr(self, 'flag_dead_mult') and self.flag_dead_mult is not None: self.vie = 0
         if hasattr(self, 'massacre') and self.massacre is not None: self.massacre = True
 
+    # Mails qui ne donnent qu'un événement, même si une expression y trouve plusieurs résultats
+    ONE_EVENT_PER_MAIL = ('build_prog2',)
+
+    # « Programmer deux actions » : un seul événement « Programmation : action et action »
+    def build_prog2(self):
+        body = self.mail_body or ''
+        actions = []
+        for part in re.split(r"Résultat de l'action\s*:", body)[1:]:
+            m = re.search(r"Votre action \(([^)]+?)\d?\) a été programmée avec succès", part)
+            if m is None:
+                continue
+            a = m.group(1).strip()
+            a = {'Parer': 'Parade', "S'interposer": 'Interposition'}.get(a, a)
+            cible = re.search(r'protéger votre cible\s*:\s*(.+?\(\d+\))', part)
+            actions.append(a + (' pour ' + cible.group(1) if cible else ''))
+        self.type = ('Programmation : ' + ' et '.join(actions) if actions else 'Programmation ratée')[:250]
+        self.att_id, self.att_nom = self.owner_id, getattr(self, 'owner_nom', None)
+        self.def_id = self.def_nom = self.autre_id = self.autre_nom = self.capa_effet = None
+
     def build_reverse(self):
         # Zero out everything not needed
         ATTR_TO_KEEP = ['time', 'type', 'owner_id', 'owner_nom', 'att_id', 'att_nom', 'def_id', 'def_nom', 'mh_type', 'sciz_type', 'mail_subject', 'mail_body']
@@ -422,7 +440,6 @@ class battleEvent(Event):
                 self.capa_effet = self.capa_dead_subdesc
             else:
                 self.type += ' (' + self.capa_dead_subdesc + ')'
-                self.capa_desc += ' (' + self.capa_dead_subdesc + ')'
         if hasattr(self, 'capa_dead_tour') and self.capa_dead_tour is not None:
             self.capa_tour = self.capa_dead_tour
         if hasattr(self, 'capa_dead_sr') and self.capa_dead_sr is not None:
@@ -455,7 +472,7 @@ class battleEvent(Event):
             return 'armor.svg'
         if 'Vision accrue' in self.type:
             return 'binoculars.svg'
-        if any(w in self.type for w in [' programmée', 'Protection']):
+        if any(w in self.type for w in [' programmée', 'Programmation', 'Protection']):
             return 'stopwatch.svg'
         if any(w in self.type for w in ['Explosion', 'Piège à feu']):
             return 'explosion.svg'
@@ -525,7 +542,7 @@ def upsert_targetted_beings(mapper, connection, target):
     if target.tresor_id is not None:
         if target.tresor_nom is not None:
             target.tresor_nom = re.sub(r'\s+', ' ', target.tresor_nom).strip()
-        tresor = sg.db.session.query(Tresor).get(target.tresor_id)
+        tresor = sg.db.session.get(Tresor, target.tresor_id)
         if tresor is None:
             tresor = Tresor(id=target.tresor_id)
             sg.db.upsert(tresor)
@@ -533,19 +550,16 @@ def upsert_targetted_beings(mapper, connection, target):
 
 @event.listens_for(battleEvent, 'before_insert')
 def mark_old_piege_destroyed_and_link(mapper, connection, target):
-    try:
-        # If a battle event is of trap type its a trigger (a creation is a cp event)
-        if ('piège' in target.type.lower() or 'piege' in target.type.lower()):
-            # FIXME: don't destroy the trap if levitating?
-            pieges = sg.db.session.query(Piege).filter(and_(Piege.pos_x == target.pos_x,
-                                                           Piege.pos_y == target.pos_y,
-                                                           Piege.pos_n == target.pos_n)).all()
-            for piege in pieges:
-                target.lieu_id = piege.id
-                piege.destroyed = True
-                sg.db.upsert(piege)
-    except (NoResultFound):
-        pass
+    # If a battle event is of trap type its a trigger (a creation is a cp event)
+    if ('piège' in target.type.lower() or 'piege' in target.type.lower()):
+        # FIXME: don't destroy the trap if levitating?
+        pieges = sg.db.session.query(Piege).filter(and_(Piege.pos_x == target.pos_x,
+                                                       Piege.pos_y == target.pos_y,
+                                                       Piege.pos_n == target.pos_n)).all()
+        for piege in pieges:
+            target.lieu_id = piege.id
+            piege.destroyed = True
+            sg.db.upsert(piege)
 
 
 @event.listens_for(battleEvent, 'before_insert')
@@ -555,20 +569,20 @@ def upsert_privates(mapper, connection, target):
     beings = list(filter(lambda x : x is not None, beings))
     for being in beings:
         if Mob.is_mob(being):
-            mob_private = sg.db.session.query(MobPrivate).get((being, target.owner_id))
+            mob_private = sg.db.session.get(MobPrivate, (being, target.owner_id))
             if mob_private is None: mob_private = MobPrivate(mob_id=being, viewer_id=target.owner_id)
             mob_private.last_event_update_at = target.time
             mob_private.last_event_update_by = target.owner_id
             sg.db.upsert(mob_private)
         else:
-            troll_private = sg.db.session.query(TrollPrivate).get((being, target.owner_id))
+            troll_private = sg.db.session.get(TrollPrivate, (being, target.owner_id))
             if troll_private is None: troll_private = TrollPrivate(troll_id=being, viewer_id=target.owner_id)
             troll_private.last_event_update_at = target.time
             troll_private.last_event_update_by = target.owner_id
             sg.db.upsert(troll_private)
     # Treasure
     if target.tresor_id is not None:
-        tresor_private = sg.db.session.query(TresorPrivate).get((target.tresor_id, target.owner_id))
+        tresor_private = sg.db.session.get(TresorPrivate, (target.tresor_id, target.owner_id))
         if tresor_private is None and target.tresor_nom is not None:
             tresor_private = TresorPrivate(tresor_id=target.tresor_id, viewer_id=target.owner_id)
             tresor_private.nom = target.tresor_nom
@@ -584,16 +598,17 @@ def play(mapper, connection, target):
         target.capa_tour = 1
     # Dressage finished
     if 'dressage terminé' in t:
-        dm = sg.db.session.query(MobPrivate).get((target.def_id, target.owner_id))
+        dm = sg.db.session.get(MobPrivate, (target.def_id, target.owner_id))
         dm.owner_id = target.owner_id
         sg.db.upsert(dm)
     # Link metacapa
-    capa = MetaCapa.find_by_name(target.type)
+    # Programmation de deux actions : le coût en PA vient du mail, pas d'une compétence
+    capa = None if t.startswith('programmation') else MetaCapa.find_by_name(target.type)
     if capa is not None:
         target.capa_meta_id = capa.id
     # Attacker is a troll
     if target.att_id is not None and not Being.is_mob(target.att_id):
-        at = sg.db.session.query(TrollPrivate).get((target.att_id, target.owner_id))
+        at = sg.db.session.get(TrollPrivate, (target.att_id, target.owner_id))
         if at.pa is None:
             at.pa = 0
         if capa is not None:
@@ -614,11 +629,24 @@ def play(mapper, connection, target):
         if target.mm is not None and int(target.mm) > 0:
             at.base_mm_min = (at.base_mm_min if at.base_mm_min is not None else 0) + int(target.mm)
             at.base_mm_max = (at.base_mm_max if at.base_mm_max is not None else 0) + int(target.mm)
-        at.invisibilite = 'invisibilité' in t
+        at.invisible = 'invisibilité' in t
         at.camouflage = 'camouflage' in t
-        at.levitation = 'levitation' in t
+        at.levite = 'lévitation' in t
+        if t.startswith('programmation'):
+            eff = target.type
+            for attr, mot in (('nb_parade_prog', 'Parade'), ('nb_ctr_att_prog', 'Contre-Attaque'), ('nb_retraite_prog', 'Retraite')):
+                if eff.count(mot):
+                    setattr(at, attr, eff.count(mot))
+            dirs = re.findall(r'Retraite (vers .+?)(?=\s+et\s+|$)', eff)
+            if dirs:
+                at.dir_retraite_prog = ', '.join(dirs)[:50]
+            cout = re.search(r'coûté (\d+) PA', target.mail_body or '')
+            if cout:
+                at.pa = max(0, int(at.pa) - int(cout.group(1)))
         if 'retraite programmée' in t:
             at.nb_retraite_prog = 1
+            if target.capa_effet and target.capa_effet.startswith('vers'):
+                at.dir_retraite_prog = target.capa_effet[:50]
         if 'contre-attaque programmée' in t:
             at.nb_ctr_att_prog = 1
         if 'parade programmée' in t:
@@ -640,7 +668,7 @@ def play(mapper, connection, target):
         sg.db.upsert(at)
     # Defenser is a troll
     if target.def_id is not None and not Being.is_mob(target.def_id):
-        dt = sg.db.session.query(TrollPrivate).get((target.def_id, target.owner_id))
+        dt = sg.db.session.get(TrollPrivate, (target.def_id, target.owner_id))
         if target.soin is not None and dt.pdv is not None and 'sacrifice' not in t and int(target.soin) > 0:
             dt.pdv = dt.pdv + int(target.soin)
         if target.pdv is not None and dt.pdv is not None and int(target.pdv) > 0:
@@ -669,7 +697,7 @@ def link_follower(mapper, connection, target):
         # If several mobs, then either we messed up or MH changed the rules
         followers = list(filter(lambda x : x is not None and Mob.is_mob(x), beings))
         if len(followers) == 1:
-            follower = sg.db.session.query(MobPrivate).get((followers[0], target.owner_id))
+            follower = sg.db.session.get(MobPrivate, (followers[0], target.owner_id))
             if follower is not None:
                 follower.owner_id = target.owner_id
                 sg.db.upsert(follower)

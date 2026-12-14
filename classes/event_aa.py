@@ -69,15 +69,15 @@ class aaEvent(Event):
 
     @hybrid_property
     def vie_min(self):
-        if self.blessure is None or self.blessure == 0:
-            return self.pdv_min
-        return math.floor(self.pdv_min * (100 - min(100, self.blessure + 5)) / 100)
+        if self.blessure is None or self.blessure == 0 or self.base_pdv_min is None:
+            return self.base_pdv_min
+        return math.floor(self.base_pdv_min * (100 - min(100, self.blessure + 5)) / 100)
 
     @hybrid_property
     def vie_max(self):
-        if self.blessure is None or self.blessure == 0:
-            return self.pdv_max
-        return math.ceil(self.pdv_max * (100 - max(1, self.blessure - 4)) / 100)
+        if self.blessure is None or self.blessure == 0 or self.base_pdv_max is None:
+            return self.base_pdv_max
+        return math.ceil(self.base_pdv_max * (100 - max(1, self.blessure - 4)) / 100)
 
     # Additional build logics
     def build(self):
@@ -101,24 +101,29 @@ def upsert_targetted_troll(mapper, connection, target):
 @event.listens_for(aaEvent, 'after_insert')
 def upsert_troll_private(mapper, connection, target):
     # Get or create the TrollPrivate
-    troll_private = sg.db.session.query(TrollPrivate).get((target.troll_id, target.owner_id))
+    troll_private = sg.db.session.get(TrollPrivate, (target.troll_id, target.owner_id))
     if troll_private is None: troll_private = TrollPrivate(troll_id=target.troll_id, viewer_id=target.owner_id)
     # Update it from the aaEvent
     for attr in ['pdv', 'att', 'esq', 'deg', 'reg', 'arm', 'vue']:
         attr_min = 'base_' + attr + '_min'
         attr_max = 'base_' + attr + '_max'
-        setattr(troll_private, attr_min, sg.do_unless_none(max, (getattr(troll_private, attr_min), getattr(target, attr_min))))
-        setattr(troll_private, attr_max, sg.do_unless_none(min, (getattr(troll_private, attr_max), getattr(target, attr_max))))
+        old_min, old_max = getattr(troll_private, attr_min), getattr(troll_private, attr_max)
+        # Une valeur exacte venue du script public (SP4) n'est jamais écrasée par une AA
+        if troll_private.last_sp4_update_at is not None and old_min is not None and old_min == old_max:
+            continue
+        new_min = sg.do_unless_none(max, (old_min, getattr(target, attr_min)))
+        new_max = sg.do_unless_none(min, (old_max, getattr(target, attr_max)))
+        # Cumul incohérent (le trõll a progressé depuis les AA précédentes) : l'AA la plus récente fait foi
+        if new_min is not None and new_max is not None and new_min > new_max:
+            new_min, new_max = getattr(target, attr_min), getattr(target, attr_max)
+        setattr(troll_private, attr_min, new_min)
+        setattr(troll_private, attr_max, new_max)
     troll_private.last_event_update_at = target.time
-    troll_private.last_event_update_by = target.troll_id
+    troll_private.last_event_update_by = target.owner_id
     # Upsert it
     sg.db.upsert(troll_private)
 
 
 @event.listens_for(aaEvent, 'before_insert', propagate=True)
 def play(mapper, connection, target):
-    t = sg.db.session.query(TrollPrivate).get((target.owner_id, target.owner_id))
-    if t.pa is None:
-        t.pa = 0
-    t.pa = max(0, int(t.pa) - 1)
-    sg.db.upsert(t)
+    TrollPrivate.spend_pa(target.owner_id, 1)

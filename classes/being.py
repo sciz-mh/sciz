@@ -3,7 +3,6 @@
 
 # IMPORTS
 from sqlalchemy import event, Column, Integer, String
-from sqlalchemy.ext.hybrid import hybrid_property
 import re
 import modules.globals as sg
 
@@ -26,10 +25,6 @@ class Being(sg.sqlalchemybase):
         'polymorphic_identity': 'Créature',
         'polymorphic_on': type,
     }
-
-    @hybrid_property
-    def is_mob(self):
-        return int(self.id) > 300000
 
     @staticmethod
     def is_mob(oid):

@@ -39,8 +39,7 @@ class AdminHelper:
             sg.logger.info('Walking the mails of user %s...' % sg.user.id)
             sg.wk.walk()
             return
-        # Watchdog setup
-        global locked
+        # Watchdog setup (les handlers sont appelés un par un par le thread de l'Observer)
         # Watchdog definition
         class MailFileHandler(FileSystemEventHandler):
 
@@ -63,16 +62,12 @@ class AdminHelper:
                 pass
 
             def process(self, path):
-                global locked
-                while locked:
-                    time.sleep(3)
-                locked = True
                 if os.path.exists(path): # Mail could have been processed while waiting
                     try:
-                        m = re.search('%s(%s)?(?P<user_id>[^\.%s]+)' % (self.mailDirPath, os.sep, os.sep), path)
+                        m = re.search(r"%s(%s)?(?P<user_id>[^\.%s]+)" % (self.mailDirPath, os.sep, os.sep), path)
                         user_id = m.group('user_id')
                         sg.logger.info('New mails for user %s !' % (user_id,))
-                        sg.user = sg.db.session.query(User).get(user_id)
+                        sg.user = sg.db.session.get(User, user_id)
                         if sg.user is not None:
                             sg.wk.walk()
                             sg.logger.info('Done mails for user %s !' % (user_id,))
@@ -81,9 +76,7 @@ class AdminHelper:
                     except Exception as e:
                         sg.db.session.rollback()
                         sg.logger.exception(e)
-                locked = False
         # Watchdog start
-        locked = False
         mfh, obs = MailFileHandler(self.mailDirPath), Observer()
         obs.schedule(mfh, self.mailDirPath, recursive=True)
         print('Start file observer')
@@ -109,7 +102,6 @@ class AdminHelper:
         while True:
             now = datetime.datetime.now()
             if sg.time_in_between(now.time(), datetime.time(4), datetime.time(5)):
-                # MH is down between 4am and 5am
                 time.sleep(60)
                 continue
             if last_ftp_call is None or (now - last_ftp_call).total_seconds() >= self.ftpRefresh * 60:
@@ -125,7 +117,7 @@ class AdminHelper:
                     sg.logger.warning('Error while calling MH FTP : %s' % e)
                     sg.logger.exception(e)
                     sg.db.session.rollback()
-            users = sg.db.session.query(User).filter(User.mh_api_key is not None, User.mh_api_key != '').all()
+            users = sg.db.session.query(User).filter(User.mh_api_key != '').all()
             for user in users:
                 try:
                     if user.should_refresh_dynamic_sp:
@@ -141,6 +133,8 @@ class AdminHelper:
                     sg.logger.warning('Error while calling MH SP for user %s : %s' % (user.id, e))
                     sg.logger.exception(e)
                     sg.db.session.rollback()
+            # Ferme la transaction ouverte par les requêtes du tour (sinon « idle in transaction »)
+            sg.db.session.commit()
             time.sleep(60)
 
     # Vacuum cleaner
@@ -148,8 +142,6 @@ class AdminHelper:
         # Mail directory purge
         last_mail_purge = None
         last_vacuum = None
-        last_fix_format_discord = None
-        #list_table = ['being', 'being_mob', 'being_mob_meta', 'being_mob_private', 'being_troll', 'being_troll_private', 'being_troll_private_capa', 'capa_meta', 'champi', 'champi_private', 'coterie', 'event_aa', 'event_battle', 'event_cdm', 'event_champi', 'event_cp', 'event_follower', 'event_tp', 'event_tresor', 'event_user', 'guilde', 'hook', 'lieu', 'lieu_piege', 'lieu_portail', 'maisonnee', 'tresor', 'tresor_meta', 'tresor_private', 'user', 'user_mh_call', 'user_partage']
         while True:
             now = datetime.datetime.now()
             if last_mail_purge is None or (now - last_mail_purge).total_seconds() >= self.mailRetention * 60:
@@ -157,23 +149,13 @@ class AdminHelper:
                 for user in users:
                     sg.wk.purge(user, 'archive')
             if (last_vacuum is None or (now - last_vacuum).total_seconds() >= 36000) and now.hour == 9:
-                #inutile, autovacuum fait le job
-                #sg.db.session.execute(sql.text("commit"))   # vacuum must run out of a transaction
-                #for table in list_table:
-                #    print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' avant vacuum ' + table)
-                #    sqlu = "vacuum sciz.sciz." + table
-                #    res = sg.db.session.execute(sql.text(sqlu))
-                #print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' fin des vacuum')
-
-                sg.db.session.execute(sql.text("start transaction"))
                 sg.db.session.execute(sql.text("delete from event_cp where piege_id in (select id from lieu_piege lp where lp.creation_datetime < (now() - interval '12' month))"))
                 sg.db.session.execute(sql.text("delete from lieu where id in (select id from lieu_piege lp where lp.creation_datetime < (now() - interval '12' month))"))
-                sg.db.session.execute(sql.text("commit"))
+                sg.db.session.commit()
                 msg = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' fin des suppressions pièges'
                 sg.logger.info(msg)
                 print(msg)
                 last_vacuum = datetime.datetime.now()
-            if (last_fix_format_discord is None or (now - last_fix_format_discord).total_seconds() >= 3600):
-                sg.db.session.execute(sql.text("""update hook set format = (select format from hook h2 where h2.id=6791 and h2.type='Discord') where (cast(format as varchar) = 'null' or format is null) and type='Discord'"""))
-                last_fix_format_discord = datetime.datetime.now()
+            # Ferme la transaction ouverte par les requêtes du tour (sinon « idle in transaction » qui bloque les ALTER)
+            sg.db.session.commit()
             time.sleep(60)

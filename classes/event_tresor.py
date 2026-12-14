@@ -103,7 +103,7 @@ class tresorEvent(Event):
 # SQLALCHEMY LISTENERS (same listener types executed in order)
 @event.listens_for(tresorEvent, 'before_insert')
 def upsert_targeted_tresor(mapper, connection, target):
-    tresor = sg.db.session.query(Tresor).get(target.tresor_id)
+    tresor = sg.db.session.get(Tresor, target.tresor_id)
     if tresor is None:
         tresor = Tresor(id=target.tresor_id, type=target.tresor_type)
         sg.db.upsert(tresor)
@@ -112,7 +112,7 @@ def upsert_targeted_tresor(mapper, connection, target):
 @event.listens_for(tresorEvent, 'after_insert')
 def upsert_tresor_private(mapper, connection, target):
     # Get or create the TresorPrivate
-    tresor_private = sg.db.session.query(TresorPrivate).get((target.tresor_id, target.owner_id))
+    tresor_private = sg.db.session.get(TresorPrivate, (target.tresor_id, target.owner_id))
     if tresor_private is None: tresor_private = TresorPrivate(tresor_id=target.tresor_id, viewer_id=target.owner_id)
     # Update the owner if any
     if target.pos_x is None: tresor_private.owner_id = target.owner_id
@@ -126,8 +126,4 @@ def upsert_tresor_private(mapper, connection, target):
 
 @event.listens_for(tresorEvent, 'before_insert', propagate=True)
 def play(mapper, connection, target):
-    t = sg.db.session.query(TrollPrivate).get((target.owner_id, target.owner_id))
-    if t.pa is None:
-        t.pa = 0
-    t.pa = max(0, int(t.pa) - 1)
-    sg.db.upsert(t)
+    TrollPrivate.spend_pa(target.owner_id, 1)

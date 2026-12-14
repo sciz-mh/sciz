@@ -6,7 +6,7 @@ from classes.event import Event
 from classes.lieu import Lieu
 from classes.lieu_piege import Piege
 from classes.being_troll_private import TrollPrivate
-from sqlalchemy import Column, Integer, String, ForeignKey, event, func, and_
+from sqlalchemy import Column, Integer, String, ForeignKey, event
 from sqlalchemy.orm import relationship
 import math
 import modules.globals as sg
@@ -47,18 +47,15 @@ class cpEvent(Event):
     }
 
     # Additional build logics
-    def build(self):
-        super().build()
-
     def icon(self):
         return 'trap.png'
 
 
 # SQLALCHEMY LISTENERS (same listener types executed in order)
 @event.listens_for(cpEvent, 'before_insert')
-def play(mapper, connection, target):
+def compute_deg(mapper, connection, target):
     if target.owner_id is not None:
-        troll = sg.db.session.query(TrollPrivate).get((target.owner_id, target.owner_id))
+        troll = sg.db.session.get(TrollPrivate, (target.owner_id, target.owner_id))
         if troll.base_esq_min is not None and troll.base_vue_min is not None:
             target.deg_min = math.trunc((troll.base_vue_min + troll.base_esq_min) / 2)
             target.deg_max = math.trunc((troll.base_vue_max + troll.base_esq_max) / 2)
@@ -67,7 +64,7 @@ def play(mapper, connection, target):
 @event.listens_for(cpEvent, 'before_insert')
 def upsert_lieu_piege(mapper, connection, target):
     # Get or create the Trap
-    piege = sg.db.session.query(Piege).get(target.piege_id)
+    piege = sg.db.session.get(Piege, target.piege_id)
     if piege is None:
         piege = Piege(id=target.piege_id, owner_id=target.owner_id, nom='Piège à ' + target.piege_type,
                       type = 'Piège', creation_datetime=target.time, last_seen_at=target.time,
@@ -80,27 +77,9 @@ def upsert_lieu_piege(mapper, connection, target):
 
 @event.listens_for(cpEvent, 'after_insert')
 def upsert_troll_private(mapper, connection, target):
-    # Get or create the TrollPrivate
-    troll_private = sg.db.session.query(TrollPrivate).get((target.owner_id, target.owner_id))
-    if troll_private is None: troll_private = TrollPrivate(troll_id=target.owner_id, viewer_id=target.owner_id)
-    # Update it from the tpEvent
-    troll_private.pos_x = target.pos_x
-    troll_private.pos_y = target.pos_y
-    troll_private.pos_n = target.pos_n
-    troll_private.last_seen_at = target.time
-    troll_private.last_seen_by = target.owner_id
-    troll_private.last_seen_with = 'TP'
-    troll_private.last_event_update_at = target.time
-    troll_private.last_event_update_by = target.owner_id
-    # troll_private.last_event_update_id = target.id # FIXME : as it is an autoincrement this is not set already...
-    # Upsert it
-    sg.db.upsert(troll_private)
+    TrollPrivate.seen_at(target, 'CP')
 
 
 @event.listens_for(cpEvent, 'before_insert', propagate=True)
-def play(mapper, connection, target):
-    t = sg.db.session.query(TrollPrivate).get((target.owner_id, target.owner_id))
-    if t.pa is None:
-        t.pa = 0
-    t.pa = max(0, int(t.pa) - 4)
-    sg.db.upsert(t)
+def spend_pa(mapper, connection, target):
+    TrollPrivate.spend_pa(target.owner_id, 4)

@@ -1,5 +1,4 @@
 #! /usr/bin/env python3
-#coding: utf-8
 
 # IMPORTS
 from classes.capa_meta import MetaCapa
@@ -18,8 +17,7 @@ from classes.tresor_private import TresorPrivate
 from classes.champi import Champi
 from classes.champi_private import ChampiPrivate
 from classes.user_mh_call import MhCall
-from sqlalchemy.orm.exc import NoResultFound, MultipleResultsFound
-import requests, datetime, re, time
+import requests, datetime, re, time, html
 import modules.globals as sg
 
 
@@ -64,6 +62,12 @@ class MhCaller:
                 sg.db.session.rollback()
         return res
 
+    # Fichier public MH : laisse requests détecter l'encodage (retire le BOM), puis décode les entités HTML (&#337;)
+    def ftp_lines(self, path):
+        mh_r = requests.get('https://%s/%s' % (self.ftpURL, path))
+        mh_r.encoding = None
+        return html.unescape(mh_r.text).split('\n')
+
     # Caller to MH Trolls2 FTP
     # See https://ftp.mountyhall.com/help.txt
     def trolls2_ftp_call(self):
@@ -72,9 +76,7 @@ class MhCaller:
         existing_guilde = [str(r.id) for r in sg.db.session.query(Guilde.id)]
         # Get the file
         sep = ';'
-        mh_r = requests.get('https://%s/%s' % (self.ftpURL, self.ftpTrolls2))
-        mh_r.encoding = None    # let request object find the encoding automagicaly
-        lines = mh_r.text.split('\n')
+        lines = self.ftp_lines(self.ftpTrolls2)
         trolls = []
         i = 0
         for line in lines:
@@ -124,20 +126,16 @@ class MhCaller:
         existing = [str(r.id) for r in sg.db.session.query(Being.id).filter(Being.id.in_([troll.id for troll in trolls])).all()]
         to_insert = [troll for troll in trolls if str(troll.id) not in existing]
         if len(to_insert) > 0:
-            #sg.db.engine.execute(Being.__table__.insert(), [sg.row2dict(Being(id=troll.id, nom=troll.nom, type='Trõll')) for troll in to_insert])
             with sg.db.engine.begin() as conn2:
                 conn2.execute(Being.__table__.insert(), [sg.row2dict(Being(id=troll.id, nom=troll.nom, type='Trõll')) for troll in to_insert])
-                conn2.commit()
         # insert troll (as of june 2025, there are troll present in being but not in being_troll, so we have to build another to_insert)
         existing = [str(r.id) for r in sg.db.session.query(Troll.id).filter(Troll.id.in_([troll.id for troll in trolls])).all()]
         to_insert = [troll for troll in trolls if str(troll.id) not in existing]
         to_update = [troll for troll in trolls if str(troll.id) in existing]
         # Bulk insert new objects
         if len(to_insert) > 0:
-            #sg.db.engine.execute(Troll.__table__.insert(), [sg.row2dict(troll) for troll in to_insert])
             with sg.db.engine.begin() as conn2:
                 conn2.execute(Troll.__table__.insert(), [sg.row2dict(troll) for troll in to_insert])
-                conn2.commit()
         # Bulk update old objects
         if len(to_update) > 0:
             session = sg.db.new_session()
@@ -151,9 +149,7 @@ class MhCaller:
         sg.logger.info('Calling monstres MH FTP...')
         # Get the file
         sep = ';'
-        mh_r = requests.get('https://%s/%s' % (self.ftpURL, self.ftpMonstres))
-        mh_r.encoding = None    # let request object find the encoding automagicaly
-        lines = mh_r.text.split('\n')
+        lines = self.ftp_lines(self.ftpMonstres)
         session = sg.db.new_session()
         for line in lines:
             if line.count(sep) > 0:
@@ -187,9 +183,7 @@ class MhCaller:
         sg.logger.info('Calling tresors MH FTP...')
         # Get the file
         sep = ';'
-        mh_r = requests.get('https://%s/%s' % (self.ftpURL, self.ftpTresors))
-        mh_r.encoding = None    # let request object find the encoding automagicaly
-        lines = mh_r.text.split('\n')
+        lines = self.ftp_lines(self.ftpTresors)
         session = sg.db.new_session()
         for line in lines:
             if line.count(sep) > 0:
@@ -208,9 +202,7 @@ class MhCaller:
         # Fetch MH Sorts from FTP
         sg.logger.info('Calling Sorts MH FTP...')
         sep = ';'
-        mh_r = requests.get('https://%s/%s' % (self.ftpURL, self.ftpSorts))
-        mh_r.encoding = None    # let request object find the encoding automagicaly
-        lines = mh_r.text.split('\n')
+        lines = self.ftp_lines(self.ftpSorts)
         session = sg.db.new_session()
         for line in lines:
             if line.find(sep) > 0:
@@ -222,9 +214,7 @@ class MhCaller:
         # Fetch MH Comps (Metacapas) from FTP
         sg.logger.info('Calling Comps MH FTP...')
         sep = ';'
-        mh_r = requests.get('https://%s/%s' % (self.ftpURL, self.ftpComps))
-        mh_r.encoding = None    # let request object find the encoding automagicaly
-        lines = mh_r.text.split('\n')
+        lines = self.ftp_lines(self.ftpComps)
         session = sg.db.new_session()
         for line in lines:
             if line.find(sep) > 0:
@@ -233,18 +223,6 @@ class MhCaller:
                 sg.db.upsert(metacapa, session)
         # Some data are missing...
         # as of June 2025, not missing, id 1, 2, 3, 4,15 for reserved sort . I cleanup the database for the doubles
-        #missing_capas = [
-        #    {'id': 1001, 'nom': 'Projectile Magique', 'type': 'Sortilège', 'subtype': 'Attaque', 'pa': 4},
-        #    {'id': 1002, 'nom': 'Rafale Psychique', 'type': 'Sortilège', 'subtype': 'Attaque', 'pa': 4},
-        #    {'id': 1003, 'nom': 'Hypnotisme', 'type': 'Sortilège', 'subtype': 'Attaque', 'pa': 4},
-        #    {'id': 1004, 'nom': 'Vampirisme', 'type': 'Sortilège', 'subtype': 'Attaque', 'pa': 4},
-        #    {'id': 1005, 'nom': 'Siphon des âmes', 'type': 'Sortilège', 'subtype': 'Attaque', 'pa': 4},
-        #]
-        #for missing_capa in missing_capas:
-        #    metacapa = MetaCapa()
-        #    for key in missing_capa:
-        #        setattr(metacapa, key, missing_capa[key])
-        #    sg.db.upsert(metacapa, session)
         session.commit()
         session.close()
 
@@ -252,7 +230,6 @@ class MhCaller:
         for iRetry in range(6):
             try:
                 return requests.get(url)
-                break;
             except Exception as e:
                 if hasattr(e, 'message'):
                     msg = e.message
@@ -263,6 +240,36 @@ class MhCaller:
         sg.logger.warning("Give up GET for %s" % (user.id))
         return None
 
+    # Trace l'appel d'un SP dynamique ; en cas d'erreur MH, l'enregistre (compte désactivé : limites à 0,
+    # propagation coupée) et renvoie None, sinon renvoie l'appel à enregistrer
+    def sp_error(self, user, mh_r, label, now, manual, verbose, verbose_msg):
+        log_label = 'profil4' if label == 'Profil4' else label
+        mh_call = MhCall(user_id=user.id, nom=label, type='Dynamique', time=now, status=0, manual=manual)
+        if mh_r.status_code != 200:
+            sg.logger.warning('Could not request %s for user %s, got HTTP code %d' % (log_label, user.id, mh_r.status_code,))
+            mh_call.status = 4
+            sg.db.upsert(mh_call)
+            return None
+        mh_r.encoding = None    # let request object find the encoding automagicaly
+        res = re.search(r'Erreur\s+(\d)', mh_r.text)
+        if res is None:
+            return mh_call
+        mh_call.status = res.group(1)
+        sg.db.upsert(mh_call)
+        msgStatus = '3 (bad password)' if mh_call.status == '3' else mh_call.status
+        sg.logger.warning('Error %s while calling %s for user %s' % (msgStatus, log_label, user.id))
+        if mh_call.status in ('6', '2', '3'):
+            sg.logger.warning('MH account for user %s is deactivated, setting SP limits to 0 and disabling hook propagation' % (user.id,))
+            user.max_mh_sp_static = user.max_mh_sp_dynamic = 0
+            if mh_call.status != '3':
+                for p in user.partages:
+                    p.disablePropagation()
+                    sg.db.upsert(p)
+            sg.db.upsert(user)
+        if verbose:
+            print(verbose_msg % user.id)
+        return None
+
     # Caller to the Profil4 SP
     def profil4_sp_call(self, user, verbose=False, manual=False):
         sg.logger.info('Calling profil4 for user %s' % user.id)
@@ -271,31 +278,8 @@ class MhCaller:
         mh_r = self.get_with_retries(user, 'https://%s/%s?%s=%s&%s=%s' % (self.spURL, self.spProfil4, self.spParamID, user.id, self.spParamAPIKEY, user.mh_api_key))
         if mh_r is None:
             return False
-        mh_call = MhCall(user_id=user.id, nom='Profil4', type='Dynamique', time=now, status=0, manual=manual)
-        # Check for error
-        if mh_r.status_code != 200:
-            sg.logger.warning('Could not request profil4 for user %s, got HTTP code %d' % (user.id, mh_r.status_code,))
-            mh_call.status = 4
-            sg.db.upsert(mh_call)
-            return False
-        mh_r.encoding = None    # let request object find the encoding automagicaly
-        res = re.search(r'Erreur\s+(\d)', mh_r.text)
-        if res is not None:
-            mh_call.status = res.group(1)
-            sg.db.upsert(mh_call)
-            msgStatus = mh_call.status
-            if msgStatus == '3': msgStatus = '3 (bad password)'
-            sg.logger.warning('Error %s while calling profil4 for user %s' % (msgStatus, user.id))
-            if mh_call.status == '6' or mh_call.status == '2' or mh_call.status == '3':
-                sg.logger.warning('MH account for user %s is deactivated, setting SP limits to 0 and disabling hook propagation' % (user.id,))
-                user.max_mh_sp_static = user.max_mh_sp_dynamic = 0
-                if mh_call.status != '3':
-                    for p in user.partages:
-                        p.disablePropagation()
-                        sg.db.upsert(p)
-                sg.db.upsert(user)
-            if verbose:
-                print('Erreur lors de la mise à jour du troll n°%s' % user.id)
+        mh_call = self.sp_error(user, mh_r, 'Profil4', now, manual, verbose, 'Erreur lors de la mise à jour du troll n°%s')
+        if mh_call is None:
             return False
         # Parse the data
         sg.db.upsert(mh_call)
@@ -386,26 +370,23 @@ class MhCaller:
         troll_private.last_seen_by = user.id
         troll_private.last_seen_with = 'SP4'
         sg.db.upsert(troll_private)
-        # Compétences et sort
+        # Compétences et sorts : 2 requêtes (référentiel et capacités actuelles) au lieu d'une par niveau
         session = sg.db.new_session()
-        for capa in data['competences'] + data['sorts']:
+        capas = data['competences'] + data['sorts']
+        metacapas = {m.nom: m for m in session.query(MetaCapa).filter(MetaCapa.nom.in_([c['nom'] for c in capas]))}
+        current = {(c.metacapa_id, c.niv): c for c in session.query(TrollPrivateCapa).filter(TrollPrivateCapa.troll_id == user.id,
+                                                                                         TrollPrivateCapa.viewer_id == user.id)}
+        kept, keep_all = set(), set()  # (metacapa, niveau) donnés par le SP4 ; capacités à ne pas toucher (erreur)
+        for capa in capas:
+            metacapa = metacapas.get(capa['nom'])
+            if metacapa is None:
+                sg.logger.warning("unknown capa '%s' retrieved from MH while updating troll %s" % (capa['nom'], user.id))
+                continue
             try:
-                metacapa = session.query(MetaCapa).filter(MetaCapa.nom == capa['nom']).one()
-                n = 1
-                for percent in capa['niveaux']:
-                    if not 'types' in capa or len(capa['types']) < 1:
-                        sub = None
-                    else:
-                        sub = list(capa['types'])[0]
-                    try:
-                    #    if sub is None:
-                    #        troll_private_capa = session.query(TrollPrivateCapa).filter(TrollPrivateCapa.metacapa_id == metacapa.id, TrollPrivateCapa.troll_id == user.id, TrollPrivateCapa.niv == n, TrollPrivateCapa.subtype == sub, TrollPrivateCapa.viewer_id == user.id).one()
-                    #    else:
-                    #        troll_private_capa = session.query(TrollPrivateCapa).filter(TrollPrivateCapa.metacapa_id == metacapa.id, TrollPrivateCapa.troll_id == user.id, TrollPrivateCapa.niv == n, TrollPrivateCapa.viewer_id == user.id).one()
-                        troll_private_capa = session.query(TrollPrivateCapa).filter(TrollPrivateCapa.metacapa_id == metacapa.id, TrollPrivateCapa.troll_id == user.id, TrollPrivateCapa.niv == n, TrollPrivateCapa.viewer_id == user.id).one()
-                    #except (NoResultFound, MultipleResultsFound):
-                    except (NoResultFound):
-                        troll_private_capa = TrollPrivateCapa()
+                keep_all.add(metacapa.id)  # retiré plus bas si tout s'est bien passé
+                sub = list(capa['types'])[0] if capa.get('types') else None
+                for n, percent in enumerate(capa['niveaux'], 1):
+                    troll_private_capa = current.get((metacapa.id, n)) or TrollPrivateCapa()
                     troll_private_capa.troll_id = user.id
                     troll_private_capa.viewer_id = user.id
                     troll_private_capa.metacapa_id = metacapa.id
@@ -413,13 +394,18 @@ class MhCaller:
                     troll_private_capa.percent = percent
                     troll_private_capa.subtype = sub
                     troll_private_capa.bonus = capa['bonus']
-                    n += 1
+                    kept.add((metacapa.id, n))
                     sg.db.upsert(troll_private_capa, session)
-            except (NoResultFound):
-                sg.logger.warning("unknown capa '%s' retrieved from MH while updating troll %s" % (capa['nom'], user.id))
+                keep_all.discard(metacapa.id)
             except Exception as e:
                 sg.logger.warning("Error capa '%s' retrieved from MH while updating troll %s" % (capa['nom'], user.id))
                 sg.logger.exception(e)
+        # Capacités (ou niveaux) que le SP4 ne donne plus : le trõll ne les a plus (oubliées, désapprises)
+        if kept:
+            for (metacapa_id, niv), old_capa in current.items():
+                if (metacapa_id, niv) not in kept and metacapa_id not in keep_all:
+                    sg.logger.info('capa %s niv %s no longer known by troll %s, removing' % (metacapa_id, niv, user.id))
+                    session.delete(old_capa)
         session.commit()
         session.close()
         if verbose:
@@ -435,36 +421,13 @@ class MhCaller:
         mh_r = self.get_with_retries(user, 'https://%s/%s?%s=%s&%s=%s&%s=1&%s=1&%s=1' % (self.spURL, self.spVue2, self.spParamID, user.id, self.spParamAPIKEY, user.mh_api_key, self.spParamLieux, self.spParamTresors, self.spParamChampis))
         if mh_r is None:
             return False
-        mh_call = MhCall(user_id=user.id, nom='Vue2', type='Dynamique', time=now, status=0, manual=manual)
-        # Check for error
-        if mh_r.status_code != 200:
-            sg.logger.warning('Could not request Vue2 for user %s, got HTTP code %d' % (user.id, mh_r.status_code,))
-            mh_call.status = 4
-            sg.db.upsert(mh_call)
-            return False
-        mh_r.encoding = None    # let request object find the encoding automagicaly
-        res = re.search(r'Erreur\s+(\d)', mh_r.text)
-        if res is not None:
-            mh_call.status = res.group(1)
-            sg.db.upsert(mh_call)
-            msgStatus = mh_call.status
-            if msgStatus == '3': msgStatus = '3 (bad password)'
-            sg.logger.warning('Error %s while calling Vue2 for user %s' % (msgStatus, user.id))
-            if mh_call.status == '6' or mh_call.status == '2' or mh_call.status == '3':
-                sg.logger.warning('MH account for user %s is deactivated, setting SP limits to 0 and disabling hook propagation' % (user.id,))
-                user.max_mh_sp_static = user.max_mh_sp_dynamic = 0
-                if mh_call.status != '3':
-                    for p in user.partages:
-                        p.disablePropagation()
-                        sg.db.upsert(p)
-                sg.db.upsert(user)
-            if verbose:
-                print('Erreur lors de la mise à jour de la vue du troll n°%s' % user.id)
+        mh_call = self.sp_error(user, mh_r, 'Vue2', now, manual, verbose, 'Erreur lors de la mise à jour de la vue du troll n°%s')
+        if mh_call is None:
             return False
         sg.db.upsert(mh_call)
         # Parse the data
         mh_r.encoding = None    # let request object find the encoding automagicaly
-        lines = mh_r.text.split('\n')
+        lines = html.unescape(mh_r.text).split('\n')  # MH encode certains caractères en entités HTML (&#337;)
         flag = 0 # 1 is Troll, 2 is Mob, 3 is Orig, 4 is Lieux
         objs_set = None
         for line in lines:
@@ -488,19 +451,13 @@ class MhCaller:
                     # Bulk insert new objects
                     if len(to_insert) > 0:
                         if cls is Troll:
-                            #sg.db.engine.execute(Being.__table__.insert(), [sg.row2dict(Being(id=obj.id, type='Trõll')) for obj in to_insert])
                             with sg.db.engine.begin() as conn2:
                                 conn2.execute(Being.__table__.insert(), [sg.row2dict(Being(id=obj.id, type='Trõll')) for obj in to_insert])
-                                conn2.commit()
                         if cls is Mob:
-                            #sg.db.engine.execute(Being.__table__.insert(), [sg.row2dict(Being(id=obj.id, nom=obj.nom, type='Monstre')) for obj in to_insert])
                             with sg.db.engine.begin() as conn2:
                                 conn2.execute(Being.__table__.insert(), [sg.row2dict(Being(id=obj.id, nom=obj.nom, type='Monstre')) for obj in to_insert])
-                                conn2.commit()
-                        #sg.db.engine.execute(cls.__table__.insert(), [sg.row2dict(obj) for obj in to_insert])
                         with sg.db.engine.begin() as conn2:
                             conn2.execute(cls.__table__.insert(), [sg.row2dict(obj) for obj in to_insert])
-                            conn2.commit()
                     # Bulk update old objects
                     if len(to_update) > 0:
                         session = sg.db.new_session()
@@ -532,7 +489,6 @@ class MhCaller:
                     objs_set[Troll].append(troll)
                     objs_set[TrollPrivate].append(troll_private)
                 elif flag == 2:
-                    #mob_id, mob_nom, mob_pos_x, mob_pos_y, mob_pos_n = line.split(sep)
                     # manage ";" inside the name : get fist part (id), last part (count) and all others together for the name
                     t = line.split(sep)
                     l = len(t)
@@ -557,7 +513,6 @@ class MhCaller:
                                                  last_seen_at=now, last_seen_by=user.id, last_seen_with='SV2')
                     objs_set[TrollPrivate].append(troll_private)
                 elif flag == 4:
-                    #lieu_id, lieu_nom, lieu_pos_x, lieu_pos_y, lieu_pos_n = line.split(sep) # For some reason theres is places with html entities in the name...
                     t = line.split(sep)
                     l = len(t)
                     lieu_id = t[0]
@@ -600,11 +555,8 @@ class MhCaller:
         # Get the file
         sep = ';'
         yesterday = datetime.date.today() - datetime.timedelta(days=1)
-        mh_r = requests.get('https://%s/%s' % (self.ftpURL, self.ftpEvents.replace('yyyymmdd', yesterday.strftime("%Y%m%d")).replace('yyyy', yesterday.strftime("%Y"))))
-        mh_r.encoding = None    # let request object find the encoding automagicaly
-        lines = mh_r.text.split('\n')
+        lines = self.ftp_lines(self.ftpEvents.replace('yyyymmdd', yesterday.strftime("%Y%m%d")).replace('yyyy', yesterday.strftime("%Y")))
         mobs = []
-        i = 0
         for line in lines:
             if line.count(sep) == 6: # Some lines are wrongly formated
                 # Get the data
@@ -629,12 +581,8 @@ class MhCaller:
         sg.logger.info('Calling Guildes MH FTP...')
         # Get the file
         sep = ';'
-        mh_r = requests.get('https://%s/%s' % (self.ftpURL, self.ftpGuildes))
-        mh_r.encoding = None    # let request object find the encoding automagicaly. This removes the BOM
-        lines = mh_r.text.split('\n')
-        #sg.logger.info('last line of guildes: %s' % lines[len(lines)-1])
+        lines = self.ftp_lines(self.ftpGuildes)
         guildes = []
-        i = 0
         for line in lines:
             if line.count(sep) >= 2: # Some lines are wrongly formated
                 # manage ";" inside the name : get fist part (id), last part (count) and all others together for the name
@@ -647,15 +595,11 @@ class MhCaller:
         # Separate existing and new objects
         existing = [str(r.id) for r in sg.db.session.query(Guilde.id).filter(Guilde.id.in_([guilde.id for guilde in guildes])).all()]
         to_insert = [guilde for guilde in guildes if str(guilde.id) not in existing]
-        #sg.logger.info('no of guilde to insert: %d' % len(to_insert))
         to_update = [guilde for guilde in guildes if str(guilde.id) in existing]
         # Bulk insert new objects
         if len(to_insert) > 0:
-            #sg.logger.info('last guilde to insert: %s' % to_insert[len(to_insert)-1].nom)
-            #sg.db.engine.execute(Guilde.__table__.insert(), [sg.row2dict(guilde) for guilde in to_insert])
             with sg.db.engine.begin() as conn2:
                 conn2.execute(Guilde.__table__.insert(), [sg.row2dict(guilde) for guilde in to_insert])
-                conn2.commit()
         # Bulk update old objects
         if len(to_update) > 0:
             session = sg.db.new_session()

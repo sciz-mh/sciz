@@ -8,7 +8,6 @@ from modules.admin_helper import AdminHelper
 from modules.requester import Requester
 from modules.sql_helper import SqlHelper
 from modules.notifier import Notifier
-from modules.mh_caller import MhCaller
 from classes.user import User
 from classes.lieu_portail import Portail
 from classes.lieu_piege import Piege
@@ -16,10 +15,8 @@ from classes.coterie import Coterie
 from logging.handlers import RotatingFileHandler
 from modules.mail_parser import MailParser
 from modules.mail_helper import MailHelper
-import email, mailbox, datetime
 import sys, os, argparse, codecs, logging, traceback, yaml, re
 import modules.globals as sg
-from sqlalchemy import sql
 
 
 # CLASS DEFINITION
@@ -35,20 +32,10 @@ class SCIZ:
         with codecs.open(conf_file, 'r', sg.DEFAULT_CHARSET) as fp:
             sg.conf = yaml.safe_load(fp)
 
-        # Load the regexs
-        regex_file = os.path.dirname(conf_file) + os.sep + sg.conf[sg.CONF_INSTANCE_SECTION][sg.CONF_INSTANCE_REGEX_FILE]
-        with codecs.open(regex_file, 'r', sg.DEFAULT_CHARSET) as fp:
-            sg.regex = yaml.safe_load(fp)
-
-        # Load the default format
-        format_file = os.path.dirname(conf_file) + os.sep + sg.conf[sg.CONF_INSTANCE_SECTION][sg.CONF_INSTANCE_FORMAT_FILE]
-        with codecs.open(format_file, 'r', sg.DEFAULT_CHARSET) as fp:
-            sg.format = yaml.safe_load(fp)
-
-        # Load the formulas
-        format_file = os.path.dirname(conf_file) + os.sep + sg.conf[sg.CONF_INSTANCE_SECTION][sg.CONF_INSTANCE_FORMULA_FILE]
-        with codecs.open(format_file, 'r', sg.DEFAULT_CHARSET) as fp:
-            sg.formulas = yaml.safe_load(fp)
+        # Load the regexs, the default format and the formulas (files next to the main conf)
+        for attr, key in (('regex', sg.CONF_INSTANCE_REGEX_FILE), ('format', sg.CONF_INSTANCE_FORMAT_FILE), ('formulas', sg.CONF_INSTANCE_FORMULA_FILE)):
+            with codecs.open(os.path.join(os.path.dirname(conf_file), sg.conf[sg.CONF_INSTANCE_SECTION][key]), 'r', sg.DEFAULT_CHARSET) as fp:
+                setattr(sg, attr, yaml.safe_load(fp))
 
         # Set up the loggers and store them globally
         logger_file = sg.conf[sg.CONF_LOG_SECTION][sg.CONF_LOG_FILE]
@@ -91,108 +78,19 @@ class SCIZ:
         print('init Notifier')
         sg.no = Notifier()
 
-        # Set up the mh caller and store it globally
-        print('init MhCaller')
-        sg.mc = MhCaller()
-        
+        # The mh caller (sg.mc) is set up by AdminHelper
         sg.initDone = True
 
     # Test
     def test(self):
-        ### Reset formats
-        #hooks = sg.db.session.query(Hook).all()
-        #for hook in hooks:
-        #    hook.format = sg.format
-        #    sg.db.upsert(hook)
-        ### Fix mh_api_keys with whitespaces
-        #users = sg.db.session.query(User).all()
-        #for user in users:
-        #    user.mh_api_key = user.mh_api_key.strip() if user.mh_api_key is not None else user.mh_api_key
-        #    sg.db.upsert(user)
-        ### Create a test user
-        #user = User(id=1, pwd_hash='test', mh_api_key='TEST')
-        #sg.db.upsert(user)
-        ###
-        #portals = sg.db.session.query(Portail).all()
-        #for p in portals:
-        #    p.type = 'Portail'
-        #    sg.db.upsert(p)
-        ###
-        #hook = sg.db.session.query(Hook).get(4049)
-        #hook.trigger()
-        
-        ### time to get coterie 10 last events
-        #coterie = sg.db.session.query(Coterie).get(705)
-        #print(coterie.__class__.__name__)
-        #l = coterie.get_events(50, 0, 0, False)
-        #for e in l:
-        #    print(e['event']['owner_id'], e['event']['time'])
-            
-        ### reproduce/fix issue when there is an empty file in maildir
-        #print('test mailbox')
-        #mbox = mailbox.Maildir('/sciz/logs/badmailbox', create=True)
-        #mails = mbox.items()
-        #print(mails)
-        #for mail in mails:
-        #    if mail[1].get('Date') is None:
-        #        print('bad ' + mail[0])
-        #        # not safe to remove while iterating !!!!!!
-        #        mails.remove(mail)
-        #sorted_mbox = sorted(mails, key=lambda x: email.utils.parsedate(x[1].get('Date')))
-
-        #print('test session using "with"')
-        #try:
-        #    with sg.db.sessionMaker() as session:
-        #        sql = """ select max_mh_sp_static from public.user where id= %(_id)s """
-        #        params = {'_id': 91305}
-        #        r = session.execute(sql % params)
-        #        l = list(r)
-        #        print('before', l[0][0])
-        #        sql = """ update public.user set max_mh_sp_static=5 where id=%(_id)s """
-        #        session.execute(sql % params)
-        #        sql = """ select max_mh_sp_static from public.user where id= %(_id)s """
-        #        r = session.execute(sql % params)
-        #        l = list(r)
-        #        print('after', l[0][0])
-        #        # sql error to test auto rollback
-        #        sql = """ select max_mh_sp_staticx from public.user where id= %(_id)s """
-        #        #r = session.execute(sql % params)
-        #        #session.commit()
-        #except Exception as e:
-        #    print(e)
-
-        #print('analyse pb mail')
-        #from operator import itemgetter
-        #self.mp = MailParser()
-        #self.re_time = re.compile('Il était alors (aux alentours de )?: (?P<time>.*)\.')
-        #self.re_vie = re.compile(r'(reste actuellement|avez maintenant)\s+(?P<vie>\d+)\s+(p|P)oints? de (v|V)ie')
-        #mbox = mailbox.Maildir("/tmp/mail.pb", create=True)
-        ## Build a sorted list of key-message by 'Date' header #RFC822
-        #sorted_mbox = sorted(mbox.iteritems(), key=lambda x: email.utils.parsedate(x[1].get('Date')))
-        ## Then get the actuals mails
-        #for item in sorted_mbox:
-        #    #print(mbox.get_file(item[0])._file.name)
-        #    try:
-        #        s = mbox.get_string(item[0])
-        #        #print(email.message_from_string(s))
-        #        #print('OK')
-        #    except Exception as e:
-        #        print('execption', e, mbox.get_file(item[0])._file.name)
-
         print('test des mails dans /home/rouletabille/exemples/mails')
         sg.logger = logging.getLogger('test')
         sg.wk.mailDirPath = '/home/rouletabille/exemples/mails'
-        #sg.wk.nocommit = True;
         sg.wk.mp.debug = True;
-        sg.user = sg.db.session.query(User).get(80117)
+        sg.user = sg.db.session.get(User, 80117)
         sg.wk.walk()
-        sg.user = sg.db.session.query(User).get(91305)
+        sg.user = sg.db.session.get(User, 91305)
         sg.wk.walk()
-
-        #sql1 = "select * from sciz.hook where channel_id=:id"
-        #a = {'id':'1'}
-        #sg.db.session.execute(sql.text(sql1), a)
-        ##sg.db.session.execute(sql1, a)
 
         print('end of test')
         pass
@@ -252,11 +150,11 @@ if __name__ == '__main__':
         sg.sciz = SCIZ(args.conf, args.logging_level)
         sg.logger.info('The bats woke up!')
         if any(arg not in [None, False, True] for arg in [args.walker, args.updater]):
-            sg.user = sg.db.session.query(User).get(args.walker or args.updater)
+            sg.user = sg.db.session.get(User, args.walker or args.updater)
             if sg.user is None:
                 sg.logger.error('The specified user %s does not exist...' % (args.walker or args.updater))
                 sys.exit(1)
-        if args.init is not None and args.init:
+        if args.init:
             sg.logger.info('Initializing...')
             sg.ah.init()
         elif args.walker is not None:
@@ -279,7 +177,7 @@ if __name__ == '__main__':
             sg.logger.info('Starting the vacuum cleaner...')
             sg.logger = logging.getLogger('cleaner')
             sg.ah.vacuum()
-        elif args.test is not None:
+        elif args.test:
             sg.logger.info('Testing SCIZ...')
             sg.sciz.test()
         else:

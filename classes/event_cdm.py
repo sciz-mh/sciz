@@ -180,7 +180,7 @@ def upsert_targetted_mob(mapper, connection, target):
 @event.listens_for(cdmEvent, 'after_insert')
 def upsert_mob_private(mapper, connection, target):
     # Get or create the MobPrivate
-    mob_private = sg.db.session.query(MobPrivate).get((target.mob_id, target.owner_id))
+    mob_private = sg.db.session.get(MobPrivate, (target.mob_id, target.owner_id))
     if mob_private is None: mob_private = MobPrivate(mob_id=target.mob_id, viewer_id=target.owner_id)
     # Update it from the cdmEvent
     sg.copy_properties(target, mob_private,
@@ -199,8 +199,4 @@ def upsert_mob_private(mapper, connection, target):
 
 @event.listens_for(cdmEvent, 'before_insert', propagate=True)
 def play(mapper, connection, target):
-    t = sg.db.session.query(TrollPrivate).get((target.owner_id, target.owner_id))
-    if t.pa is None:
-        t.pa = 0
-    t.pa = max(0, int(t.pa) - 1)
-    sg.db.upsert(t)
+    TrollPrivate.spend_pa(target.owner_id, 1)

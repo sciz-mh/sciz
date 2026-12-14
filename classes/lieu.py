@@ -50,14 +50,6 @@ class Lieu(sg.sqlalchemybase):
     def tooltip(self):
         return '%s (%s)' % (self.nom, self.id)
 
-    @hybrid_property
-    def is_public(self):
-        return True
-
-    @hybrid_property
-    def is_visible(self):
-        return not self.destroyed
-
 @event.listens_for(Lieu, 'after_insert')
 @event.listens_for(Lieu, 'after_update')
 def mark_old_place_destroyed(mapper, connection, target):

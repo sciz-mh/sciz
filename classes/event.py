@@ -3,9 +3,9 @@
 
 # IMPORTS
 from classes.being_troll import Troll
-from sqlalchemy import event, Column, Integer, String, Text, Boolean, DateTime, ForeignKey, PrimaryKeyConstraint
+from sqlalchemy import event, Column, Integer, String, Text, DateTime, ForeignKey, Index
 from sqlalchemy.orm import relationship
-import re, datetime, os
+import datetime
 import modules.globals as sg
 
 
@@ -45,6 +45,14 @@ class Event(sg.sqlalchemybase):
 
     # SQL Table Mapping
     __tablename__ = 'event'
+    # Indexes created by hand in production, declared here for new installs (same names)
+    __table_args__ = (
+        Index('event_time_idx', 'time'),
+        # Volière: latest events of a member (classes/coterie.py, get_events)
+        Index('event_owner_time', 'owner_id', 'time', 'id'),
+        # Volière filtered by type: latest events of a member for one type
+        Index('event_owner_type_time', 'owner_id', 'sciz_type', 'time', 'id'),
+    )
     __mapper_args__ = {
         'polymorphic_identity': 'Evénement',
         'polymorphic_on': sciz_type,
@@ -62,7 +70,7 @@ class Event(sg.sqlalchemybase):
 # SQLALCHEMY LISTENERS (same listener types executed in order)
 @event.listens_for(Event, 'before_insert', propagate=True)
 def upsert_event_owner(mapper, connection, target):
-    owner_troll = sg.db.session.query(Troll).get(target.owner_id)
+    owner_troll = sg.db.session.get(Troll, target.owner_id)
     if owner_troll is None:
         troll = Troll(id=target.owner_id, nom=target.owner_nom)
         sg.db.upsert(troll)

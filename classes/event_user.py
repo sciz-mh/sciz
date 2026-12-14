@@ -5,9 +5,11 @@
 from classes.event import Event
 from classes.being_troll_private import TrollPrivate
 from sqlalchemy import Column, Integer, String, ForeignKey, event, DateTime
+from sqlalchemy.dialects.postgresql import JSONB
+import modules.dla_mail as dla_mail
 from sqlalchemy.ext.hybrid import hybrid_property
 import modules.globals as sg
-import re, datetime
+import datetime
 
 
 # CLASS DEFINITION
@@ -39,6 +41,9 @@ class userEvent(Event):
     pos_y = Column(Integer)
     # N axis position
     pos_n = Column(Integer)
+    # Bonus et Malus en cours et non encore actifs, lus dans le mail d'activation de DLA :
+    # {"en_cours": [{"nom", "effets", "tours"}], "a_venir": [...]}
+    bms = Column(JSONB)
 
     @hybrid_property
     def str_pdv(self):
@@ -57,7 +62,15 @@ class userEvent(Event):
     # Additional build logics
     def build(self):
         super().build()
-        if 'depassée' in self.type.lower():
+        if 'caler' in self.type.lower():
+            # « Décaler sa DLA » : seule la nouvelle DLA est donnée
+            self.type = 'DLA décalée'
+            if getattr(self, 'next_dla', None) is not None:
+                self.next_dla = datetime.datetime.strptime(self.next_dla, '%d/%m/%Y %H:%M:%S')
+        elif 'relever' in self.type.lower():
+            # « Se Relever » : le trõll n'est plus à terre, et a dépensé des PA
+            self.type = 'Relevé'
+        elif 'depassée' in self.type.lower():
             self.type = 'DLA dépassée'
         else:
             if 'report' in self.type.lower():
@@ -75,6 +88,17 @@ class userEvent(Event):
                 self.fatigue = 0
             if hasattr(self, 'concentration') and self.concentration is not None:
                 self.concentration = int(self.concentration) * 5
+            # « Vous commencez donc ce tour avec tous vos Points de Vie (223) » : PV au maximum
+            if getattr(self, 'pdv', None) is not None and getattr(self, 'pv_max', None) is None:
+                self.pv_max = self.pdv
+            # Mail d'activation : source principale de l'état du trõll (bonus/malus, tour, états, BM)
+            if self.type == 'DLA activée':
+                self.dla_mail = dla_mail.parse(getattr(self, 'mail_body', None))
+                if self.dla_mail:
+                    self.bms = self.dla_mail.get('bms')
+                    for k in ('pa', 'pdv', 'pv_max', 'fatigue', 'concentration'):
+                        if self.dla_mail.get(k) is not None:
+                            setattr(self, k, self.dla_mail[k])
 
     def icon(self):
         return 'troll-map-icon.svg'
@@ -84,9 +108,30 @@ class userEvent(Event):
 @event.listens_for(userEvent, 'after_insert')
 def upsert_troll_private(mapper, connection, target):
     # Get or create the TrollPrivate
-    troll_private = sg.db.session.query(TrollPrivate).get((target.owner_id, target.owner_id))
+    troll_private = sg.db.session.get(TrollPrivate, (target.owner_id, target.owner_id))
     if troll_private is None: troll_private = TrollPrivate(troll_id=target.owner_id, viewer_id=target.owner_id)
     # Update it from the userEvent
+    if target.type == 'DLA décalée':
+        # Seule la DLA change, et un décalage ne fait que la repousser : un mail en retard
+        # (DLA plus ancienne que celle déjà connue, par exemple après une activation) est ignoré
+        if target.next_dla is None or (troll_private.next_dla is not None and target.next_dla <= troll_private.next_dla):
+            return
+        troll_private.next_dla = target.next_dla
+        troll_private.last_event_update_at = target.time
+        troll_private.last_event_update_by = target.owner_id
+        sg.db.upsert(troll_private)
+        return
+    if target.type == 'Relevé':
+        # Un mail plus ancien que la dernière mise à jour de la fiche (une activation par exemple) ne change rien
+        if troll_private.last_event_update_at is not None and target.time < troll_private.last_event_update_at:
+            return
+        troll_private.terre = False
+        if getattr(target, 'pa_cout', None) is not None and troll_private.pa is not None:
+            troll_private.pa = max(0, troll_private.pa - int(target.pa_cout))
+        troll_private.last_event_update_at = target.time
+        troll_private.last_event_update_by = target.owner_id
+        sg.db.upsert(troll_private)
+        return
     troll_private.pa = target.pa
     if 'depassée' in target.type.lower():
         troll_private.next_dla = target.time
@@ -102,6 +147,9 @@ def upsert_troll_private(mapper, connection, target):
         troll_private.pdv = target.pdv
         troll_private.next_dla = target.next_dla
         troll_private.nb_att_sub = 0
+        # Le reste de l'état vient du mail d'activation (bonus/malus, total de PV, tour, états)
+        if getattr(target, 'dla_mail', None):
+            dla_mail.apply(troll_private, target.dla_mail)
     troll_private.last_event_update_at = target.time
     troll_private.last_event_update_by = target.owner_id
     # Upsert it

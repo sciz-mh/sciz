@@ -1,15 +1,100 @@
 ---
 ### Format configuration for SCIZ ###
 
+# Réécritures appliquées après les abréviations : [expression régulière, remplacement], dans l'ordre
+Réécritures:
+  - ['\b(ATT|ESQ|DEG|REG|VUE|ARM|PV|RM|MM|TOUR|PVMAX|Fat\.|Conc\.)\s*:\s*(?=[-+]?\d)', '\1 ']   # « ESQ : -1 » → « ESQ -1 »
+  - ['X\s*=\s*(-?\d+)\s*\|?\s*Y\s*=\s*(-?\d+)\s*\|?\s*N\s*=\s*(-?\d+)', '\1/\2/\3']   # position X/Y/N
+  - ['\b(?:pour\s+)?(\d+)\s+tours?\b', '\1T']                                          # « pour 2 tours » → « 2T »
+  - ['([-+])\d+D\d+\s*\((\1\d+)\)', '\2']    # « -2D6 (-9) » : seul le résultat du jet est affiché → « -9 »
+  - ['([-+])\d+D\d+\s+(?=\1\d+(?!\w))', '']   # même chose quand SCIZ a déjà retiré la parenthèse imbriquée
+  - ['\s*(?:[,;·]|\bet\b)\s+(?=(?:Dé\s+)?(?:[A-Z]{2,}\b|Fat\.|Conc\.|[-+]?\d))', ' ']   # pas de séparateur entre caractéristiques : un espace
+  - ['\s+\|\s+', ' ']
+  - ['(?m)(\((?!\d+\))[^()\n]*)\)\s*\((?!\d+\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # « (1 PA) (PX +0) » en fin de ligne → « (1 PA PX +0) » (pas les numéros)
+  - ['(?m)(\((?!\d+\))[^()\n]*)\)\s*\((?!\d+\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # 2e passe, pour 3 parenthèses ou plus
+  - ['[ \t]{2,}', ' ']
+  - ['\(\s+', '(']
+  - ['\s+\)', ')']
+  - ['\s*\(\s*\)', '']
+
 Abréviations:
-  Exemple: 'Ex'
+  # Abréviations de la Mountypedia (Mountyhall/Abreviations), appliquées aux notifications et à la Volière.
+  # Insensible à la casse, aux accents de É/E et à l'apostrophe ; expression entière seulement.
+  "Analyse Anatomique": 'AA'
+  "Augmentation de l'Attaque": 'AdA'
+  "Augmentation des Dégâts": 'AdD'
+  "Augmentation de l'Esquive": 'AdE'
+  "Armure Éthérée": 'AE'
+  "Accélération du Métabolisme": 'AM'
+  "Attaque Normale": 'AN'
+  "Attaque Précise": 'AP'
+  "Bulle Anti-Magie": 'BAM'
+  "Bonus Malus": 'BM'
+  "Botte Secrète": 'BS'
+  "Bulle Magique": 'BuM'
+  "Contre-Attaque": 'CA'
+  "Coup de Butoir": 'CdB'
+  "Connaissance des Monstres": 'CdM'
+  "Déplacement Éclair": 'DE'
+  "Date Limite d'Action": 'DLA'
+  "Écriture Magique": 'EM'
+  "Flash Aveuglant": 'FA'
+  "Faiblesse Passagère": 'FP'
+  "Griffe du Sorcier": 'GdS'
+  "Gigots de Gob": 'GG'
+  "Identification des Champignons": 'IdC'
+  "Identification des Trésors": 'IdT'
+  "Invention Extraordinaire": 'IE'
+  "Lancer de Potions": 'LdP'
+  "Maîtrise Magique": 'MM'
+  "Mélange Magique": 'Mélange'
+  # Caractéristiques dans les effets et BM : abrégées seulement en libellé (« Esquive : -1 » → « ESQ : -1 »)
+  "Attaque :": 'ATT :'
+  "Esquive :": 'ESQ :'
+  "Dégâts :": 'DEG :'
+  "Régénération :": 'REG :'
+  "Vue :": 'VUE :'
+  "Armure :": 'ARM :'
+  "Points de Vie :": 'PV :'
+  "Point de Vie :": 'PV :'
+  "Résistance Magique :": 'RM :'
+  "Maîtrise Magique :": 'MM :'
+  "Fatigue :": 'Fat. :'
+  "Concentration :": 'Conc. :'
+  "Durée du Tour :": 'TOUR :'
+  "Dé Att :": 'Dé ATT :'
+  "Dé Esq :": 'Dé ESQ :'
+  "Dé Deg :": 'Dé DEG :'
+  "Projectile Magique": 'PM'
+  "Précision Magique": 'PreM'
+  "Puissance Magique": 'PuM'
+  "Rafale Psychique": 'RP'
+  "Résistance Magique": 'RM'
+  "Seuil de Résistance": 'SR'
+  "Vision Accrue": 'VA'
+  "Vision Lointaine": 'VL'
+  "Voir le Caché": 'VlC'
+  "Vue Troublée": 'VT'
+  "Points d'Action": 'PA'
+  "Point d'Action": 'PA'
+  "Points de Vie": 'PV'
+  "Point de Vie": 'PV'
+  "Points d'Expérience": 'PX'
+  "Point d'Expérience": 'PX'
+  "Champignons": 'Champi'
+  "Composants": 'Compo'
+  "Explosion": 'Explo'
+  "Parchemin": 'Parcho'
+  "Potion": 'Popo'
+  "Durakuir": 'Durak'
+  "Tomawak": 'Tom'
 
 Event:
   Notification: '{Horodatage} {Type d''événement} de {Troll} {Identifiant du Troll}'
   Attributs:
     Horodatage:
       Attribut: '{o.time}'
-      Format temporel: '%d/%m/%Y %Hh%M:%S'
+      Format temporel: '%d/%m/%y %Hh%M:%S'
     Troll:
       Préfixe: ''
       Attribut: '{o.owner.nom}'
@@ -23,19 +108,19 @@ Event:
       Attribut: '{o.sciz_type}'
       Suffixe: ''
     PX:
-      Préfixe: '(px +'
+      Préfixe: '(PX +'
       Attribut: '{o.px}'
       Suffixe: ')'
     RM:
-      Préfixe: '(rm +'
+      Préfixe: '(RM +'
       Attribut: '{o.rm}'
       Suffixe: ')'
     MM:
-      Préfixe: '(mm +'
+      Préfixe: '(MM +'
       Attribut: '{o.mm}'
       Suffixe: ')'
     Fatigue:
-      Préfixe: '(fatigue +'
+      Préfixe: '(Fat. +'
       Attribut: '{o.fatigue}'
       Suffixe: ')'
     Séparateur:
@@ -337,18 +422,18 @@ cdmEvent:
     Capacité spéciale (description):
       Préfixe: ''
       Attribut: '{o.capa_desc}'
-      Suffixe: ' ; '
+      Suffixe: ''
     Capacité spéciale (effet):
       Préfixe: ''
-      Attribut: '{o.capa_effet}'
+      Attribut: "{(' — ' if o.capa_desc else '') + ', '.join(e.strip() for e in o.capa_effet.split('|') if e.strip()) if o.capa_effet else None}"
       Suffixe: ''
     Capacité spéciale (durée):
-      Préfixe: ' ; '
-      Attribut: '{o.capa_tour}'
-      Suffixe: 'T'
+      Préfixe: ' · '
+      Attribut: "{str(o.capa_tour) + (' tours' if o.capa_tour > 1 else ' tour') if o.capa_tour else None}"
+      Suffixe: ''
     Capacité spéciale (portée):
-      Préfixe: ' ; '
-      Attribut: '{o.capa_portee}'
+      Préfixe: ' · '
+      Attribut: "{o.capa_portee.lower() if o.capa_portee else None}"
       Suffixe: ''
     Nombre d'attaque:
       Préfixe: 'ATT/T : '
@@ -461,19 +546,19 @@ battleEvent:
       Attribut: '{o.str_vie}'
       Suffixe: 'PV)'
     ATT:
-      Préfixe: 'att '
+      Préfixe: 'ATT '
       Attribut: '{o.att}'
       Suffixe: ''
     DESTAB:
-      Préfixe: 'destab '
+      Préfixe: 'DESTAB '
       Attribut: '{o.destab}'
       Suffixe: ''
     ESQ:
-      Préfixe: 'esq '
+      Préfixe: 'ESQ '
       Attribut: '{o.esq}'
       Suffixe: ''
     STAB:
-      Préfixe: 'stab '
+      Préfixe: 'STAB '
       Attribut: '{o.stab}'
       Suffixe: ''
     PAR:
@@ -481,37 +566,37 @@ battleEvent:
       Attribut: '{o.par}'
       Suffixe: ''
     REF:
-      Préfixe: 'ref '
+      Préfixe: 'REF '
       Attribut: '{o.ref}'
       Suffixe: ''
     DEG:
-      Préfixe: 'deg '
+      Préfixe: 'DEG '
       Attribut: '{o.deg}'
       Suffixe: ''
     ARM:
-      Préfixe: 'arm '
+      Préfixe: 'ARM '
       Attribut: '{o.arm}'
       Suffixe: ''
     SR:
-      Préfixe: 'sr '
+      Préfixe: 'SR '
       Attribut: '{o.sr}'
       Suffixe: ''
     RESI:
-      Préfixe: 'resi '
+      Préfixe: 'RESI '
       Attribut: '{o.resi}'
       Suffixe: ''
     Capacité spéciale (description):
       Préfixe: ''
       Attribut: '{o.capa_desc}'
-      Suffixe: ' ; '
+      Suffixe: ''
     Capacité spéciale (effet):
       Préfixe: ''
-      Attribut: '{o.capa_effet}'
+      Attribut: "{(' — ' if o.capa_desc else '') + ', '.join(e.strip() for e in o.capa_effet.split('|') if e.strip()) if o.capa_effet else None}"
       Suffixe: ''
     Capacité spéciale (durée):
       Préfixe: ' pour '
-      Attribut: '{o.capa_tour}'
-      Suffixe: 'T'
+      Attribut: "{str(o.capa_tour) + (' tours' if o.capa_tour > 1 else ' tour') if o.capa_tour else None}"
+      Suffixe: ''
     Position X:
       Préfixe: 'X = '
       Attribut: '{o.pos_x}'
@@ -580,7 +665,7 @@ Piege:
   Notification: '{Nom du lieu} {Identifiant du lieu} ({MM}) {Caractéristiques}'
   Attributs:
     MM:
-      Préfixe: 'mm '
+      Préfixe: 'MM '
       Attribut: '{o.piege_mm}'
       Suffixe: ''
 
@@ -1027,18 +1112,18 @@ MobPrivate:
     Capacité spéciale (description):
       Préfixe: ''
       Attribut: '{o.capa_desc}'
-      Suffixe: ' ; '
+      Suffixe: ''
     Capacité spéciale (effet):
       Préfixe: ''
-      Attribut: '{o.capa_effet}'
+      Attribut: "{(' — ' if o.capa_desc else '') + ', '.join(e.strip() for e in o.capa_effet.split('|') if e.strip()) if o.capa_effet else None}"
       Suffixe: ''
     Capacité spéciale (durée):
-      Préfixe: ' ; '
-      Attribut: '{o.capa_tour}'
-      Suffixe: 'T'
+      Préfixe: ' · '
+      Attribut: "{str(o.capa_tour) + (' tours' if o.capa_tour > 1 else ' tour') if o.capa_tour else None}"
+      Suffixe: ''
     Capacité spéciale (portée):
-      Préfixe: ' ; '
-      Attribut: '{o.capa_portee}'
+      Préfixe: ' · '
+      Attribut: "{o.capa_portee.lower() if o.capa_portee else None}"
       Suffixe: ''
     Nombre d'attaque:
       Préfixe: 'Nombre d''attaque par tour : '
@@ -1140,6 +1225,58 @@ TrollPrivateCapa:
       Attribut: '{o.values}'
       Suffixe: ')'
 
+moveEvent:
+  Notification: '{Horodatage} {Type de déplacement} {Portail} de {Troll} {Identifiant du Troll} {Départ} {Arrivée} {Coût} {Désorientation} {PX}'
+  Attributs construits:
+    Départ: 'depuis {Départ X} {Départ Y} {Départ N}'
+    Arrivée: 'vers {Position X} {Position Y} {Position N}'
+    Désorientation: '(désorienté : {Effet} {Durée})'
+  Attributs:
+    Type de déplacement:
+      Préfixe: ''
+      Attribut: '{o.type}'
+      Suffixe: ''
+    Portail:
+      Préfixe: '('
+      Attribut: '{o.portail_id}'
+      Suffixe: ')'
+    Départ X:
+      Préfixe: 'X = '
+      Attribut: '{o.src_x}'
+      Suffixe: ''
+    Départ Y:
+      Préfixe: '| Y = '
+      Attribut: '{o.src_y}'
+      Suffixe: ''
+    Départ N:
+      Préfixe: '| N = '
+      Attribut: '{o.src_n}'
+      Suffixe: ''
+    Position X:
+      Préfixe: 'X = '
+      Attribut: '{o.pos_x}'
+      Suffixe: ''
+    Position Y:
+      Préfixe: '| Y = '
+      Attribut: '{o.pos_y}'
+      Suffixe: ''
+    Position N:
+      Préfixe: '| N = '
+      Attribut: '{o.pos_n}'
+      Suffixe: ''
+    Coût:
+      Préfixe: '('
+      Attribut: '{o.pa}'
+      Suffixe: ' PA)'
+    Effet:
+      Préfixe: ''
+      Attribut: '{o.capa_effet}'
+      Suffixe: ''
+    Durée:
+      Préfixe: 'pour '
+      Attribut: "{str(o.capa_tour) + (' tours' if o.capa_tour > 1 else ' tour') if o.capa_tour else None}"
+      Suffixe: ''
+
 userEvent:
   Notification: '{Horodatage} {Type d''événement} pour {Troll} {Identifiant du Troll} {Nouvelle DLA} {Caractéristiques}'
   Attributs construits:
@@ -1164,11 +1301,11 @@ userEvent:
       Attribut: '{o.str_pdv}'
       Suffixe: ' PV'
     Fatigue:
-      Préfixe: 'fatigue '
+      Préfixe: 'Fat. '
       Attribut: '{o.fatigue}'
       Suffixe: ''
     Concentration:
-      Préfixe: 'concentration +'
+      Préfixe: 'Conc. +'
       Attribut: '{o.concentration}'
       Suffixe: '%'
     Position X:
@@ -1217,3 +1354,11 @@ followerEvent:
       Préfixe: '| N = '
       Attribut: '{o.pos_n}'
       Suffixe: ''
+
+# Formats par type d'intégration (Discord, Mountyzilla, Miaou, Hangouts).
+# Chaque section indiquée ici (ex. battleEvent) remplace la section de même nom ci-dessus, pour ce type seulement.
+Intégrations:
+  Discord: {}
+  Mountyzilla: {}
+  Miaou: {}
+  Hangouts: {}

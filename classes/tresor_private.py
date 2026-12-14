@@ -3,7 +3,7 @@
 
 # IMPORTS
 from classes.tresor_meta import MetaTresor
-from sqlalchemy import event, inspect, Column, Integer, String, Boolean, DateTime, ForeignKey, PrimaryKeyConstraint
+from sqlalchemy import event, Column, Integer, String, Boolean, DateTime, ForeignKey, PrimaryKeyConstraint
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
 import modules.globals as sg
@@ -90,7 +90,7 @@ class TresorPrivate(sg.sqlalchemybase):
 
     def reconciliate(self, given_session=None):
         from classes.user import User
-        user = sg.db.session.query(User).get(self.viewer_id)
+        user = sg.db.session.get(User, self.viewer_id)
         if user is not None:
             now = datetime.datetime.now()
             for my_partage in user.partages_actifs:
@@ -119,8 +119,5 @@ class TresorPrivate(sg.sqlalchemybase):
 @event.listens_for(TresorPrivate, 'before_insert')
 @event.listens_for(TresorPrivate, 'before_update')
 def link_metatresor(mapper, connection, target):
-    state = inspect(target)
-    hist = state.get_history('metatresor_id', True)
-    if hist.deleted is not None and target.metatresor_id is None:
-        target.metatresor_id, target.nom, target.templates, empty_tresor_type = MetaTresor.link_metatresor(target)
-    return target
+    if target.metatresor_id is None:
+        target.metatresor_id, target.nom, target.templates, _ = MetaTresor.link_metatresor(target)

@@ -4,7 +4,6 @@
 # IMPORTS
 from classes.lieu import Lieu
 from sqlalchemy import Column, Integer, DateTime, ForeignKey
-from sqlalchemy.ext.hybrid import hybrid_property
 
 
 # DEFINITION CLASS

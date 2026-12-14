@@ -1,4 +1,4 @@
-![SCIZ LOGO](web/public/src/assets/images/logo.png)
+![SCIZ LOGO](web/front/src/assets/images/logo.png)
 
 [![Chat on Miaou](https://miaou.dystroy.org/static/shields/room-fr.svg?v=1)](https://miaou.dystroy.org/2603?SCIZ)
 

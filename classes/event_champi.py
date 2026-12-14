@@ -71,7 +71,7 @@ def upsert_targeted_champi(mapper, connection, target):
 @event.listens_for(champiEvent, 'after_insert')
 def upsert_champi_private(mapper, connection, target):
     # Get or create the ChampiPrivate
-    champi_private = sg.db.session.query(ChampiPrivate).get((target.champi_id, target.owner_id))
+    champi_private = sg.db.session.get(ChampiPrivate, (target.champi_id, target.owner_id))
     if champi_private is None: champi_private = ChampiPrivate(champi_id=target.champi_id, viewer_id=target.owner_id)
     # Update the owner if any
     if target.pos_x is None: champi_private.owner_id = target.owner_id
@@ -90,8 +90,4 @@ def upsert_champi_private(mapper, connection, target):
 
 @event.listens_for(champiEvent, 'before_insert', propagate=True)
 def play(mapper, connection, target):
-    t = sg.db.session.query(TrollPrivate).get((target.owner_id, target.owner_id))
-    if t.pa is None:
-        t.pa = 0
-    t.pa = max(0, int(t.pa) - 1)
-    sg.db.upsert(t)
+    TrollPrivate.spend_pa(target.owner_id, 1)
