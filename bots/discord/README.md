@@ -44,8 +44,10 @@ elles peuvent mettre jusqu'à une heure à apparaître sur tous les serveurs) :
   - position : la plus récente vue par un membre qui partage sa vue, depuis le début de son partage.
 - `/sciz coterie` : une ligne par membre qui partage son profil : PA, DLA et suivante estimée,
   PV (pastille verte, jaune, orange sous 50 %, rouge sous 30 %), fatigue, concentration,
-  bonus/malus du tour et état (à terre, lévite, camouflé…). Ordre : ceux qui peuvent jouer
-  maintenant, puis par prochaine DLA ; les profils trop anciens pour le savoir sont listés à part.
+  état (à terre, lévite, camouflé…), BM en cours et à venir de son dernier mail d'activation de
+  DLA, et BM reçus depuis (sorts, potions, pouvoirs vus par les membres qui partagent leurs
+  événements, décumul appliqué). Ordre : ceux qui peuvent jouer maintenant, puis par prochaine
+  DLA ; les profils trop anciens pour le savoir sont listés à part.
 - `/sciz ping` : test.
 
 Le lien d'invitation doit inclure le scope `applications.commands` :

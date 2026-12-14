@@ -688,6 +688,9 @@ def coterie_line(r, now):
         bms = (r.get('bms') or {}).get(key) or []
         if bms:
             line += '\n  ↳ ' + label + ' : ' + ' · '.join(bm_text(b, n) for b, n in _group_bms(bms))
+    if r.get('recus'):
+        line += '\n  ↳ Reçus depuis la DLA : ' + ' · '.join(
+            bm_text(b) + (' (décumul ' + str(b['rang']) + 'e)' if b.get('rang', 1) > 1 else '') for b in r['recus'])
     return line
 
 def _group_bms(bms):
@@ -741,7 +744,7 @@ def coterie_embeds(nom, rows, hidden):
         e = discord.Embed(title=nom + (' (suite)' if i else ''), description=c.strip(), color=0x8b5a2b)
         embeds.append(e)
     foot = ['PV : 🟢 75 % et plus · 🟡 moins de 75 % · 🟠 moins de 50 % · 🔴 moins de 25 %',
-            'BM : dernier mail d\'activation de DLA ; t. = tours restants']
+            'BM : dernier mail d\'activation de DLA, plus ceux reçus depuis (décumul appliqué) ; t. = tours']
     if hidden:
         foot.append('Profil non partagé : ' + ', '.join(h['nom'] for h in hidden))
     embeds[-1].set_footer(text='\n'.join(foot)[:2048])

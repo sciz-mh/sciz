@@ -18,6 +18,7 @@
 from classes.being_troll import Troll
 from classes.being_troll_private import TrollPrivate
 from classes.event_aa import aaEvent
+from classes.being import Being
 from modules.sql_helper import unaccent
 from sqlalchemy import and_, or_, cast, String, Integer, func, select
 from sqlalchemy import text as sql_text
@@ -286,17 +287,85 @@ def coterie_status(coterie, now=None):
         })
     # BM en cours et à venir : ceux du dernier mail d'activation de DLA de chaque membre
     if rows:
-        for o, bms in session.execute(sql_text(
-                "SELECT m.o, l.bms FROM unnest(CAST(:ids AS int[])) AS m(o) CROSS JOIN LATERAL ("
-                "  SELECT u.bms FROM event e JOIN event_user u ON u.id = e.id"
+        by_id = {r['id']: r for r in rows}
+        for o, bms, t in session.execute(sql_text(
+                "SELECT m.o, l.bms, l.time FROM unnest(CAST(:ids AS int[])) AS m(o) CROSS JOIN LATERAL ("
+                "  SELECT u.bms, e.time FROM event e JOIN event_user u ON u.id = e.id"
                 "  WHERE e.owner_id = m.o AND e.sciz_type = 'Utilisateur' AND u.type = 'DLA activée' AND e.time IS NOT NULL"
-                "  ORDER BY e.time DESC LIMIT 1) l"), {'ids': [r['id'] for r in rows]}).fetchall():
-            for r in rows:
-                if r['id'] == o:
-                    r['bms'] = bms
+                "  ORDER BY e.time DESC LIMIT 1) l"), {'ids': list(by_id)}).fetchall():
+            by_id[o]['bms'], by_id[o]['activation'] = bms, t
+        # BM reçus depuis cette activation (pas encore dans un mail de DLA), avec le décumul
+        _add_received_bms(session, rows, events)
     # Ceux qui peuvent jouer maintenant d'abord, puis par prochaine DLA
     far = datetime.datetime.max
     rows.sort(key=lambda r: (r['stale'], not r['can_play'], r['dla'] or far, r['nom'].lower()))
     hidden.sort(key=lambda r: r['nom'].lower())
     return rows, hidden
 
+
+
+# BM REÇUS DEPUIS LA DERNIÈRE ACTIVATION DE DLA -------------------------------------------------------
+# Décumul (https://mountypedia.mountyhall.com/Mountyhall/Decumul) : sortilèges, potions et parchemins
+# de même nom reçus par un trõll (pas les pouvoirs de monstres) ; réduction selon le rang, arrondie à
+# l'inférieur, minimum 1.
+DECUMUL = {2: 0.33, 3: 0.60, 4: 0.75, 5: 0.85}
+RECUS_DAYS = 3
+DECUMUL_MAX = 0.90
+_NUM = re.compile(r'([+-])(\d+)')
+
+
+def _bm_key(nom):
+    """Nom normalisé pour reconnaître un même effet (casse, accents, apostrophes)."""
+    return re.sub(r'[^a-z0-9]', '', sg.flatten(nom or '').lower())
+
+
+def decumul(effet, rang):
+    """Effet réduit par le décumul au rang donné (1 = plein effet)."""
+    if rang <= 1:
+        return effet
+    r = DECUMUL.get(rang, DECUMUL_MAX)
+
+    def reduce(m):
+        v = int(m.group(2))
+        if v == 0:
+            return m.group(0)
+        return m.group(1) + str(max(0, v - max(1, int(v * r))))
+    return _NUM.sub(reduce, effet)
+
+
+def _add_received_bms(session, rows, owners):
+    """Ajoute à chaque ligne 'recus' : effets (avec une durée) des combats, sorts et potions dont le
+    trõll est la cible, vus par les membres qui partagent leurs événements, depuis sa dernière
+    activation de DLA ; décumul appliqué aux effets venant d'un trõll (sorts, potions, parchemins)."""
+    for r in rows:
+        r['recus'] = []
+    # Seulement les membres dont la dernière activation est récente (un trõll inactif n'a rien reçu d'utile)
+    recent = datetime.datetime.now() - datetime.timedelta(days=RECUS_DAYS)
+    targets = {r['id']: r for r in rows if r.get('activation') is not None and r['activation'] > recent and not r.get('stale')}
+    if not targets or not owners:
+        return
+    since = min(r['activation'] for r in targets.values())
+    found = session.execute(sql_text(
+        "SELECT DISTINCT e.time, b.type, b.capa_effet, b.capa_tour, b.att_id, COALESCE(b.def_id, b.att_id) AS target "
+        "FROM unnest(CAST(:owners AS int[])) AS m(o) CROSS JOIN LATERAL ("
+        "  SELECT e.id, e.time FROM event e WHERE e.owner_id = m.o AND e.sciz_type = 'Combat' AND e.time > :since"
+        "  ORDER BY e.time DESC LIMIT 500) e "
+        "JOIN event_battle b ON b.id = e.id "
+        "WHERE b.capa_effet IS NOT NULL AND b.capa_tour > 0 AND COALESCE(b.def_id, b.att_id) = ANY(:ids) "
+        "AND b.type NOT ILIKE 'Prendre un portail%'"),
+        {'owners': list(owners), 'since': since, 'ids': list(targets)}).fetchall()
+    seen = set()
+    for f in sorted(found, key=lambda f: f.time):
+        r = targets[f.target]
+        key = (f.target, f.time, _bm_key(f.type), f.capa_effet)
+        if f.time <= r['activation'] or key in seen:
+            continue
+        seen.add(key)
+        nom = (f.type or '').strip()
+        effet = re.sub(r'\s*\|\s*(Effet de zone|Durée\s*:[^|]*)', '', f.capa_effet).strip(' |')
+        rang = 1
+        if f.att_id is not None and not Being.is_mob(f.att_id):
+            bms = r.get('bms') or {}
+            same = [b for b in (bms.get('en_cours') or []) + (bms.get('a_venir') or []) if _bm_key(b.get('nom')) == _bm_key(nom)]
+            rang = 1 + len(same) + sum(1 for x in r['recus'] if _bm_key(x['nom']) == _bm_key(nom))
+        r['recus'].append({'nom': nom, 'effets': decumul(effet, rang), 'tours': f.capa_tour, 'rang': rang, 'time': f.time})
