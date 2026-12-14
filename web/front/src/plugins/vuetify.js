@@ -28,6 +28,7 @@ const light = {
     'ev-tp': '#1e6fb8',
     'ev-cp': '#c95000',
     'ev-suivant': '#00897b',
+    'ev-move': '#5d6fa8',
     'ev-user': '#607d8b',
   },
   variables: {
@@ -60,6 +61,7 @@ const dark = {
     'ev-tp': '#82b1ff',
     'ev-cp': '#ffab70',
     'ev-suivant': '#4db6ac',
+    'ev-move': '#9fa8da',
     'ev-user': '#b0bec5',
   },
   variables: {

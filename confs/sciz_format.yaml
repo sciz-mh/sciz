@@ -1140,6 +1140,58 @@ TrollPrivateCapa:
       Attribut: '{o.values}'
       Suffixe: ')'
 
+moveEvent:
+  Notification: '{Horodatage} {Type de déplacement} de {Troll} {Identifiant du Troll} {Portail} {Départ} {Arrivée} {Coût} {Désorientation} {PX}'
+  Attributs construits:
+    Départ: 'depuis {Départ X} {Départ Y} {Départ N}'
+    Arrivée: 'vers {Position X} {Position Y} {Position N}'
+    Désorientation: '(désorienté : {Effet} {Durée})'
+  Attributs:
+    Type de déplacement:
+      Préfixe: ''
+      Attribut: '{o.type}'
+      Suffixe: ''
+    Portail:
+      Préfixe: '(portail '
+      Attribut: '{o.portail_id}'
+      Suffixe: ')'
+    Départ X:
+      Préfixe: 'X = '
+      Attribut: '{o.src_x}'
+      Suffixe: ''
+    Départ Y:
+      Préfixe: '| Y = '
+      Attribut: '{o.src_y}'
+      Suffixe: ''
+    Départ N:
+      Préfixe: '| N = '
+      Attribut: '{o.src_n}'
+      Suffixe: ''
+    Position X:
+      Préfixe: 'X = '
+      Attribut: '{o.pos_x}'
+      Suffixe: ''
+    Position Y:
+      Préfixe: '| Y = '
+      Attribut: '{o.pos_y}'
+      Suffixe: ''
+    Position N:
+      Préfixe: '| N = '
+      Attribut: '{o.pos_n}'
+      Suffixe: ''
+    Coût:
+      Préfixe: '('
+      Attribut: '{o.pa}'
+      Suffixe: ' PA)'
+    Effet:
+      Préfixe: ''
+      Attribut: '{o.capa_effet}'
+      Suffixe: ''
+    Durée:
+      Préfixe: 'pour '
+      Attribut: "{str(o.capa_tour) + (' tours' if o.capa_tour > 1 else ' tour') if o.capa_tour else None}"
+      Suffixe: ''
+
 userEvent:
   Notification: '{Horodatage} {Type d''événement} pour {Troll} {Identifiant du Troll} {Nouvelle DLA} {Caractéristiques}'
   Attributs construits:

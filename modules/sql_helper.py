@@ -25,6 +25,7 @@ from classes.event_aa import aaEvent
 from classes.event_cdm import cdmEvent
 from classes.event_tp import tpEvent
 from classes.event_cp import cpEvent
+from classes.event_move import moveEvent
 from classes.user import User
 from classes.user_mh_call import MhCall
 from classes.user_partage import Partage

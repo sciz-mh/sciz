@@ -485,7 +485,7 @@ def delete_partage(id):
 
 # EVENTS
 EVENT_TYPES_FILTERABLE = ('Combat', 'Connaissance des Monstres', 'Analyse Anatomique', 'Trésor', 'Champignon',
-                          'Téléportation', 'Construire un Piège', 'Suivant', 'Utilisateur')
+                          'Téléportation', 'Construire un Piège', 'Suivant', 'Utilisateur', 'Déplacement')
 
 @webapp.route('/api/events/<int:coterie_id>/<int:limit>/<int:offset>/<int:last_time>', endpoint='get_user_events', methods=('GET',))
 @webapp.route('/api/events/<int:coterie_id>/<int:limit>/<int:offset>/<int:last_time>/revert', endpoint='get_user_events', methods=('GET',))

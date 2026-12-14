@@ -11,6 +11,7 @@ from classes.event_cp import cpEvent
 from classes.event_champi import champiEvent
 from classes.event_tresor import tresorEvent
 from classes.event_battle import battleEvent
+from classes.event_move import moveEvent
 from classes.being import Being
 from modules.mail_helper import MailHelper
 import re, email, html.parser, json, datetime

@@ -12,6 +12,7 @@ from classes.event_tresor import tresorEvent
 from classes.event_champi import champiEvent
 from classes.event_follower import followerEvent
 from classes.event_user import userEvent
+from classes.event_move import moveEvent
 from classes.tresor_private import TresorPrivate
 from classes.champi_private import ChampiPrivate
 from classes.lieu import Lieu
@@ -297,6 +298,9 @@ class Hook(sg.sqlalchemybase):
             # USER events
             if incoterie:
                 u = u.union_all(sg.db.session.query(userEvent.id, userEvent.time).join(aliased(Event)).filter(sf))
+            # MOVE events
+            if incoterie:
+                u = u.union_all(sg.db.session.query(moveEvent.id, moveEvent.time).join(aliased(Event)).filter(sf))
             events = u.order_by(asc(Event.time)).limit(50).all()
             # Get the actual events
             events = sg.db.session.query(Event).filter(Event.id.in_([e[0] for e in events])).all()

@@ -72,6 +72,10 @@ class Notifier:
             if base.__name__ != 'Base':
                 sections.insert(0, base.__name__)
         for section in sections:
+            # Section absente du format d'un hook (type d'événement ajouté après sa création) : format par défaut
+            if section not in json and sg.format is not None and section in sg.format:
+                json = dict(json)
+                json[section] = sg.format[section]
             # Evaluate attributes
             attrs = json[section][sg.CONF_FORMAT_ATTRS]
             o = self.eval_attrs(o, attrs)

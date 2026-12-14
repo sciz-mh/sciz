@@ -12,6 +12,7 @@ export const EVENT_TYPES = [
   { key: 'tp', sciz: 'Téléportation', label: 'Portails', color: 'ev-tp' },
   { key: 'cp', sciz: 'Construire un Piège', label: 'Pièges', color: 'ev-cp' },
   { key: 'suivant', sciz: 'Suivant', label: 'Suivants', color: 'ev-suivant' },
+  { key: 'move', sciz: 'Déplacement', label: 'Déplacements', color: 'ev-move' },
   { key: 'user', sciz: 'Utilisateur', label: 'DLA & divers', color: 'ev-user' },
 ]
 const BY_SCIZ = Object.fromEntries(EVENT_TYPES.map((t) => [t.sciz, t]))
@@ -165,6 +166,16 @@ const SPECS = {
       ['Départ', pos(e.pos_x, e.pos_y, e.pos_n)],
       ['Destination', pos(e.pos_x_dst, e.pos_y_dst, e.pos_n_dst)],
       ['Dispersion', pos(e.pos_x_disp, e.pos_y_disp, e.pos_n_disp)],
+    ],
+  }),
+  move: (e) => ({
+    title: e.type || 'Déplacement',
+    subtitle: e.portail_id ? `portail n° ${e.portail_id}` : '',
+    stats: [['PA', val(e.pa)]],
+    facts: [
+      ['Départ', pos(e.src_x, e.src_y, e.src_n)],
+      ['Arrivée', pos(e.pos_x, e.pos_y, e.pos_n)],
+      ['Désorientation', e.capa_effet ? e.capa_effet + (isNum(e.capa_tour) ? ` (${e.capa_tour} tour${e.capa_tour > 1 ? 's' : ''})` : '') : null],
     ],
   }),
   cp: (e) => ({
