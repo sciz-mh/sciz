@@ -24,14 +24,11 @@ from classes.event_cdm import cdmEvent
 from modules.mh_caller import MhCaller
 from modules.sql_helper import unaccent
 from functools import wraps
-from flask import Flask, url_for, render_template, jsonify, request, make_response, redirect, session
-from flask_cors import CORS
+from flask import Flask, render_template, jsonify, request, make_response, redirect, session
 from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt, get_jwt_identity
 from flask_jwt_extended.view_decorators import _decode_jwt_from_request
 from flask_jwt_extended.exceptions import NoAuthorizationError
 from sqlalchemy import func, or_, and_, asc, desc
-from authlib.integrations.flask_client import OAuth
-from authlib.integrations.base_client.errors import OAuthError
 from oauthlib.oauth2 import WebApplicationClient
 import datetime, dateutil.relativedelta, json, math, re, sys, logging, urllib.parse
 import modules.globals as sg
@@ -42,10 +39,7 @@ import secrets
 
 # WEBAPP DEFINITION
 webapp = Flask('SCIZ', static_folder='./web/dist-public/static', template_folder='./web/dist-public/template')
-#if webapp.debug or webapp.testing or webapp.env != 'production':
-#    cors = CORS(webapp, resources={r"/api/*": {"origins": "*"}})
 jwt = JWTManager()
-oauth = OAuth()
 
 # WEBAPP CONFIG
 #@webapp.before_first_request   # deprecated
@@ -77,24 +71,18 @@ with webapp.app_context():
         webapp.config['JWT_HEADER_TYPE'] = ''
         webapp.config['JWT_IDENTITY_CLAIM'] = 'identity'
         webapp.config['JWT_VERIFY_SUB'] = False
-        webapp.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
         webapp.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
         webapp.config['SESSION_COOKIE_NAME'] = 'session'
         webapp.config['SESSION_COOKIE_SECURE'] = True
         jwt.init_app(webapp)
-        oauth.init_app(webapp)
-        oauth.register(
-            name = 'mh',
-            server_metadata_url = sg.conf[sg.CONF_MH_SECTION][sg.CONF_OAUTH_SERVER_METADATA_URL],
-            client_id = sg.conf[sg.CONF_MH_SECTION][sg.CONF_OAUTH_CLIENT_ID],
-            client_secret = sg.conf[sg.CONF_MH_SECTION][sg.CONF_OAUTH_CLIENT_SECRET],
-            client_kwargs = {'scope': sg.conf[sg.CONF_MH_SECTION][sg.CONF_OAUTH_CLIENT_SCOPE]}
-        )
 
 @webapp.errorhandler(500)
 def internal_error(error):
     sg.db.session.rollback()
-    return render_template('index.html')
+    # Une route d'API qui plante doit le dire (500 en JSON), pas renvoyer la page du site en « 200 OK »
+    if request.path.startswith('/api/'):
+        return jsonify(message='Une erreur est survenue...'), 500
+    return render_template('index.html'), 500
 
 # SESSION RENEWER
 @webapp.before_request
@@ -164,12 +152,6 @@ def hook_jwt_check(view_function):
 # ROUTES DEFINITION
 
 # AUTHENTIFICATION
-@webapp.route('/api/login_old')
-def login_old():
-    redirect_uri = url_for('authorize', _external=True)
-    sg.logger.info('LOGIN, redirect to %s' % redirect_uri)
-    return oauth.mh.authorize_redirect(redirect_uri)
-
 @webapp.route('/api/login')
 def login():
     client = WebApplicationClient(sg.conf[sg.CONF_MH_SECTION][sg.CONF_OAUTH_CLIENT_ID])
@@ -247,9 +229,6 @@ def authorize():
         #print('userinfo brut')
         #print(response.text)
         
-    except OAuthError as o:
-        sg.logger.exception(o)
-        return redirect('/?error=1')
     except Exception as e:
         sg.logger.exception(e)
         return redirect('/?error=2')
