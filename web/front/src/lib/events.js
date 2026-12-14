@@ -1,7 +1,7 @@
 import { capaciteFromFields } from './capacite'
 // Types d'événements SCIZ (valeur de sciz_type côté serveur) et présentation associée.
 import { image } from './images'
-import { wallMs } from './time'
+import { formatDateTime, wallMs } from './time'
 
 export const EVENT_TYPES = [
   { key: 'combat', sciz: 'Combat', label: 'Combats', color: 'ev-combat' },
@@ -20,6 +20,15 @@ const OTHER = { key: 'autre', sciz: null, label: 'Autres', color: 'ev-user' }
 
 export const typeOf = (sciz) => BY_SCIZ[sciz] || OTHER
 
+// Titre court : la notification coupée après le dernier numéro de trõll ou de monstre « (123456) »
+export function shortTitle (line) {
+  if (!line) return ''
+  const ids = [...line.matchAll(/\(\d+\)/g)]
+  if (!ids.length) return line
+  const last = ids[ids.length - 1]
+  return line.slice(0, last.index + last[0].length)
+}
+
 // Normalise un élément renvoyé par /api/events : { event, repr, icon }
 export function normalizeEvent (item) {
   const e = item.event
@@ -37,6 +46,7 @@ export function normalizeEvent (item) {
     icon: image(item.icon),
     repr,
     summary: first || e.mail_subject || e.sciz_type || 'Événement',
+    title: shortTitle(first) || e.mail_subject || e.sciz_type || 'Événement',
     extraLines: lines.slice(1).filter((l) => l.trim() !== ''),
     search: (repr + ' ' + (e.owner_nom || '')).toLowerCase(),
   }
@@ -53,7 +63,9 @@ export function range (min, max, suffix = '') {
 const yesNo = (b) => (b === null || b === undefined ? null : b ? 'Oui' : 'Non')
 const pos = (x, y, n) => (isNum(x) && isNum(y) && isNum(n) ? `X ${x} · Y ${y} · N ${n}` : null)
 const pct = (v) => (isNum(v) ? `${v} %` : null)
-const val = (v) => (isNum(v) ? String(v) : null)
+// Dates de l'API (« Mon, 14 Dec 2026 20:08:00 GMT », heure de Paris) affichées en français
+const API_DATE = /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/
+const val = (v) => (!isNum(v) ? null : typeof v === 'string' && API_DATE.test(v) ? formatDateTime(wallMs(v)) : String(v))
 
 // Chaque spec renvoie { title, subtitle, stats: [{label, value}], facts: [{label, value}] }
 const SPECS = {

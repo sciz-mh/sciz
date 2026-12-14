@@ -10,7 +10,7 @@
         <img :src="item.icon" alt="">
       </div>
       <div class="row-content">
-        <div class="row-summary" :class="{ clamp: !expanded }">{{ item.summary }}</div>
+        <div class="row-summary" :class="{ clamp: !expanded }">{{ expanded ? item.summary : item.title }}</div>
         <div class="row-meta">
           <span class="meta-owner">
             <TrollAvatar :src="item.event.owner_blason_uri" :name="item.event.owner_nom" :seed="item.event.owner_id" :size="18" rounded="circle" />
