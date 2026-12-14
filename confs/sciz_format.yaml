@@ -337,18 +337,18 @@ cdmEvent:
     Capacité spéciale (description):
       Préfixe: ''
       Attribut: '{o.capa_desc}'
-      Suffixe: ' ; '
+      Suffixe: ''
     Capacité spéciale (effet):
       Préfixe: ''
-      Attribut: '{o.capa_effet}'
+      Attribut: "{(' — ' if o.capa_desc else '') + ', '.join(e.strip() for e in o.capa_effet.split('|') if e.strip()) if o.capa_effet else None}"
       Suffixe: ''
     Capacité spéciale (durée):
-      Préfixe: ' ; '
-      Attribut: '{o.capa_tour}'
-      Suffixe: 'T'
+      Préfixe: ' · '
+      Attribut: "{str(o.capa_tour) + (' tours' if o.capa_tour > 1 else ' tour') if o.capa_tour else None}"
+      Suffixe: ''
     Capacité spéciale (portée):
-      Préfixe: ' ; '
-      Attribut: '{o.capa_portee}'
+      Préfixe: ' · '
+      Attribut: "{o.capa_portee.lower() if o.capa_portee else None}"
       Suffixe: ''
     Nombre d'attaque:
       Préfixe: 'ATT/T : '
@@ -503,15 +503,15 @@ battleEvent:
     Capacité spéciale (description):
       Préfixe: ''
       Attribut: '{o.capa_desc}'
-      Suffixe: ' ; '
+      Suffixe: ''
     Capacité spéciale (effet):
       Préfixe: ''
-      Attribut: '{o.capa_effet}'
+      Attribut: "{(' — ' if o.capa_desc else '') + ', '.join(e.strip() for e in o.capa_effet.split('|') if e.strip()) if o.capa_effet else None}"
       Suffixe: ''
     Capacité spéciale (durée):
       Préfixe: ' pour '
-      Attribut: '{o.capa_tour}'
-      Suffixe: 'T'
+      Attribut: "{str(o.capa_tour) + (' tours' if o.capa_tour > 1 else ' tour') if o.capa_tour else None}"
+      Suffixe: ''
     Position X:
       Préfixe: 'X = '
       Attribut: '{o.pos_x}'
@@ -1027,18 +1027,18 @@ MobPrivate:
     Capacité spéciale (description):
       Préfixe: ''
       Attribut: '{o.capa_desc}'
-      Suffixe: ' ; '
+      Suffixe: ''
     Capacité spéciale (effet):
       Préfixe: ''
-      Attribut: '{o.capa_effet}'
+      Attribut: "{(' — ' if o.capa_desc else '') + ', '.join(e.strip() for e in o.capa_effet.split('|') if e.strip()) if o.capa_effet else None}"
       Suffixe: ''
     Capacité spéciale (durée):
-      Préfixe: ' ; '
-      Attribut: '{o.capa_tour}'
-      Suffixe: 'T'
+      Préfixe: ' · '
+      Attribut: "{str(o.capa_tour) + (' tours' if o.capa_tour > 1 else ' tour') if o.capa_tour else None}"
+      Suffixe: ''
     Capacité spéciale (portée):
-      Préfixe: ' ; '
-      Attribut: '{o.capa_portee}'
+      Préfixe: ' · '
+      Attribut: "{o.capa_portee.lower() if o.capa_portee else None}"
       Suffixe: ''
     Nombre d'attaque:
       Préfixe: 'Nombre d''attaque par tour : '

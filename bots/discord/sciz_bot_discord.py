@@ -348,23 +348,33 @@ def parse_mob(value):
     return (m.group(1), m.group(2)) if m else None
 
 def format_capacite(text):
-    """« Spores ; Esquive | Dégâts | Vue ; 2T ; De zone » -> texte lisible sur plusieurs lignes.
-    La durée et la portée sont facultatives (« Aura de Feu ; PV ; De zone »)."""
-    parts = [p.strip() for p in text.split(';')]
-    if not parts or not parts[0]:
+    """Capacité spéciale -> texte lisible sur plusieurs lignes. Deux formats :
+    « Spores ; Esquive | Vue ; 2T ; De zone » (ancien) et
+    « Spores — Esquive, Vue · 2 tours · de zone » (actuel). Durée et portée facultatives."""
+    text = text.strip()
+    if ';' in text:
+        parts = [p.strip() for p in text.split(';')]
+        nom = parts[0]
+        effets = [e.strip() for e in parts[1].split('|') if e.strip()] if len(parts) > 1 else []
+        rest, tour_re = parts[2:], r'^(\d+)\s*T$'
+    else:
+        head, *rest = [p.strip() for p in text.split(' · ')]
+        nom, _, eff = head.partition(' — ')
+        effets = [e.strip() for e in eff.split(',') if e.strip()]
+        tour_re = r'^(\d+)\s*tours?$'
+    if not nom:
         return text
-    lines = ['**' + parts[0] + '**']
-    effets = [e.strip() for e in parts[1].split('|') if e.strip()] if len(parts) > 1 else []
+    lines = ['**' + nom + '**']
     if effets:
         lines.append('Affecte : ' + ', '.join(effets))
     meta = []
-    for p in parts[2:]:
-        m = re.match(r'^(\d+)\s*T$', p, re.IGNORECASE)
+    for p in rest:
+        m = re.match(tour_re, p, re.IGNORECASE)
         if m:
             n = int(m.group(1))
             meta.append('Durée : ' + str(n) + (' tours' if n > 1 else ' tour'))
         elif p:
-            meta.append('Portée : ' + p)
+            meta.append('Portée : ' + p[0].upper() + p[1:])
     if meta:
         lines.append(' · '.join(meta))
     return '\n'.join(lines)
