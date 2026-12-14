@@ -96,7 +96,7 @@ def db_list_hook_ids():
 COLOR_ATTAQUE = 0xc0392b   # un membre attaque
 COLOR_DEFENSE = 0x2e86c1   # un membre est attaqué
 
-CARAC_RE = re.compile(r'(?<![\w*])(?:(?:Dé )?(?:ATT|ESQ|DEG|REG|VUE|ARM|PV|PVMAX|PA|PX|RM|MM|SR|RESI|REF|STAB|DESTAB|TOUR|SOIN)\b|Fat\.|Conc\.)')
+CARAC_RE = re.compile(r'(?<![\w*])(?:(?:Dé )?(?:ATT|ESQ|DEG|REG|VUE|ARM|PV|PVMAX|PA|PX|RM|MM|SR|RESI|REF|STAB|DESTAB|TOUR|SOIN|VIE)\b|Fat\.|Conc\.)')
 
 def notif_markdown(event, text):
     """Notification en Markdown Discord : noms des trõlls en gras, numéros (trõlls, monstres,
