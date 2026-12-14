@@ -188,6 +188,8 @@ class Coterie(sg.sqlalchemybase):
         res = []
         for event in events:
             e = sg.row2dictfull(event)
+            if e.get('id') is None:
+                e['id'] = real_ids[id(event)]
             if isinstance(event, cdmEvent):
                 e['mob_blason_uri'] = event.mob.blason_uri
                 e['mob_link'] = event.mob.link
@@ -224,13 +226,15 @@ class Coterie(sg.sqlalchemybase):
         since = datetime.datetime.fromtimestamp(last_time / 1000.0) if last_time else None
         if users_id:
             # One round trip for all members (LATERAL: the per-member index scan on event_owner_time)
-            time_cond = ''
+            time_cond, type_join = '', ''
             if types:
-                # Needs the event_owner_type_time index (owner_id, sciz_type, time, id)
-                time_cond += 'AND e.sciz_type = ANY(:types) '
+                # One ordered scan of the event_owner_type_time index (owner_id, sciz_type, time, id)
+                # per member and type: with "= ANY(...)" Postgres would read every event of the type, then sort.
+                type_join = ' CROSS JOIN unnest(CAST(:types AS varchar[])) AS t(ty)'
+                time_cond += 'AND e.sciz_type = t.ty '
             if since is not None:
                 time_cond += 'AND e.time <= :since' if revert else 'AND e.time > :since'
-            sql = text('SELECT ev.id, ev.time FROM unnest(:owners) AS o(owner_id) CROSS JOIN LATERAL ('
+            sql = text('SELECT ev.id, ev.time FROM unnest(:owners) AS o(owner_id)' + type_join + ' CROSS JOIN LATERAL ('
                        ' SELECT e.id, e.time FROM ' + Event.__table__.name + ' e'
                        ' WHERE e.owner_id = o.owner_id AND e.time IS NOT NULL ' + time_cond +
                        ' ORDER BY e.time DESC, e.id DESC LIMIT :n) ev')
@@ -255,13 +259,20 @@ class Coterie(sg.sqlalchemybase):
         # One query for the events and all their subclass tables, then the related objects in batches:
         # loading them one by one costs a disk read each when the 12 GB event table is not in cache.
         events_poly = with_polymorphic(Event, '*')
-        events = sg.db.session.query(events_poly).filter(events_poly.id.in_(page)).order_by(desc(events_poly.time), desc(events_poly.id)).all()
+        base_id = Event.__table__.c.id
+        rows = sg.db.session.query(events_poly, base_id).filter(base_id.in_(page)).order_by(desc(Event.__table__.c.time), desc(base_id)).all()
+        events = [r[0] for r in rows]
+        # Some old events have no row in their detail table (mostly traps): their subclass "id" is NULL.
+        # Keep them, with the id of the main event row.
+        real_ids = {id(r[0]): r[1] for r in rows}
         preloaded = self._preload_event_relations(events)  # keep a reference: the identity map is weak
         #print('**** ' + datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S"))
         # Stringify the events
         res = []
         for event in events:
             e = sg.row2dictfull(event)
+            if e.get('id') is None:
+                e['id'] = real_ids[id(event)]
             if isinstance(event, cdmEvent):
                 e['mob_blason_uri'] = event.mob.blason_uri
                 e['mob_link'] = event.mob.link
