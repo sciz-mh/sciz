@@ -14,6 +14,7 @@ from classes.coterie import Coterie
 from classes.coterie_hook import Hook
 from classes.event import Event
 from classes.event_cdm import cdmEvent
+from classes.event_aa import aaEvent
 from classes.event_battle import battleEvent
 from classes.being import Being
 from classes.being_mob import Mob
@@ -119,8 +120,8 @@ def notif_markdown(event, text):
             nom_md = discord.utils.escape_markdown(nom)
             text = text.replace('%s (%s)' % (nom_md, i), '**%s** %s' % (nom_md, link))
         text = re.sub(r'(?<![\[\d])\(%s\)' % i, lambda m: link, text)
-    # Noms des caractéristiques en gras (pas les valeurs, ni dans les CdM)
-    if not isinstance(event, cdmEvent):
+    # Noms des caractéristiques en gras (pas les valeurs, ni dans les CdM et AA)
+    if not isinstance(event, (cdmEvent, aaEvent)):
         text = CARAC_RE.sub(lambda m: '**' + m.group(0) + '**', text)
     return text
 
