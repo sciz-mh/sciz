@@ -1141,7 +1141,7 @@ TrollPrivateCapa:
       Suffixe: ')'
 
 moveEvent:
-  Notification: '{Horodatage} {Type de déplacement} de {Troll} {Identifiant du Troll} {Portail} {Départ} {Arrivée} {Coût} {Désorientation} {PX}'
+  Notification: '{Horodatage} {Type de déplacement} {Portail} de {Troll} {Identifiant du Troll} {Départ} {Arrivée} {Coût} {Désorientation} {PX}'
   Attributs construits:
     Départ: 'depuis {Départ X} {Départ Y} {Départ N}'
     Arrivée: 'vers {Position X} {Position Y} {Position N}'
@@ -1152,7 +1152,7 @@ moveEvent:
       Attribut: '{o.type}'
       Suffixe: ''
     Portail:
-      Préfixe: '(portail '
+      Préfixe: '('
       Attribut: '{o.portail_id}'
       Suffixe: ')'
     Départ X:

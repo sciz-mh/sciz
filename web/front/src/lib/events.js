@@ -169,8 +169,8 @@ const SPECS = {
     ],
   }),
   move: (e) => ({
-    title: e.type || 'Déplacement',
-    subtitle: e.portail_id ? `portail n° ${e.portail_id}` : '',
+    title: (e.type || 'Déplacement') + (e.portail_id ? ` (${e.portail_id})` : ''),
+    subtitle: '',
     stats: [['PA', val(e.pa)]],
     facts: [
       ['Départ', pos(e.src_x, e.src_y, e.src_n)],
