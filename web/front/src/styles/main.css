@@ -1,0 +1,69 @@
+/* Styles globaux (hors couches Vuetify : ils l'emportent sans !important) */
+:root {
+  --sciz-font: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --sciz-mono: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Consolas, monospace;
+  --sciz-content-max: 1180px;
+}
+
+html, body, .v-application, .v-overlay-container,
+.v-application [class*='text-'], .v-overlay-container [class*='text-'] {
+  font-family: var(--sciz-font);
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: 'cv11', 'ss01';
+}
+
+.mono { font-family: var(--sciz-mono); font-size: 0.86em; }
+
+.page {
+  width: 100%;
+  max-width: var(--sciz-content-max);
+  margin: 0 auto;
+  padding: 24px 24px 48px;
+}
+@media (max-width: 599px) {
+  .page { padding: 16px 12px 32px; }
+}
+
+.page-title {
+  font-size: 1.6rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+.page-subtitle {
+  opacity: 0.7;
+  margin-top: 4px;
+}
+
+.section-title {
+  font-size: 0.78rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  opacity: 0.6;
+}
+
+.card-outlined {
+  border: thin solid rgba(var(--v-border-color), var(--v-border-opacity));
+  box-shadow: none !important;
+}
+
+.pre-wrap { white-space: pre-wrap; word-break: break-word; }
+
+.clickable { cursor: pointer; }
+
+/* Barre d'enregistrement collante (modifications non enregistrées) */
+.save-bar {
+  position: sticky;
+  bottom: 12px;
+  z-index: 5;
+}
+
+/* Les liens de texte suivent la couleur primaire */
+.v-application a:not(.v-btn):not(.v-list-item):not(.v-chip) {
+  color: rgb(var(--v-theme-primary));
+  text-underline-offset: 2px;
+}

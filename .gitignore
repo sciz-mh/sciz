@@ -207,3 +207,6 @@ git/
 
 # conf exploitation
 confs/exploitation/
+
+# Nouveau front (web/front) : src/lib n'est pas un dossier de build Python
+!web/front/src/lib/
