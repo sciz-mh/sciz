@@ -58,6 +58,8 @@
     </template>
   </v-app-bar>
 
+  <InvitationsDialog />
+
   <v-main class="shell-main">
     <slot />
   </v-main>
@@ -87,6 +89,7 @@ import TrollAvatar from './TrollAvatar.vue'
 import UserMenu from './UserMenu.vue'
 import ThemeToggle from './ThemeToggle.vue'
 import AppFooter from './AppFooter.vue'
+import InvitationsDialog from './InvitationsDialog.vue'
 import { session } from '../lib/session'
 import { groups, loadGroups } from '../lib/coteries'
 import { image } from '../lib/images'

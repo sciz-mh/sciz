@@ -8,7 +8,7 @@ function push (text, color, timeout = 4000) {
 }
 
 export const notify = {
-  success: (t) => push(t, 'success'),
+  success: (t) => push(t, 'success', 2500),
   info: (t) => push(t, 'surface-variant', 2500),
   error: (t) => push(t, 'error', 7000),
 }

@@ -41,6 +41,21 @@ await step('Ancienne adresse /event redirigée (après connexion)', async () => 
   await page.waitForURL(/\/voliere$/)
 })
 
+await step('Invitations en attente proposées à la connexion, « Plus tard »', async () => {
+  const dlg = page.locator('.invites')
+  await dlg.waitFor()
+  await dlg.getByText('La Horde Joyeuse').waitFor()
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(300)
+  expect(await dlg.isVisible(), 'la fenêtre se ferme avec Échap')
+  await dlg.getByText('Plus tard').click()
+  await dlg.waitFor({ state: 'hidden' })
+  await page.reload()
+  await page.locator('.event-row').first().waitFor()
+  await page.waitForTimeout(500)
+  expect(!(await dlg.isVisible()), 'la fenêtre revient malgré « Plus tard »')
+})
+
 await step('Volière : chargement et regroupement par jour', async () => {
   await page.locator('.event-row').first().waitFor()
   expect(await page.locator('.day-header').count() >= 1, 'aucun en-tête de jour')
