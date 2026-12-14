@@ -6,8 +6,14 @@ Réécritures:
   - ['\b(ATT|ESQ|DEG|REG|VUE|ARM|PV|RM|MM|TOUR|PVMAX|Fat\.|Conc\.)\s*:\s*(?=[-+]?\d)', '\1 ']   # « ESQ : -1 » → « ESQ -1 »
   - ['X\s*=\s*(-?\d+)\s*\|?\s*Y\s*=\s*(-?\d+)\s*\|?\s*N\s*=\s*(-?\d+)', '\1/\2/\3']   # position X/Y/N
   - ['\b(\d+)\s+tours?\b', '\1 t.']                                                    # « 2 tours » → « 2 t. »
-  - ['(?m)(\((?!\d+\))[^()\n]*)\)\s*\((?!\d+\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 · ']   # « (1 PA) (px +0) » en fin de ligne → « (1 PA · px +0) » (pas les numéros)
-  - ['(?m)(\((?!\d+\))[^()\n]*)\)\s*\((?!\d+\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 · ']   # 2e passe, pour 3 parenthèses ou plus
+  - ['\s*(?:[,;·]|\bet\b)\s+(?=(?:Dé\s+)?(?:[A-Z]{2,}\b|Fat\.|Conc\.|[-+]?\d))', ' | ']   # séparateurs entre caractéristiques : « , » « ; » « · » « et » → « | »
+  - ['(?<=[\d%])\s+(?=(?:Dé\s+)?(?:RESI|SR|MM|RM|PX|ATT|ESQ|DEG|ARM|REF|STAB|DESTAB|REG|VUE|TOUR|Fat\.|Conc\.)\s*[-+]?\d)', ' | ']   # « RESI 34 SR 21 » → « RESI 34 | SR 21 »
+  - ['(\|\s*)+\|', '|']                                                                   # séparateurs vides (attribut absent)
+  - ['\(\s*\|\s*', '(']
+  - ['\s*\|\s*\)', ')']
+  - ['\s*\(\s*\)', '']
+  - ['(?m)(\((?!\d+\))[^()\n]*)\)\s*\((?!\d+\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 | ']   # « (1 PA) (px +0) » en fin de ligne → « (1 PA · px +0) » (pas les numéros)
+  - ['(?m)(\((?!\d+\))[^()\n]*)\)\s*\((?!\d+\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 | ']   # 2e passe, pour 3 parenthèses ou plus
 
 Abréviations:
   # Abréviations de la Mountypedia (Mountyhall/Abreviations), appliquées aux notifications et à la Volière.
@@ -1273,7 +1279,7 @@ userEvent:
   Notification: '{Horodatage} {Type d''événement} pour {Troll} {Identifiant du Troll} {Nouvelle DLA} {Caractéristiques}'
   Attributs construits:
     Position: '{Position X} {Position Y} {Position N}'
-    Caractéristiques: '({PA} {Points de vie} {Fatigue} {Concentration} {Position})'
+    Caractéristiques: '({PA} | {Points de vie} | {Fatigue} | {Concentration} | {Position})'
   Attributs:
     Type d'événement:
       Préfixe: ''
