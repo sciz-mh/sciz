@@ -3,6 +3,7 @@
 
 # Réécritures appliquées après les abréviations : [expression régulière, remplacement], dans l'ordre
 Réécritures:
+  - ['\b(ATT|ESQ|DEG|REG|VUE|ARM|PV|RM|MM|TOUR|PVMAX|Fat\.|Conc\.)\s*:\s*(?=[-+]?\d)', '\1 ']   # « ESQ : -1 » → « ESQ -1 »
   - ['X\s*=\s*(-?\d+)\s*\|?\s*Y\s*=\s*(-?\d+)\s*\|?\s*N\s*=\s*(-?\d+)', '\1/\2/\3']   # position X/Y/N
   - ['\b(\d+)\s+tours?\b', '\1 t.']                                                    # « 2 tours » → « 2 t. »
   - ['(?m)(\((?!\d+\))[^()\n]*)\)\s*\((?!\d+\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 · ']   # « (1 PA) (px +0) » en fin de ligne → « (1 PA · px +0) » (pas les numéros)
