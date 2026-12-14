@@ -182,9 +182,9 @@ def db_troll_fiche(channel_id, troll_id):
     if not coteries:
         return False
     for coterie in coteries:
-        text, troll, capas = troll_lookup.troll_fiche(coterie, troll_id)
+        text, troll, capas, sources = troll_lookup.troll_fiche(coterie, troll_id)
         if text:
-            return text, (troll.blason_uri or None), troll.link, capas
+            return text, (troll.blason_uri or None), troll.link, capas, sources
     return None
 
 # DISCORD
@@ -478,8 +478,22 @@ TROLL_CARACS = ('PdV', 'Attaque', 'Esquive', 'Réflexe/Stabilité', 'Dégâts', 
 TROLL_TOUR = {'Durée normale du tour': 'Durée normale', 'Bonus/Malus sur la durée': 'Bonus/malus',
               'Augmentation due aux blessures': 'Blessures', 'Poids de l\'équipement': 'Équipement',
               'Durée du prochain tour': 'Prochain tour'}
-TROLL_DATES = (('Vu le ', 'Vu le '), ('Mis à jour (SP4) le ', 'Profil mis à jour le '),
-               ('Mis à jour (Evénement) le ', 'Dernier événement le '))
+TROLL_DATES = ('Vu le ', 'Mis à jour')  # dates de la fiche texte : remplacées par les sources
+
+def _date(d):
+    if d is None:
+        return '?'
+    return d.strftime('%d/%m à %Hh%M') if d.year == datetime.datetime.now().year else d.strftime('%d/%m/%Y')
+
+def sources_footer(sources):
+    lines = []
+    if sources.get('seen'):
+        lines.append('Position vue le ' + _date(sources['seen'][0]) + ' par ' + sources['seen'][1])
+    if sources.get('sp4'):
+        lines.append('Profil (script public) du ' + _date(sources['sp4']))
+    if sources.get('aa'):
+        lines.append('AA du ' + _date(sources['aa'][0]) + ' par ' + sources['aa'][1])
+    return lines
 SKILL_LINE_RE = re.compile(r'^.+? \d+% \(Niveau \d+\)')
 
 def _label(line):
@@ -523,19 +537,17 @@ def capa_lines(capas):
         lines['Sortilège' if g['type'] == 'Sortilège' else 'Compétence'].append(txt)
     return lines
 
-def troll_embed(text, blason, link, capas):
+def troll_embed(text, blason, link, capas, sources):
     lines = [l.strip() for l in text.split('\n') if l.strip()]
     title = lines.pop(0) if lines else 'Trõll'
     embed = discord.Embed(title=title[:256], url=link or None, colour=0x8c2f39)
     if blason and blason.startswith('http'):
         embed.set_thumbnail(url=blason)
-    head, caracs, tour, dates, desc = [], [], [], [], []
+    head, caracs, tour, desc = [], [], [], []
     for line in lines:
         if SKILL_LINE_RE.match(line):
             continue  # compétences et sortilèges : lus dans les données
-        date = next((new + line[len(old):] for old, new in TROLL_DATES if line.startswith(old)), None)
-        if date:
-            dates.append(date)
+        if line.startswith(TROLL_DATES):
             continue
         label, value = _label(line)
         value = value.strip()
@@ -554,6 +566,8 @@ def troll_embed(text, blason, link, capas):
                 value = value.split(' ')[0]
             head.append((label, value))
         elif label in TROLL_CARACS:
+            if label in sources.get('from_aa', ()):
+                value += ' (AA)'
             caracs.append((label, value))
         elif label in TROLL_TOUR:
             tour.append(TROLL_TOUR[label] + ' : ' + value)
@@ -564,6 +578,7 @@ def troll_embed(text, blason, link, capas):
         embed.add_field(name=label, value=value[:1024], inline=True)
     if tour:
         embed.add_field(name='Durée du tour', value='\n'.join(tour)[:1024], inline=False)
+    dates = sources_footer(sources)
     budget = 5800 - len(embed) - sum(len(d) + 1 for d in dates)
     for kind, title_ in (('Compétence', 'Compétences'), ('Sortilège', 'Sortilèges')):
         parts = _chunks(capa_lines(capas)[kind])
