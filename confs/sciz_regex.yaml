@@ -77,6 +77,7 @@ subjects:
   battleEvent_am: '(?P<type>Accélération\s+du\s+(M|m)étabolisme)'
   battleEvent_camou: '(?P<type>Camouflage)'
   battleEvent_protection: '(?P<type>Protection)\s+de\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'
+  battleEvent_prog2: '\]\s*(?P<type>Programmer\s+deux\s+actions)\s*$'
   battleEvent_prog: 'Compétence\s*(:\s*)?(?P<type>Retraite|Parer|Parade|Contre-Attaque|Interposition|S''(I|i)nterposer)(\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\))?'
   battleEvent_baroufle_def_suiv: '(?P<type>Baroufle)\s+de\s+(?P<att_nom>.+)(?:sur une?\s+)(?P<def_nom>.+)?'
   battleEvent_baroufle_def: '(?P<type>Baroufle)\s+de\s+(?P<att_nom>.+)'

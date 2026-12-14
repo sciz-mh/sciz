@@ -395,6 +395,25 @@ class battleEvent(Event):
         if hasattr(self, 'flag_dead_mult') and self.flag_dead_mult is not None: self.vie = 0
         if hasattr(self, 'massacre') and self.massacre is not None: self.massacre = True
 
+    # Mails qui ne donnent qu'un événement, même si une expression y trouve plusieurs résultats
+    ONE_EVENT_PER_MAIL = ('build_prog2',)
+
+    # « Programmer deux actions » : un seul événement « Programmation : action | action »
+    def build_prog2(self):
+        body = self.mail_body or ''
+        actions = []
+        for part in re.split(r"Résultat de l'action\s*:", body)[1:]:
+            m = re.search(r"Votre action \(([^)]+?)\d?\) a été programmée avec succès", part)
+            if m is None:
+                continue
+            a = m.group(1).strip()
+            a = {'Parer': 'Parade', "S'interposer": 'Interposition'}.get(a, a)
+            cible = re.search(r'protéger votre cible\s*:\s*(.+?\(\d+\))', part)
+            actions.append(a + (' pour ' + cible.group(1) if cible else ''))
+        self.type = ('Programmation : ' + ' | '.join(actions) if actions else 'Programmation ratée')[:250]
+        self.att_id, self.att_nom = self.owner_id, getattr(self, 'owner_nom', None)
+        self.def_id = self.def_nom = self.autre_id = self.autre_nom = self.capa_effet = None
+
     def build_reverse(self):
         # Zero out everything not needed
         ATTR_TO_KEEP = ['time', 'type', 'owner_id', 'owner_nom', 'att_id', 'att_nom', 'def_id', 'def_nom', 'mh_type', 'sciz_type', 'mail_subject', 'mail_body']
@@ -453,7 +472,7 @@ class battleEvent(Event):
             return 'armor.svg'
         if 'Vision accrue' in self.type:
             return 'binoculars.svg'
-        if any(w in self.type for w in [' programmée', 'Protection']):
+        if any(w in self.type for w in [' programmée', 'Programmation', 'Protection']):
             return 'stopwatch.svg'
         if any(w in self.type for w in ['Explosion', 'Piège à feu']):
             return 'explosion.svg'
@@ -583,7 +602,8 @@ def play(mapper, connection, target):
         dm.owner_id = target.owner_id
         sg.db.upsert(dm)
     # Link metacapa
-    capa = MetaCapa.find_by_name(target.type)
+    # Programmation de deux actions : le coût en PA vient du mail, pas d'une compétence
+    capa = None if t.startswith('programmation') else MetaCapa.find_by_name(target.type)
     if capa is not None:
         target.capa_meta_id = capa.id
     # Attacker is a troll
@@ -612,8 +632,21 @@ def play(mapper, connection, target):
         at.invisible = 'invisibilité' in t
         at.camouflage = 'camouflage' in t
         at.levite = 'lévitation' in t
+        if t.startswith('programmation'):
+            eff = target.type
+            for attr, mot in (('nb_parade_prog', 'Parade'), ('nb_ctr_att_prog', 'Contre-Attaque'), ('nb_retraite_prog', 'Retraite')):
+                if eff.count(mot):
+                    setattr(at, attr, eff.count(mot))
+            dirs = re.findall(r'Retraite (vers [^|]+?)\s*(?:\||$)', eff)
+            if dirs:
+                at.dir_retraite_prog = ', '.join(dirs)[:50]
+            cout = re.search(r'coûté (\d+) PA', target.mail_body or '')
+            if cout:
+                at.pa = max(0, int(at.pa) - int(cout.group(1)))
         if 'retraite programmée' in t:
             at.nb_retraite_prog = 1
+            if target.capa_effet and target.capa_effet.startswith('vers'):
+                at.dir_retraite_prog = target.capa_effet[:50]
         if 'contre-attaque programmée' in t:
             at.nb_ctr_att_prog = 1
         if 'parade programmée' in t:

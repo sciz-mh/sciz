@@ -222,4 +222,7 @@ class MailParser:
             else:
                 obj.build()
             objs.append(obj)
+        # Mails décrivant plusieurs actions en un seul événement (ex. « Programmer deux actions »)
+        if _method in getattr(globals().get(_class), 'ONE_EVENT_PER_MAIL', ()):
+            objs = objs[:1]
         return objs
