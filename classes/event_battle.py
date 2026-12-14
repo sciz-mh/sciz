@@ -12,8 +12,8 @@ from classes.tresor_private import TresorPrivate
 from classes.event import Event
 from classes.lieu_piege import Piege
 from classes.capa_meta import MetaCapa
-from sqlalchemy import event, and_, Column, Integer, String, Boolean, ForeignKey, ForeignKeyConstraint
-from sqlalchemy.orm.exc import NoResultFound, MultipleResultsFound
+from sqlalchemy import event, and_, Column, Integer, String, Boolean, ForeignKey
+from sqlalchemy.orm.exc import NoResultFound
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
 import re, math, datetime

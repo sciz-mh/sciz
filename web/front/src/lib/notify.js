@@ -34,16 +34,3 @@ export async function copyText (text, message = 'Copié dans le presse-papier') 
     ta.remove()
   }
 }
-
-// Exécute une action d'API en affichant le message de succès ou d'erreur
-export async function attempt (fn, successMessage) {
-  try {
-    const res = await fn()
-    const msg = successMessage === undefined ? res && res.message : successMessage
-    if (msg) notify.success(msg)
-    return { ok: true, res }
-  } catch (e) {
-    notify.error(e.message || 'Une erreur est survenue.')
-    return { ok: false, error: e }
-  }
-}

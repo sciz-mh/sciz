@@ -5,10 +5,10 @@
 from classes.being_troll import Troll
 from classes.user_mh_call import MhCall
 from classes.coterie import Coterie
-from sqlalchemy import desc, event, Column, Integer, String, inspect, ForeignKey, Boolean
+from sqlalchemy import desc, event, Column, Integer, String, ForeignKey
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship, object_session
-import random, string, hashlib, base64, os, bcrypt, datetime
+import random, string, hashlib, base64, os, datetime
 import modules.globals as sg
 
 
@@ -63,14 +63,6 @@ class User(sg.sqlalchemybase):
         return self.max_mh_sp_dynamic > 0 and count <= self.max_mh_sp_dynamic and (last is None or (now - last.time).total_seconds() > 24 * 3600 / self.max_mh_sp_dynamic)
 
     @hybrid_property
-    def should_refresh_static_sp(self):
-        now = datetime.datetime.now()
-        since = now - datetime.timedelta(hours=24)
-        count = self.mh_calls.filter(MhCall.time > since, MhCall.status == 0, MhCall.type == 'Statique').count()
-        last = self.mh_calls.filter(MhCall.type == 'Statique').order_by(desc(MhCall.time)).first()
-        return self.max_mh_sp_static > 0 and count <= self.max_mh_sp_static and (last is None or (now - last.time).total_seconds() > 24 * 3600 / self.max_mh_sp_static)
-
-    @hybrid_property
     def partages_groupe(self):
         if self.partages is not None:
             return list(filter(lambda x: x.coterie.grouped, self.partages))
@@ -81,13 +73,6 @@ class User(sg.sqlalchemybase):
         if self.partages is not None:
             now = datetime.datetime.now()
             return list(filter(lambda x: not x.pending and ((x.start is None or x.start < now) and (x.end is None or now < x.end)), self.partages_groupe))
-        return None
-
-    @hybrid_property
-    def partages_inactifs(self):
-        if self.partages is not None:
-            now = datetime.datetime.now()
-            return list(filter(lambda x: x.pending or ((x.start is not None and x.start >= now) or (x.end is not None and now >= x.end)), self.partages_groupe))
         return None
 
     @hybrid_property

@@ -6,7 +6,7 @@ from classes.event import Event
 from classes.lieu import Lieu
 from classes.lieu_piege import Piege
 from classes.being_troll_private import TrollPrivate
-from sqlalchemy import Column, Integer, String, ForeignKey, event, func, and_
+from sqlalchemy import Column, Integer, String, ForeignKey, event
 from sqlalchemy.orm import relationship
 import math
 import modules.globals as sg

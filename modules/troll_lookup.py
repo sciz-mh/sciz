@@ -20,7 +20,7 @@ from classes.being_troll_private import TrollPrivate
 from classes.event_aa import aaEvent
 from classes.being import Being
 from modules.sql_helper import unaccent
-from sqlalchemy import and_, or_, cast, String, Integer, func, select
+from sqlalchemy import cast, String, func
 from sqlalchemy import text as sql_text
 import datetime, re
 import modules.globals as sg

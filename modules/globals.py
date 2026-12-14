@@ -3,7 +3,7 @@
 
 # IMPORTS
 from sqlalchemy.ext.declarative import declarative_base
-import os, errno, itertools, re, unidecode
+import os, errno, itertools, unidecode
 
 # GLOBALS
 sqlalchemybase = declarative_base()
@@ -219,35 +219,7 @@ def str_phy_mag(phy, mag):
         return ''
 
 
-def none_sorter(x, arg):
-    if hasattr(x, arg):
-        return (getattr(x, arg) is None, getattr(x, arg))
-    return None
 
-
-def re_partition_multiple(content, separator):
-    res = []
-    separator_match = re.search(separator, content)
-    if separator_match is None:
-        return [content]
-    while separator_match is not None:
-        matched_separator = separator_match.group(0)
-        parts = content.split(matched_separator, 1)
-        if parts[0] != '' and parts[0] != ' ':
-            res.append(parts[0])
-        if matched_separator != ' ':
-            res.append(matched_separator)
-        content = parts[1]
-        separator_match = re.search(separator, content)
-    if parts[1] != '' and parts[1] != ' ':
-        res.append(content)
-    return res
-
-
-def zero_out(o, ATTRS_TO_DELETE):
-    for attr in ATTRS_TO_DELETE:
-        if hasattr(o, attr):
-            delattr(o, attr)
 
 
 def zero_out_but(o, ATTR_TO_KEEP):

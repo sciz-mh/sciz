@@ -2,7 +2,6 @@
 # -*- coding: utf-8 -*-
 
 # IMPORTS
-import smtplib
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from subprocess import Popen, PIPE

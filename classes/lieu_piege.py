@@ -4,7 +4,6 @@
 # IMPORTS
 from classes.lieu import Lieu
 from sqlalchemy import Column, Integer, String, DateTime, ForeignKey
-from sqlalchemy.ext.hybrid import hybrid_property
 
 
 # CLASS DEFINITION
@@ -27,7 +26,3 @@ class Piege(Lieu):
         'polymorphic_identity': 'Piège',
         'inherit_condition': id == Lieu.id
     }
-
-    @hybrid_property
-    def is_public(self):
-        return False

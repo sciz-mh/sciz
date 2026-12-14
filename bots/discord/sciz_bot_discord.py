@@ -16,7 +16,7 @@ from classes.event import Event
 from classes.event_cdm import cdmEvent
 from classes.being_mob import Mob
 from classes.being_mob_meta import MetaMob
-from sqlalchemy import sql, asc, func, or_
+from sqlalchemy import sql, asc, or_
 import jwt
 
 import sys, os, re, asyncio, codecs, datetime, traceback, concurrent.futures
@@ -639,17 +639,6 @@ async def slash_troll(interaction: discord.Interaction, troll: str):
     log('command PROCESSED from discord /sciz troll ' + troll)
     await interaction.followup.send(embed=troll_embed(*res))
 
-def _hm(d, now):
-    """« 18h35 » aujourd'hui, « 15/12 18h35 » un autre jour."""
-    if d is None:
-        return '?'
-    return d.strftime('%Hh%M') if d.date() == now.date() else d.strftime('%d/%m %Hh%M')
-
-def _minutes(m):
-    sign = '-' if m < 0 else '+'
-    m = abs(int(m))
-    return '%s%dh%02d' % (sign, m // 60, m % 60)
-
 def _pv_mark(pdv, pdv_max):
     if pdv is None or not pdv_max:
         return '⚪'
@@ -689,23 +678,6 @@ def coterie_line(r, now):
             malus += ' ; prochain tour : ' + (fmt(nxt) or 'aucun')
         line += ' (' + malus + ')'
     return line
-
-def _group_bms(bms):
-    """Regroupe les BM identiques (« Aiguillon Empoisonné ×8 ») en gardant l'ordre."""
-    grouped = {}
-    for b in bms:
-        key = (b.get('nom'), b.get('effets'), b.get('tours'), b.get('duree'))
-        grouped.setdefault(key, [b, 0])[1] += 1
-    return [(b, n) for b, n in grouped.values()]
-
-def bm_text(b, n=1):
-    effets = re.sub(r'\s*\|\s*', ', ', (b.get('effets') or '').strip())
-    effets = re.sub(r'\s*:\s*', ' ', effets)
-    duree = (str(b['tours']) + ' t.') if b.get('tours') is not None else (b.get('duree') or '')
-    return (b.get('nom') or '?') + (' ×' + str(n) if n > 1 else '') + (' (' + effets + ')' if effets else '') + (' ' + duree if duree else '')
-
-def _day(d, now):
-    return d.strftime('%d/%m') if d.year == now.year else d.strftime('%d/%m/%Y')
 
 REPORT_MAX = datetime.timedelta(days=2)   # au-delà, profil trop ancien : membre non affiché
 
@@ -809,7 +781,6 @@ if __name__ == '__main__':
     # Config
     with codecs.open(CONF_FILE, 'r', DEFAULT_CHARSET) as fp:
         conf = yaml.safe_load(fp)
-        sg.confDiscord = conf
     conf_discord = conf[CONF_DISCORD_SECTION]
     with codecs.open(CONF_SCIZ, 'r', DEFAULT_CHARSET) as fp:
         sg.conf = yaml.safe_load(fp)

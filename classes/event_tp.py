@@ -6,7 +6,7 @@ from classes.being_troll_private import TrollPrivate
 from classes.event import Event
 from classes.lieu import Lieu
 from classes.lieu_portail import Portail
-from sqlalchemy import Column, Integer, ForeignKey, event, and_
+from sqlalchemy import Column, Integer, ForeignKey, event
 from sqlalchemy.orm import relationship
 import modules.globals as sg
 

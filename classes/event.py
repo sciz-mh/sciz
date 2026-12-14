@@ -3,9 +3,9 @@
 
 # IMPORTS
 from classes.being_troll import Troll
-from sqlalchemy import event, Column, Integer, String, Text, Boolean, DateTime, ForeignKey, PrimaryKeyConstraint, Index
+from sqlalchemy import event, Column, Integer, String, Text, DateTime, ForeignKey, Index
 from sqlalchemy.orm import relationship
-import re, datetime, os
+import datetime
 import modules.globals as sg
 
 

@@ -42,4 +42,3 @@ export function resetGroups () {
 }
 
 export const allMemberCoteries = () => (groups.perso ? [groups.perso, ...groups.coteries] : [...groups.coteries])
-export const findCoterie = (id) => [groups.perso, ...groups.coteries, ...groups.invitations].find((c) => c && c.id === id) || null

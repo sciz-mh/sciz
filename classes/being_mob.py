@@ -46,19 +46,10 @@ class Mob(Being):
         return '%s [%s] (%d)' % (self.nom, self.age, self.id)
 
     @hybrid_property
-    def nom_anonyme(self):
-        return '%s [%s]' % (self.nom, self.age)
-
-    @hybrid_property
     def blason_uri(self):
         if self.mob_meta is not None:
             return self.mob_meta.blason_uri
         return None
-
-    @hybrid_property
-    def is_follower(self):
-        return any(p in self.nom.lower() for p in ['apprivoisé', 'familier', 'golem de cuir', 'golem de métal',
-                                                   'golem de mithril', 'golem de papier', 'nâ-hàniym-hééé'])
 
     @hybrid_property
     def link(self):

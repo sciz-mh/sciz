@@ -10,9 +10,8 @@ from classes.event_battle import battleEvent
 from classes.user_partage import Partage
 from classes.coterie_hook import Hook
 from operator import itemgetter
-from sqlalchemy import event, inspect, Column, Integer, Boolean, String, JSON, desc, text
+from sqlalchemy import Column, Integer, Boolean, String, desc, text
 from sqlalchemy.ext.hybrid import hybrid_property
-from sqlalchemy.orm.exc import NoResultFound
 from sqlalchemy.orm import relationship, with_polymorphic
 import datetime
 import modules.globals as sg
@@ -83,13 +82,6 @@ class Coterie(sg.sqlalchemybase):
         return None
 
     @hybrid_property
-    def partages_inactifs(self):
-        if self.partages is not None:
-            now = datetime.datetime.now()
-            return list(filter(lambda x: x.pending or ((x.start is not None and x.start >= now) or (x.end is not None and now >= x.end)), self.partages))
-        return None
-
-    @hybrid_property
     def partages_admins(self):
         if self.partages is not None:
             return list(filter(lambda x: x.admin, self.partages_actifs))
@@ -99,13 +91,6 @@ class Coterie(sg.sqlalchemybase):
     def partages_utilisateurs(self):
         if self.partages is not None:
             return list(filter(lambda x: not x.admin, self.partages_actifs))
-        return None
-
-    @hybrid_property
-    def partages_expires(self):
-        if self.partages is not None:
-            now = datetime.datetime.now()
-            return list(filter(lambda x: (x.start is not None and x.start >= now) or (x.end is not None and now >= x.end), self.partages))
         return None
 
     @hybrid_property
@@ -171,48 +156,6 @@ class Coterie(sg.sqlalchemybase):
         # Share of the user creating the group
         partage = Partage(coterie_id=coterie.id, user_id=user_id, admin=True, start=datetime.datetime.now())
         return sg.db.upsert(partage)
-
-    # Get the events, version with a SQL "IN" which makes it very very slow
-    def get_events_old(self, limit, offset, last_time, revert=False):
-        # Build the list of active users
-        users_id = self.members_list_sharing(None, None, True)
-        # Find the events
-        try:
-            if not revert:
-                events = sg.db.session.query(Event).filter(Event.owner_id.in_(users_id), Event.time > datetime.datetime.fromtimestamp(last_time / 1000.0)).order_by(desc(Event.time), desc(Event.id)).offset(offset).limit(limit).all()
-            else:
-                events = sg.db.session.query(Event).filter(Event.owner_id.in_(users_id), Event.time <= datetime.datetime.fromtimestamp(last_time / 1000.0)).order_by(desc(Event.time), desc(Event.id)).offset(offset).limit(limit).all()
-        except NoResultFound as e:
-            events = []
-        # Stringify the events
-        res = []
-        for event in events:
-            e = sg.row2dictfull(event)
-            if e.get('id') is None:
-                e['id'] = real_ids[id(event)]
-            if isinstance(event, cdmEvent):
-                e['mob_blason_uri'] = event.mob.blason_uri
-                e['mob_link'] = event.mob.link
-            if isinstance(event, aaEvent):
-                e['troll_blason_uri'] = event.troll.blason_uri
-                e['troll_link'] = event.troll.link
-            if isinstance(event, tresorEvent):
-                e['tresor_nom'] = event.str_nom_complet
-                e['tresor_link'] = event.tresor.link
-            if isinstance(event, battleEvent):
-                e['att_blason_uri'] = event.att_being.blason_uri if event.att_being is not None else None
-                e['def_blason_uri'] = event.def_being.blason_uri if event.def_being is not None else None
-                e['autre_blason_uri'] = event.autre_being.blason_uri if event.autre_being is not None else None
-                e['att_link'] = event.att_being.link if event.att_being is not None else None
-                e['def_link'] = event.def_being.link if event.def_being is not None else None
-                e['autre_link'] = event.autre_being.link if event.autre_being is not None else None
-                e['subtype'] = event.subtype
-                e['arm'] = event.arm
-            e['owner_blason_uri'] = event.owner.blason_uri
-            e['owner_link'] = event.owner.link
-            obj = {'event': e, 'repr': sg.no.stringify(event), 'icon': event.icon()}
-            res.append(obj)
-        return res
 
     # Get the events, version Python "UNION" because Postgresql is too bad
     def get_events(self, limit, offset, last_time, revert=False, types=None):
@@ -331,34 +274,3 @@ class Coterie(sg.sqlalchemybase):
                 poly = with_polymorphic(cls, '*')
                 kept.extend(sg.db.session.query(poly).filter(poly.id.in_(ids)).all())
         return kept
-
-    # Get the events, version with union to address performance issue
-    def get_events_union_sql(self, limit, offset, last_time, revert=False):
-        # Build the list of active users
-        users_id = self.members_list_sharing(None, None, True)
-        # Find the events
-        eventsReq = []
-        for user_id in users_id:
-            event = sg.db.session.query(Event)
-            if not last_time:
-                event = event.filter(Event.owner_id == user_id)
-            elif not revert:
-                event = event.filter(Event.owner_id == user_id, Event.time > datetime.datetime.fromtimestamp(last_time / 1000.0))
-            else:
-                event = event.filter(Event.owner_id == user_id, Event.time <= datetime.datetime.fromtimestamp(last_time / 1000.0))
-            #print(event.statement)
-            eventsReq.append(event)
-        if not eventsReq:
-            return []
-        print(eventsReq)
-        events = eventsReq[0]
-        other_events = eventsReq[1:]
-        print(other_events)
-        if other_events:
-            events = events.union(*other_events)
-        events = events.order_by(desc(Event.time), desc(Event.id)).offset(offset).limit(limit)
-        print(events.statement)
-        print('**** ' + datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S"))
-        events = events.all()
-        print(events)
-        print('**** ' + datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S"))

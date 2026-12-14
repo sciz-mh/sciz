@@ -23,7 +23,6 @@ from classes.being_troll_private import TrollPrivate
 from sqlalchemy import Column, Integer, String, Text, ForeignKey, UniqueConstraint, asc, or_, and_
 from sqlalchemy.orm.exc import NoResultFound
 from sqlalchemy.orm import relationship, aliased
-from sqlalchemy.sql.functions import ReturnTypeFromArgs
 
 import requests, json, datetime
 import modules.globals as sg
@@ -134,7 +133,6 @@ class Hook(sg.sqlalchemybase):
                         'concentration': t.concentration,
                         'pos_x': t.pos_x,
                         'pos_y': t.pos_y,
-                        'pos_n': t.pos_n,
                         'pos_n': t.pos_n,
                         'statut': t.statut,
                         'guilde_nom': t.troll.guilde.nom if t.troll.guilde else '',

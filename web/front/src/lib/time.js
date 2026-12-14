@@ -28,13 +28,11 @@ export function wallToEpoch (wall) {
 }
 
 const fmtTime = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', second: '2-digit' })
-const fmtShortTime = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' })
 const fmtDay = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' })
 const fmtDayYear = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 const fmtDateTime = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
 export const formatTime = (w) => fmtTime.format(new Date(w))
-export const formatShortTime = (w) => fmtShortTime.format(new Date(w))
 export const formatDateTime = (w) => fmtDateTime.format(new Date(w))
 export const dayKey = (w) => new Date(w).toISOString().slice(0, 10)
 
@@ -45,13 +43,4 @@ export function dayLabel (w) {
   if (key === dayKey(now - 86400000)) return 'Hier'
   const s = (new Date(w).getUTCFullYear() === new Date(now).getUTCFullYear() ? fmtDay : fmtDayYear).format(new Date(w))
   return s.charAt(0).toUpperCase() + s.slice(1)
-}
-
-// "il y a 5 min", "il y a 3 h"… pour les dates récentes
-export function relative (w) {
-  const diff = Math.round((nowWall() - w) / 1000)
-  if (diff < 45) return "à l'instant"
-  if (diff < 3600) return `il y a ${Math.round(diff / 60)} min`
-  if (diff < 86400) return `il y a ${Math.round(diff / 3600)} h`
-  return null
 }

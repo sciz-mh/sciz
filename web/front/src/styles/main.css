@@ -53,14 +53,6 @@ body {
 
 .pre-wrap { white-space: pre-wrap; word-break: break-word; }
 
-.clickable { cursor: pointer; }
-
-/* Barre d'enregistrement collante (modifications non enregistrées) */
-.save-bar {
-  position: sticky;
-  bottom: 12px;
-  z-index: 5;
-}
 
 /* Les liens de texte suivent la couleur primaire */
 .v-application a:not(.v-btn):not(.v-list-item):not(.v-chip) {

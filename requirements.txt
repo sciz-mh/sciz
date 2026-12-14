@@ -11,5 +11,4 @@ PyYAML>=6.0
 python-dateutil>=2.9
 Unidecode>=1.4
 watchdog>=6.0
-bcrypt>=4.2
 discord.py>=2.5

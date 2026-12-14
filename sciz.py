@@ -16,10 +16,8 @@ from classes.coterie import Coterie
 from logging.handlers import RotatingFileHandler
 from modules.mail_parser import MailParser
 from modules.mail_helper import MailHelper
-import email, mailbox, datetime
 import sys, os, argparse, codecs, logging, traceback, yaml, re
 import modules.globals as sg
-from sqlalchemy import sql
 
 
 # CLASS DEFINITION

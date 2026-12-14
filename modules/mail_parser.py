@@ -14,7 +14,7 @@ from classes.event_battle import battleEvent
 from classes.event_move import moveEvent
 from classes.being import Being
 from modules.mail_helper import MailHelper
-import re, email, html.parser, json, datetime
+import re, email, html.parser, datetime
 import modules.globals as sg
 
 

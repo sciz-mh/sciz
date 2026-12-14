@@ -18,7 +18,7 @@ from classes.tresor_private import TresorPrivate
 from classes.champi import Champi
 from classes.champi_private import ChampiPrivate
 from classes.user_mh_call import MhCall
-from sqlalchemy.orm.exc import NoResultFound, MultipleResultsFound
+from sqlalchemy.orm.exc import NoResultFound
 import requests, datetime, re, time, html
 import modules.globals as sg
 
@@ -252,7 +252,6 @@ class MhCaller:
         for iRetry in range(6):
             try:
                 return requests.get(url)
-                break;
             except Exception as e:
                 if hasattr(e, 'message'):
                     msg = e.message
@@ -615,7 +614,6 @@ class MhCaller:
         mh_r.encoding = None    # let request object find the encoding automagicaly
         lines = html.unescape(mh_r.text).split('\n')  # MH encode certains caractères en entités HTML (&#337;)
         mobs = []
-        i = 0
         for line in lines:
             if line.count(sep) == 6: # Some lines are wrongly formated
                 # Get the data
@@ -645,7 +643,6 @@ class MhCaller:
         lines = html.unescape(mh_r.text).split('\n')  # MH encode certains caractères en entités HTML (&#337;)
         #sg.logger.info('last line of guildes: %s' % lines[len(lines)-1])
         guildes = []
-        i = 0
         for line in lines:
             if line.count(sep) >= 2: # Some lines are wrongly formated
                 # manage ";" inside the name : get fist part (id), last part (count) and all others together for the name

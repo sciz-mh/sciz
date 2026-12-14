@@ -25,12 +25,12 @@ from modules.mh_caller import MhCaller
 from modules.sql_helper import unaccent
 from functools import wraps
 from flask import Flask, render_template, jsonify, request, make_response, redirect, session
-from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt, get_jwt_identity
+from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt_identity
 from flask_jwt_extended.view_decorators import _decode_jwt_from_request
 from flask_jwt_extended.exceptions import NoAuthorizationError
-from sqlalchemy import func, or_, and_, asc, desc
+from sqlalchemy import func, or_, and_, desc
 from oauthlib.oauth2 import WebApplicationClient
-import datetime, dateutil.relativedelta, json, math, re, sys, logging, urllib.parse
+import datetime, json, re, sys, logging
 import modules.globals as sg
 import traceback
 import requests
@@ -100,7 +100,6 @@ def user_identity_lookup(user):
 
 @jwt.additional_claims_loader
 def add_claims_to_access_token(identity):
-    now = datetime.datetime.now()
     if isinstance(identity, User):
         return {
             'hook_type': 'USER',
@@ -368,8 +367,6 @@ def get_coterie(id):
     c['mp_link'] = coterie.mp_link
     if coterie.has_partage(get_jwt_identity(), False):
         return jsonify(coterie=c), 200
-    elif coterie.has_partage(get_jwt_identity(), True):
-        return jsonify(coterie=c, hooks=sg.row2dict(coterie.hooks)), 200
     return jsonify(message='Autorisation requise'), 401
 
 @webapp.route('/api/group/<int:id>', endpoint='set_coterie', methods=('POST',))
@@ -576,14 +573,11 @@ def mh_sp_call(script):
     # Sanity check
     user = sg.db.session.get(User, get_jwt_identity())
     type = 'Dynamique' if script in ['profil4', 'vue2'] else None
-    #type = 'Statique' if script in [''] else type
     if user is None or type is None:
         return jsonify(message='Une erreur est survenue...'), 400
     # Limits check
     if type == 'Dynamique' and user.nb_calls_today('Dynamique') >= 24:
         return jsonify(message='Maximum de 24 appels aux scripts dynamiques par jour atteint...'), 401
-    if type == 'Statique' and user.nb_calls_today('Statique') >= 12:
-        return jsonify(message='Maximum de 12 appels aux scripts statiques par jour atteint...'), 401
     # Actual call
     if sg.mc.call(user, [script], False, True):
         return jsonify(message='Appel a %s effectué !' % (script,)), 200

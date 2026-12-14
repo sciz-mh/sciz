@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 import modules.dla_mail as dla_mail
 from sqlalchemy.ext.hybrid import hybrid_property
 import modules.globals as sg
-import re, datetime
+import datetime
 
 
 # CLASS DEFINITION
