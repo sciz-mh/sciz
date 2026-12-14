@@ -5,7 +5,7 @@
 Réécritures:
   - ['\b(ATT|ESQ|DEG|REG|VUE|ARM|PV|RM|MM|TOUR|PVMAX|Fat\.|Conc\.)\s*:\s*(?=[-+]?\d)', '\1 ']   # « ESQ : -1 » → « ESQ -1 »
   - ['X\s*=\s*(-?\d+)\s*\|?\s*Y\s*=\s*(-?\d+)\s*\|?\s*N\s*=\s*(-?\d+)', '\1/\2/\3']   # position X/Y/N
-  - ['\b(\d+)\s+tours?\b', '\1 t.']                                                    # « 2 tours » → « 2 t. »
+  - ['\b(?:pour\s+)?(\d+)\s+tours?\b', '\1T']                                          # « pour 2 tours » → « 2T »
   - ['\s*(?:[,;·]|\bet\b)\s+(?=(?:Dé\s+)?(?:[A-Z]{2,}\b|Fat\.|Conc\.|[-+]?\d))', ' | ']   # séparateurs entre caractéristiques : « , » « ; » « · » « et » → « | »
   - ['(?<=[\d%])\s+(?=(?:Dé\s+)?(?:RESI|SR|MM|RM|PX|ATT|ESQ|DEG|ARM|REF|STAB|DESTAB|REG|VUE|TOUR|Fat\.|Conc\.)\s*[-+]?\d)', ' | ']   # « RESI 34 SR 21 » → « RESI 34 | SR 21 »
   - ['(\|\s*)+\|', '|']                                                                   # séparateurs vides (attribut absent)
