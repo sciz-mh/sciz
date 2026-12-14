@@ -675,7 +675,7 @@ def coterie_line(r, now):
     if not r['dla_passed']:
         parts.append(hm(r['dla']) + (' → ~' + hm(r['dla_next']) if r['dla_next'] else ''))
     elif r['dla_next'] and r['dla_next'] > now:
-        parts.append('Activable')
+        parts.append('Activable → ~' + hm(r['dla_next']))
     else:
         parts.append('Report')
     if r['pdv'] is not None:
