@@ -1,13 +1,13 @@
 # Bot Discord pour SCIZ
 
 Envoie dans un canal Discord les événements d'une coterie SCIZ (toutes les 5 secondes)
-et répond aux commandes `/sciz ...`.
+et répond aux commandes `/sciz ...` (commandes slash uniquement).
 
 Le bot lit directement la base SCIZ et réutilise le code de SCIZ (`/sciz/modules`, `/sciz/classes`).
 
 # Configurer le bot
 
-- `sciz_discord.yaml` (modèle : `sciz_discord.sample.yaml`) : token Discord et préfixe des commandes.
+- `sciz_discord.yaml` (modèle : `sciz_discord.sample.yaml`) : token Discord.
   Ce fichier contient le token : il ne doit être lisible que par le compte qui lance le bot.
 - `../../confs/sciz_main.yaml` : configuration SCIZ (base de données, secret JWT).
 - Les autres réglages sont les constantes en tête de `sciz_bot_discord.py`.
@@ -42,8 +42,6 @@ Le lien d'invitation doit inclure le scope `applications.commands` :
 Un serveur qui ne voit pas les commandes `/` doit réinviter le bot avec ce lien
 (sans le retirer : les salons associés sont conservés).
 
-Anciennes commandes, gardées pendant la transition : `!sciz ping`, `!sciz register <jeton>`,
-`!sciz unregister`, `!sciz <requête>` (les requêtes n'existent qu'en commande `!`). Elles affichent une fois par salon un message invitant
-à passer aux commandes `/`. Quand elles seront retirées, l'intention privilégiée
-« Message Content » ne sera plus nécessaire (`intents.message_content` dans le code,
-et le réglage correspondant dans le portail développeur Discord).
+Les anciennes commandes `!sciz` ont été retirées. Le bot ne lit plus le contenu des messages :
+l'intention privilégiée « Message Content » peut être désactivée dans le portail développeur Discord
+(Bot > Privileged Gateway Intents).

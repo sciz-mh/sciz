@@ -22,20 +22,17 @@ import sys, os, re, asyncio, codecs, datetime, traceback, concurrent.futures
 import yaml
 import discord
 from discord import Game, Intents, app_commands
-from discord.ext import commands
 
 # CONSTS
 DEFAULT_CHARSET = 'utf-8'
 SCIZ_INTERVAL = 5                   # secondes entre deux tournées de notifications
 EVENTS_MAX_AGE = datetime.timedelta(hours=24)
 DISCORD_MAX_LEN = 2000              # limite Discord par message
-REQUEST_MAX_MESSAGES = 10           # nombre max de messages pour une réponse à une requête
 CONF_FILE = 'sciz_discord.yaml'
 CONF_SCIZ = '../../confs/sciz_main.yaml'
 AUTOCOMPLETE_MAX = 25               # limite Discord des propositions d'auto-complétion
 CONF_DISCORD_SECTION = 'discord'
 CONF_DISCORD_TOKEN = 'token'
-CONF_DISCORD_PREFIX = 'prefix'
 HOOK_TYPE = 'Discord'
 
 
@@ -144,23 +141,6 @@ def db_unregister(channel_id):
         {'c': str(channel_id), 't': HOOK_TYPE})
     sg.db.session.commit()
     return res.rowcount
-
-def db_request(channel_id, args):
-    """Exécute une requête pour chaque hook du canal. Renvoie None si aucun hook."""
-    hooks = sg.db.session.query(Hook).filter(Hook.channel_id == str(channel_id)).all()
-    if not hooks:
-        return None
-    results = []
-    for hook in hooks:
-        if hook.coterie is None:
-            log('pas de coterie associée au hook', hook.id, 'canal', channel_id)
-            continue
-        res = sg.req.request(hook.coterie, args)
-        if isinstance(res, (list, tuple)):
-            res = '\n'.join(str(r) for r in res if r)
-        results.append((hook.coterie_id, str(res) if res else ''))
-    return results
-
 
 def db_search_mobs(text):
     """Monstres « Nom [Âge] » connus du bestiaire. Même recherche que /api/mobs :
@@ -295,12 +275,9 @@ def _on_fetch_task_done(task):
 
 
 # COMMANDES
-# Logique commune aux commandes / (recommandées) et aux anciennes commandes ! (transition).
 
 MSG_REGISTER_BAD = "Échec à l'enregistrement : jeton non reconnu. Copiez le jeton Discord depuis sciz.fr > Coteries > Intégrations."
 MSG_REGISTER_ERR = "Erreur à l'enregistrement du Hook, réessayez plus tard."
-MSG_NO_HOOK = "Aucune coterie n'est associée à ce salon. Utilisez /sciz register avec le jeton Discord de la coterie."
-LEGACY_HINT = "Les commandes ! vont disparaître : utilisez désormais /sciz (tapez / pour voir les commandes)."
 
 async def do_register(channel_id, token):
     """Renvoie (succès, message, nom de la coterie)."""
@@ -337,30 +314,8 @@ async def do_unregister(channel_id):
     log('échec à la suppression du hook (aucun hook), canal ' + str(channel_id))
     return 'Échec à la suppression du Hook (inexistant ?)'
 
-async def do_request(channel_id, args):
-    """Renvoie la liste des messages à envoyer."""
-    try:
-        results = await run_db(db_request, channel_id, args)
-    except Exception:
-        log('exception dans la requête "' + args + '", canal ' + str(channel_id), err=True)
-        traceback.print_exc()
-        return ['Erreur au traitement de la commande ' + args]
-    if results is None:
-        log('pas de hook enregistré pour canal ' + str(channel_id) + ', cmde=' + args)
-        return [MSG_NO_HOOK]
-    messages = []
-    for coterie_id, text in results:
-        log('cmde ' + args + ' (coterie ' + str(coterie_id) + ') => ' + str(len(text)) + ' caractères')
-        chunks = split_message(text) or ['(réponse vide)']
-        if len(chunks) > REQUEST_MAX_MESSAGES:
-            chunks = chunks[:REQUEST_MAX_MESSAGES]
-            chunks.append('(réponse tronquée : affinez la requête)')
-        messages.extend(chunks)
-    return messages
-
-
 # COMMANDES /
-sciz_group = app_commands.Group(name='sciz', description='SCIZ : notifications et requêtes MountyHall', guild_only=True)
+sciz_group = app_commands.Group(name='sciz', description='SCIZ : notifications et bestiaire MountyHall', guild_only=True)
 
 @sciz_group.command(name='register', description='Associer ce salon à une coterie SCIZ')
 @app_commands.describe(jeton='Jeton Discord de la coterie (sciz.fr > Coteries > Intégrations)')
@@ -474,7 +429,11 @@ async def sciz_group_error(interaction: discord.Interaction, error: app_commands
         pass
 
 
-class ScizBot(commands.Bot):
+class ScizBot(discord.Client):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.tree = app_commands.CommandTree(self)
+
     async def setup_hook(self):
         self.tree.add_command(sciz_group)
         try:
@@ -508,55 +467,13 @@ if __name__ == '__main__':
     sg.no = Notifier()
     sg.db = SqlHelper('botDiscord')
 
-    # Bot
-    # message_content ne sert qu'aux anciennes commandes ! : à retirer avec elles
-    intents = Intents.default()
-    intents.message_content = True
-    bot = ScizBot(command_prefix=conf_discord[CONF_DISCORD_PREFIX], intents=intents)
-    legacy_hinted = set()   # salons déjà prévenus de la fin des commandes !
+    # Bot : uniquement des commandes /, pas besoin de lire le contenu des messages
+    bot = ScizBot(intents=Intents.default())
 
     @bot.event
     async def on_ready():
         await bot.change_presence(activity=Game(name='Mountyhall'))
         log('Logged in as ' + bot.user.name + ' (' + str(len(bot.guilds)) + ' serveurs)')
-
-    @bot.event
-    async def on_command_error(ctx, error):
-        if isinstance(error, commands.CommandNotFound):
-            return  # préfixe partagé avec d'autres bots
-        log('erreur de commande : ' + repr(error), err=True)
-
-    # Anciennes commandes ! (transition)
-    @bot.command(name='sciz')
-    async def sciz_command(ctx, *args):
-        args = ' '.join(args).strip()
-        channel_id = ctx.message.channel.id
-        hint = None
-        if channel_id not in legacy_hinted:
-            legacy_hinted.add(channel_id)
-            hint = LEGACY_HINT
-
-        if args == 'ping':
-            log('command PROCESSED from discord ' + args)
-            messages = ['pong']
-        elif args == 'unregister':
-            messages = [await do_unregister(channel_id)]
-        elif args.startswith('register '):
-            ok, message, coterie_nom = await do_register(channel_id, args[len('register '):])
-            messages = [message]
-            if ok:
-                hint = ('Astuce : avec /sciz register, le jeton n\'apparaît plus dans le salon. '
-                        'Pensez à supprimer votre message ci-dessus, qui le contient.')
-        else:
-            messages = await do_request(channel_id, args)
-
-        if hint:
-            messages.append('_' + hint + '_')
-        try:
-            for message in messages:
-                await ctx.send(message)
-        except discord.HTTPException as e:
-            log('échec d\'envoi de la réponse (' + str(e) + '), canal ' + str(channel_id), err=True)
 
     # Lancement
     try:
