@@ -2,7 +2,7 @@
   <div class="legal">
     <header class="legal-header">
       <router-link to="/" class="brand">
-        <img :src="image('sciz-logo-quarter')" alt="" width="28" height="28">
+        <img :src="image('logo')" alt="" width="40" height="24" class="brand-logo">
         <span>SCIZ</span>
       </router-link>
       <v-btn v-if="isAuthenticated()" variant="text" to="/voliere">Retour à la volière</v-btn>
@@ -113,6 +113,7 @@ function go (id) {
   max-width: 820px; margin: 0 auto; padding: 16px 24px;
   display: flex; align-items: center; justify-content: space-between;
 }
+.brand-logo { height: 24px; width: auto; }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: 0.04em; text-decoration: none; color: inherit; }
 .legal-main { max-width: 820px; margin: 0 auto; padding: 8px 24px 60vh; line-height: 1.65; }
 .legal-title { font-size: clamp(1.6rem, 4vw, 2.2rem); font-weight: 750; line-height: 1.2; margin: 16px 0 4px; }
