@@ -95,6 +95,8 @@ def db_list_hook_ids():
 COLOR_ATTAQUE = 0xc0392b   # un membre attaque
 COLOR_DEFENSE = 0x2e86c1   # un membre est attaqué
 
+CARAC_RE = re.compile(r'(?<![\w*])(?:(?:Dé )?(?:ATT|ESQ|DEG|REG|VUE|ARM|PV|PVMAX|PX|RM|MM|SR|RESI|REF|STAB|DESTAB|TOUR)\b|Fat\.|Conc\.)(?:\s*[-+]?\d+(?:D\d+)?(?:\s*%)?)?|\d+(?:/\d+)?\s*(?:PA|PV)\b')
+
 def notif_markdown(event, text):
     """Notification en Markdown Discord : noms des trõlls en gras, numéros (trõlls, monstres,
     trésors) en liens vers MountyHall. Seuls les identifiants connus de l'événement sont touchés."""
@@ -117,6 +119,8 @@ def notif_markdown(event, text):
             nom_md = discord.utils.escape_markdown(nom)
             text = text.replace('%s (%s)' % (nom_md, i), '**%s** %s' % (nom_md, link))
         text = re.sub(r'(?<![\[\d])\(%s\)' % i, lambda m: link, text)
+    # Caractéristiques en gras, avec leur valeur (« ATT -9 », « Fat. +15 », « 2 PA »)
+    text = CARAC_RE.sub(lambda m: '**' + m.group(0) + '**', text)
     return text
 
 def notif_payload(event, text):
@@ -126,7 +130,7 @@ def notif_payload(event, text):
         attaque = event.att_id is not None and event.att_id == event.owner_id
         # Chiffres du combat (dernière parenthèse de la 1re ligne, sans lien) mis en avant en code
         lines = md.split('\n')
-        lines[0] = re.sub(r'\(([^()\[\]]+)\)\s*$', lambda m: '`' + m.group(1).replace('\\', '') + '`', lines[0])
+        lines[0] = re.sub(r'\(([^()\[\]]+)\)\s*$', lambda m: '`' + m.group(1).replace('\\', '').replace('**', '') + '`', lines[0])
         md = '\n'.join(lines)
         return {'embed': {'description': md[:4096], 'color': COLOR_ATTAQUE if attaque else COLOR_DEFENSE}}
     return {'text': md}
