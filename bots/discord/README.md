@@ -35,6 +35,10 @@ elles peuvent mettre jusqu'à une heure à apparaître sur tous les serveurs) :
   qui ont la permission « Gérer les salons ».
 - `/sciz bestiaire monstre:` : fiche consolidée d'un monstre à partir des CdM partagées, avec
   auto-complétion du nom (« Nom [Âge] »). Fonctionne dans tout salon, sans coterie associée.
+- `/sciz troll troll:` : fiche d'un trõll connu de la coterie du salon (profil, caractéristiques,
+  tour, compétences et sorts), avec auto-complétion par nom ou numéro. Visibilité : le profil
+  d'un membre s'il partage « Mon profil », ce que les membres savent des autres trõlls s'ils
+  partagent leurs événements ou leur vue.
 - `/sciz ping` : test.
 
 Le lien d'invitation doit inclure le scope `applications.commands` :

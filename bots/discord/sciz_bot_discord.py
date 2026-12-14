@@ -9,6 +9,7 @@ from modules.sql_helper import SqlHelper, unaccent
 import modules.globals as sg
 from modules.requester import Requester
 from modules.notifier import Notifier
+import modules.troll_lookup as troll_lookup
 from classes.coterie import Coterie
 from classes.coterie_hook import Hook
 from classes.event import Event
@@ -159,6 +160,32 @@ def db_search_mobs(text):
 
 def db_bestiaire(nom, age):
     return sg.req.bestiaire(nom, age)
+
+def db_channel_coteries(channel_id):
+    """Coteries associées à ce salon (plusieurs coteries peuvent partager un salon)."""
+    hooks = sg.db.session.query(Hook).filter(Hook.channel_id == str(channel_id), Hook.type == HOOK_TYPE).order_by(Hook.id).all()
+    return [h.coterie for h in hooks if h.coterie is not None]
+
+def db_search_trolls(channel_id, text):
+    seen, res = set(), []
+    for coterie in db_channel_coteries(channel_id):
+        for tid, nom, race, niv in troll_lookup.search_trolls(coterie, text):
+            if tid not in seen:
+                seen.add(tid)
+                res.append((tid, nom, race, niv))
+    return res[:AUTOCOMPLETE_MAX]
+
+def db_troll_fiche(channel_id, troll_id):
+    """(texte, blason, lien) de la fiche, ou None si aucune coterie du salon ne connaît ce trõll ;
+    False si le salon n'est associé à aucune coterie."""
+    coteries = db_channel_coteries(channel_id)
+    if not coteries:
+        return False
+    for coterie in coteries:
+        text, troll = troll_lookup.troll_fiche(coterie, troll_id)
+        if text:
+            return text, (troll.blason_uri or None), troll.link
+    return None
 
 # DISCORD
 async def resolve_channel(channel_id):
@@ -442,6 +469,134 @@ async def slash_bestiaire(interaction: discord.Interaction, monstre: str):
         await interaction.followup.send('Aucune CdM connue pour ' + monstre + '.', ephemeral=True)
         return
     await interaction.followup.send(embed=bestiaire_embed(text))
+
+# Fiche trõll : lignes de la fiche texte SCIZ (gabarit TrollPrivate) rangées par rubrique
+TROLL_INLINE = ('Race', 'Niveau', 'Points de vie', 'PA', 'DLA', 'Fatigue', 'Concentration', 'Position')
+TROLL_CARACS = ('PdV', 'Attaque', 'Esquive', 'Réflexe/Stabilité', 'Dégâts', 'Régénération', 'Armure', 'Vue',
+                'Maitrise Magique', 'Résistance Magique', 'Corpulence', 'Agilité', 'PI')
+TROLL_TOUR = ('Durée normale du tour', 'Bonus/Malus sur la durée', 'Augmentation due aux blessures',
+              'Poids de l\'équipement', 'Durée du prochain tour')
+SKILL_RE = re.compile(r'^(.+?) (\d+)% \(Niveau (\d+)\)(?: \((.*)\))?$')
+
+def _label(line):
+    for sep in (' : ', ' '):
+        if sep in line:
+            return line.split(sep, 1)
+    return line, ''
+
+def _chunks(lines, limit=1024):
+    out, cur = [], ''
+    for l in lines:
+        if len(cur) + len(l) + 1 > limit:
+            out.append(cur)
+            cur = ''
+        cur += ('\n' if cur else '') + l
+    if cur:
+        out.append(cur)
+    return out
+
+def troll_embed(text, blason, link):
+    lines = [l.strip() for l in text.split('\n') if l.strip()]
+    title = lines.pop(0) if lines else 'Trõll'
+    embed = discord.Embed(title=title[:256], url=link or None, colour=0x8c2f39)
+    if blason and blason.startswith('http'):
+        embed.set_thumbnail(url=blason)
+    caracs, tour, skills, footer = [], [], [], []
+    for line in lines:
+        label, value = _label(line)
+        m = SKILL_RE.match(line)
+        if m:
+            # Une ligne par compétence : « **Insultes** 90 % · niv. 2 : 90 % · niv. 3 : 38 % — détail »
+            nom, pct, niv, detail = m.groups()
+            if skills and skills[-1][0] == nom:
+                skills[-1][1].append((niv, pct))
+                skills[-1][2] = detail or skills[-1][2]
+            else:
+                skills.append([nom, [(niv, pct)], detail])
+        elif line.startswith(('Vu le', 'Mis à jour')):
+            footer.append(line)
+        elif label in TROLL_INLINE or line.startswith(('DLA ', 'Niveau ', 'Concentration ')):
+            if label == 'Position':
+                value = value.replace(' | ', ' · ')
+            elif label == 'DLA':
+                value = value.replace(' | ~', ' · suivante ~')
+            embed.add_field(name=label, value=(value or '-')[:1024], inline=True)
+        elif label in TROLL_CARACS or line.startswith('PI '):
+            caracs.append(line if not line.startswith('PI ') else 'PI : ' + line[3:])
+        elif label in TROLL_TOUR:
+            tour.append(line)
+        # le reste (bonus orphelins « +0/+0 »…) est ignoré
+    if caracs:
+        width = max(len(_label(c)[0]) for c in caracs)
+        block = '\n'.join(_label(c)[0].ljust(width) + ' : ' + _label(c)[1] for c in caracs)
+        value = '```\n' + block + '\n```'
+        if len(value) > 1024:  # jamais un bloc de code coupé en deux
+            value = '\n'.join(caracs)[:1024]
+        embed.add_field(name='Caractéristiques', value=value, inline=False)
+    if tour:
+        embed.add_field(name='Tour', value='\n'.join(tour)[:1024], inline=False)
+    if skills:
+        def skill_line(nom, levels, detail):
+            txt = ' · '.join((pct + ' %') if i == 0 else ('niv. ' + niv + ' : ' + pct + ' %') for i, (niv, pct) in enumerate(levels))
+            return '**' + nom + '** ' + txt + (' — ' + detail if detail else '')
+        parts = _chunks([skill_line(*sk) for sk in skills])
+        budget = 5600 - len(embed)
+        for i, part in enumerate(parts):
+            name = 'Compétences et sorts' if i == 0 else '\u200b'
+            if len(embed.fields) >= 24 or len(part) + len(name) > budget:
+                rest = sum(p.count('\n') + 1 for p in parts[i:])
+                embed.add_field(name='\u200b', value='… et ' + str(rest) + ' autres', inline=False)
+                break
+            embed.add_field(name=name, value=part, inline=False)
+            budget -= len(part) + len(name)
+    if footer:
+        embed.set_footer(text=' · '.join(footer)[:2048])
+    return embed
+
+async def autocomplete_troll(interaction: discord.Interaction, current: str):
+    current = current.strip()
+    if len(current) < 2:
+        return []
+    try:
+        rows = await run_db(db_search_trolls, interaction.channel_id, current)
+    except Exception:
+        log('exception dans l\'auto-complétion des trõlls', err=True)
+        traceback.print_exc()
+        return []
+    return [app_commands.Choice(name=(nom + ' (' + str(tid) + ') · ' + (race or '?') + ' ' + str(niv or '?'))[:100], value=str(tid))
+            for tid, nom, race, niv in rows]
+
+@sciz_group.command(name='troll', description='Fiche d\'un trõll connu de la coterie de ce salon')
+@app_commands.describe(troll='Nom ou numéro : commencez à taper, puis choisissez dans la liste')
+@app_commands.autocomplete(troll=autocomplete_troll)
+async def slash_troll(interaction: discord.Interaction, troll: str):
+    await interaction.response.defer(thinking=True)
+    troll = troll.strip()
+    if not troll.isdigit():
+        # Nom tapé sans choisir dans la liste : accepté s'il ne désigne qu'un trõll
+        rows = await run_db(db_search_trolls, interaction.channel_id, troll)
+        exact = [r for r in rows if (r[1] or '').lower() == troll.lower()]
+        rows = exact or rows
+        if len(rows) != 1:
+            await interaction.followup.send('Trõll introuvable : commencez à taper son nom et choisissez-le dans la liste.'
+                                            if not rows else 'Plusieurs trõlls correspondent : choisissez-le dans la liste.', ephemeral=True)
+            return
+        troll = str(rows[0][0])
+    try:
+        res = await run_db(db_troll_fiche, interaction.channel_id, int(troll))
+    except Exception:
+        log('exception dans la fiche du trõll ' + troll, err=True)
+        traceback.print_exc()
+        await interaction.followup.send('Erreur à la lecture de la fiche.', ephemeral=True)
+        return
+    if res is False:
+        await interaction.followup.send('Ce salon n\'est associé à aucune coterie : utilisez d\'abord /sciz register.', ephemeral=True)
+        return
+    if res is None:
+        await interaction.followup.send('La coterie de ce salon ne connaît pas le trõll ' + troll + '.', ephemeral=True)
+        return
+    log('command PROCESSED from discord /sciz troll ' + troll)
+    await interaction.followup.send(embed=troll_embed(*res))
 
 @sciz_group.command(name='ping', description='Vérifier que SCIZ répond')
 async def slash_ping(interaction: discord.Interaction):
