@@ -70,7 +70,7 @@ class Notifier:
     @staticmethod
     def abbreviate(text, abreviations):
         for key in sorted(abreviations, key=len, reverse=True):
-            pattern = re.escape(key).replace("'", "['’]").replace('É', '[ÉE]').replace('é', '[ée]')
+            pattern = re.escape(key).replace("'", "['’´]").replace('\\ ', '\\s*').replace('É', '[ÉE]').replace('é', '[ée]')
             text = re.sub(r'(?<!\w)' + pattern + r'(?!\w)', abreviations[key], text, flags=re.IGNORECASE)
         return text
 
