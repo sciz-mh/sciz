@@ -8,7 +8,6 @@ from modules.admin_helper import AdminHelper
 from modules.requester import Requester
 from modules.sql_helper import SqlHelper
 from modules.notifier import Notifier
-from modules.mh_caller import MhCaller
 from classes.user import User
 from classes.lieu_portail import Portail
 from classes.lieu_piege import Piege
@@ -33,20 +32,10 @@ class SCIZ:
         with codecs.open(conf_file, 'r', sg.DEFAULT_CHARSET) as fp:
             sg.conf = yaml.safe_load(fp)
 
-        # Load the regexs
-        regex_file = os.path.dirname(conf_file) + os.sep + sg.conf[sg.CONF_INSTANCE_SECTION][sg.CONF_INSTANCE_REGEX_FILE]
-        with codecs.open(regex_file, 'r', sg.DEFAULT_CHARSET) as fp:
-            sg.regex = yaml.safe_load(fp)
-
-        # Load the default format
-        format_file = os.path.dirname(conf_file) + os.sep + sg.conf[sg.CONF_INSTANCE_SECTION][sg.CONF_INSTANCE_FORMAT_FILE]
-        with codecs.open(format_file, 'r', sg.DEFAULT_CHARSET) as fp:
-            sg.format = yaml.safe_load(fp)
-
-        # Load the formulas
-        format_file = os.path.dirname(conf_file) + os.sep + sg.conf[sg.CONF_INSTANCE_SECTION][sg.CONF_INSTANCE_FORMULA_FILE]
-        with codecs.open(format_file, 'r', sg.DEFAULT_CHARSET) as fp:
-            sg.formulas = yaml.safe_load(fp)
+        # Load the regexs, the default format and the formulas (files next to the main conf)
+        for attr, key in (('regex', sg.CONF_INSTANCE_REGEX_FILE), ('format', sg.CONF_INSTANCE_FORMAT_FILE), ('formulas', sg.CONF_INSTANCE_FORMULA_FILE)):
+            with codecs.open(os.path.join(os.path.dirname(conf_file), sg.conf[sg.CONF_INSTANCE_SECTION][key]), 'r', sg.DEFAULT_CHARSET) as fp:
+                setattr(sg, attr, yaml.safe_load(fp))
 
         # Set up the loggers and store them globally
         logger_file = sg.conf[sg.CONF_LOG_SECTION][sg.CONF_LOG_FILE]
@@ -89,10 +78,7 @@ class SCIZ:
         print('init Notifier')
         sg.no = Notifier()
 
-        # Set up the mh caller and store it globally
-        print('init MhCaller')
-        sg.mc = MhCaller()
-        
+        # The mh caller (sg.mc) is set up by AdminHelper
         sg.initDone = True
 
     # Test

@@ -17,7 +17,6 @@ db = None # Main database
 user = None # Main/Current user
 ah = None # AdminHelper
 wk = None # MailWalker
-ws = None # WebServer
 mc = None # MhCaller
 req = None # Requester
 no = None # Notifier
@@ -30,28 +29,20 @@ CONF_LOG_SECTION                = 'log'
 CONF_LOG_FILE                   = 'file'
 CONF_LOG_FILE_MAX_SIZE          = 'file_max_size'
 CONF_LOG_FORMATTER              = 'formatter'
-CONF_LOG_DEFAULT_LEVEL          = 'default_level'
 
 # SMTP SECTION
 CONF_SMTP_SECTION               = 'smtp'
 CONF_SMTP_FROM                  = 'from'
-CONF_SMTP_HOST                  = 'host'
-CONF_SMTP_PORT                  = 'port'
-CONF_SMTP_TLS                   = 'tls'
-CONF_SMTP_PWD                   = 'pwd'
 
 # MAIL SECTION
 CONF_MAIL_SECTION               = 'mail'
 CONF_MAIL_DOMAIN_NAME           = 'domain_name'
 CONF_MAIL_PATH                  = 'maildirs_base_path'
-CONF_MAIL_POSTFIX_CONF_FILE     = 'postfix_accounts_conf_file'
 
 # MH SECTION
 CONF_MH_SECTION                 = 'mh'
-CONF_OAUTH_SERVER_METADATA_URL  = 'oauth_server_metadata_url'
 CONF_OAUTH_CLIENT_ID            = 'oauth_client_id'
 CONF_OAUTH_CLIENT_SECRET        = 'oauth_client_secret'
-CONF_OAUTH_CLIENT_SCOPE         = 'oauth_client_scope'
 CONF_SP_URL                     = 'sp_url'
 CONF_SP_ID                      = 'sp_p_id'
 CONF_SP_APIKEY                  = 'sp_p_apikey'
@@ -79,7 +70,6 @@ CONF_WEB_SECTION                = 'web'
 CONF_WEB_PORT                   = 'port'
 CONF_WEB_SECRET                 = 'secret'
 CONF_WEB_DOMAIN                 = 'domain'
-CONF_WEB_TLS                    = 'tls'
 
 # DB SECTION
 CONF_DB_SECTION                 = 'db'

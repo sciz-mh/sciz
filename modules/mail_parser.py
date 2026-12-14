@@ -38,37 +38,9 @@ class MailParser:
         mail_froms = []
         try:
             # From
-            tuples_from_charset = email.header.decode_header(msg['from'])
-            for tuple in tuples_from_charset:
-                _from = tuple[0]
-                charset = tuple[1]
-                if isinstance(_from, bytes):
-                    if charset is not None:
-                        charset = 'mac-roman' if (charset == 'macintosh') else charset  # Dirty hack for really old Apple mail clients (< OS X)
-                        charset = 'utf-8' if (charset == '8bit') or (charset == '7bit') else charset  # Dirty hack for really old mail clients using 7/8bits
-                        _from = _from.decode(charset)
-                    # Else use any global charset for the mail
-                    elif msg.get_content_charset() is not None:
-                        _from = _from.decode(msg.get_content_charset())
-                    else:
-                        _from = _from.decode(sg.DEFAULT_CHARSET)
-                mail_froms.append(_from)
+            mail_froms = [self.decode_header_part(value, charset, msg) for value, charset in email.header.decode_header(msg['from'])]
             # Subject
-            tuple_subject_charset = email.header.decode_header(msg['subject'])
-            subject = tuple_subject_charset[0][0]
-            charset = tuple_subject_charset[0][1]
-            # Use the embedded charset in the subject if any
-            if isinstance(subject, bytes):
-                if charset is not None:
-                    charset = 'mac-roman' if (charset == 'macintosh') else charset # Dirty hack for really old Apple mail clients (< OS X)
-                    charset = 'utf-8' if (charset == '8bit') or (charset == '7bit') else charset  # Dirty hack for really old mail clients using 7/8bits
-                    subject = subject.decode(charset)
-                # Else use any global charset for the mail
-                elif msg.get_content_charset() is not None:
-                    subject = subject.decode(msg.get_content_charset())
-                else:
-                    subject = subject.decode(sg.DEFAULT_CHARSET)
-            mail_subject = subject
+            mail_subject = self.decode_header_part(*email.header.decode_header(msg['subject'])[0], msg)
             # Body
             body = ''
             if msg.is_multipart():
@@ -112,6 +84,17 @@ class MailParser:
         return None, None
 
     # Main regexp dispatcher and CLASS.build dispatcher
+    # Partie d'en-tête décodée : jeu de caractères de la partie, sinon celui du mail, sinon celui par défaut
+    @staticmethod
+    def decode_header_part(value, charset, msg):
+        if not isinstance(value, bytes):
+            return value
+        if charset is not None:
+            charset = 'mac-roman' if charset == 'macintosh' else charset  # Dirty hack for really old Apple mail clients (< OS X)
+            charset = 'utf-8' if charset in ('8bit', '7bit') else charset  # Dirty hack for really old mail clients using 7/8bits
+            return value.decode(charset)
+        return value.decode(msg.get_content_charset() or sg.DEFAULT_CHARSET)
+
     def parse(self, subject, body, froms, headers, user):
         if subject is None or body is None:
             return None

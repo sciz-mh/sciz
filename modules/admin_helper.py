@@ -39,8 +39,7 @@ class AdminHelper:
             sg.logger.info('Walking the mails of user %s...' % sg.user.id)
             sg.wk.walk()
             return
-        # Watchdog setup
-        global locked
+        # Watchdog setup (les handlers sont appelés un par un par le thread de l'Observer)
         # Watchdog definition
         class MailFileHandler(FileSystemEventHandler):
 
@@ -63,10 +62,6 @@ class AdminHelper:
                 pass
 
             def process(self, path):
-                global locked
-                while locked:
-                    time.sleep(3)
-                locked = True
                 if os.path.exists(path): # Mail could have been processed while waiting
                     try:
                         m = re.search(r"%s(%s)?(?P<user_id>[^\.%s]+)" % (self.mailDirPath, os.sep, os.sep), path)
@@ -81,9 +76,7 @@ class AdminHelper:
                     except Exception as e:
                         sg.db.session.rollback()
                         sg.logger.exception(e)
-                locked = False
         # Watchdog start
-        locked = False
         mfh, obs = MailFileHandler(self.mailDirPath), Observer()
         obs.schedule(mfh, self.mailDirPath, recursive=True)
         print('Start file observer')

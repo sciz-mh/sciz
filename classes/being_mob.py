@@ -3,7 +3,7 @@
 
 # IMPORTS
 from classes.being import Being
-from sqlalchemy import event, Column, Integer, String, Boolean, ForeignKey
+from sqlalchemy import event, func, literal, Column, Integer, String, Boolean, ForeignKey
 from sqlalchemy.orm import relationship
 from sqlalchemy.ext.hybrid import hybrid_property
 from classes.being_mob_meta import MetaMob
@@ -57,20 +57,20 @@ class Mob(Being):
 
     @staticmethod
     def link_metamob(mob, rebind=False):
-        # Loop over every metamobs to find the longest one matching the mob name
-        metamobs = sg.db.session.query(MetaMob).all()
-        len_found_metamob_nom = 0
-        for metamob in metamobs:
-            len_metamob_nom = len(metamob.nom)
-            if metamob.nom in mob.nom and len_metamob_nom > len_found_metamob_nom:
-                len_found_metamob_nom = len_metamob_nom
-                mob.metamob_id = metamob.id
-                if rebind:
-                    mob.mob_meta = sg.db.session.get(MetaMob, metamob.id)
-                # Get the race if we have a similar mob
-                similar_mob = sg.db.session.query(Mob).filter(Mob.metamob_id == mob.metamob_id).first()
-                if similar_mob is not None and similar_mob:
-                    mob.race = similar_mob.race
+        # Espèce du bestiaire au nom le plus long contenu dans le nom du monstre, cherchée par la base
+        if not mob.nom:
+            return mob
+        metamob = sg.db.session.query(MetaMob).filter(func.strpos(literal(mob.nom), MetaMob.nom) > 0) \
+            .order_by(func.length(MetaMob.nom).desc(), MetaMob.id).first()
+        if metamob is None:
+            return mob
+        mob.metamob_id = metamob.id
+        if rebind:
+            mob.mob_meta = metamob
+        # Get the race if we have a similar mob
+        similar_mob = sg.db.session.query(Mob).filter(Mob.metamob_id == mob.metamob_id).first()
+        if similar_mob is not None:
+            mob.race = similar_mob.race
         return mob
 
 # SQLALCHEMY LISTENERS (same listener types executed in order)
