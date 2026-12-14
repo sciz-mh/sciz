@@ -194,37 +194,40 @@ class TrollPrivate(sg.sqlalchemybase):
 
     @hybrid_property
     def pdv_max(self):
-        if any(e is None for e in [self.last_sp4_update_at, self.base_pdv_min, self.bonus_pdv_phy, self.bonus_pdv_mag]):
+        # Total de PV : base + bonus, connus par le mail d'activation de DLA ou par le SP4
+        if any(e is None for e in [self.base_pdv_min, self.bonus_pdv_phy, self.bonus_pdv_mag]) \
+                or self.base_pdv_min != self.base_pdv_max:
             return None
-        # Here _min attrs and _max attrs are supposed to be equal
         return self.base_pdv_min + self.bonus_pdv_phy + self.bonus_pdv_mag
 
     @hybrid_property
     def malus_blessure(self):
-        if self.last_sp4_update_at is not None:
-            return (250 * (self.pdv_max - self.pdv)) // self.pdv_max
+        pdv_max = self.pdv_max
+        if pdv_max and self.pdv is not None:
+            return max(0, (250 * (pdv_max - self.pdv)) // pdv_max)
         return None
 
     @hybrid_property
     def tour(self):
-        if self.last_sp4_update_at is not None:
-            # Here _min attrs and _max attrs are supposed to be equal, pdv is also supposed to be set
-            mins = self.base_tour_min
-            # Add stuff weight
-            mins += self.malus_poids_phy + self.malus_poids_mag
-            # Add wound malus
-            mins += self.malus_blessure
-            # Add bonuses (templates, flies, etc.)
-            mins += self.bonus_tour_phy + self.bonus_tour_mag
-            # Keep the result at minimum base tour
-            return max(self.base_tour_min, mins)
-        return None
+        # Durée normale, poids de l'équipement et bonus/malus : mail d'activation de DLA ou SP4
+        if any(e is None for e in [self.base_tour_min, self.malus_poids_phy, self.malus_poids_mag,
+                                   self.bonus_tour_phy, self.bonus_tour_mag]):
+            return None
+        mins = self.base_tour_min
+        # Add stuff weight
+        mins += self.malus_poids_phy + self.malus_poids_mag
+        # Add wound malus
+        mins += self.malus_blessure or 0
+        # Add bonuses (templates, flies, etc.)
+        mins += self.bonus_tour_phy + self.bonus_tour_mag
+        # Keep the result at minimum base tour
+        return max(self.base_tour_min, mins)
 
     @hybrid_property
     def estimate_dla(self):
-        if self.last_sp4_update_at is not None:
-            # Here the hybrid property is supposed to work
-            return self.next_dla + datetime.timedelta(minutes=self.tour)
+        tour = self.tour
+        if self.next_dla is not None and tour is not None:
+            return self.next_dla + datetime.timedelta(minutes=tour)
         return None
 
     @hybrid_property

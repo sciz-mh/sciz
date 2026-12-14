@@ -5,6 +5,8 @@
 from classes.event import Event
 from classes.being_troll_private import TrollPrivate
 from sqlalchemy import Column, Integer, String, ForeignKey, event, DateTime
+from sqlalchemy.dialects.postgresql import JSONB
+import modules.dla_mail as dla_mail
 from sqlalchemy.ext.hybrid import hybrid_property
 import modules.globals as sg
 import re, datetime
@@ -39,6 +41,9 @@ class userEvent(Event):
     pos_y = Column(Integer)
     # N axis position
     pos_n = Column(Integer)
+    # Bonus et Malus en cours et non encore actifs, lus dans le mail d'activation de DLA :
+    # {"en_cours": [{"nom", "effets", "tours"}], "a_venir": [...]}
+    bms = Column(JSONB)
 
     @hybrid_property
     def str_pdv(self):
@@ -78,6 +83,14 @@ class userEvent(Event):
             # « Vous commencez donc ce tour avec tous vos Points de Vie (223) » : PV au maximum
             if getattr(self, 'pdv', None) is not None and getattr(self, 'pv_max', None) is None:
                 self.pv_max = self.pdv
+            # Mail d'activation : source principale de l'état du trõll (bonus/malus, tour, états, BM)
+            if self.type == 'DLA activée':
+                self.dla_mail = dla_mail.parse(getattr(self, 'mail_body', None))
+                if self.dla_mail:
+                    self.bms = self.dla_mail.get('bms')
+                    for k in ('pa', 'pdv', 'pv_max', 'fatigue', 'concentration'):
+                        if self.dla_mail.get(k) is not None:
+                            setattr(self, k, self.dla_mail[k])
 
     def icon(self):
         return 'troll-map-icon.svg'
@@ -105,6 +118,9 @@ def upsert_troll_private(mapper, connection, target):
         troll_private.pdv = target.pdv
         troll_private.next_dla = target.next_dla
         troll_private.nb_att_sub = 0
+        # Le reste de l'état vient du mail d'activation (bonus/malus, total de PV, tour, états)
+        if getattr(target, 'dla_mail', None):
+            dla_mail.apply(troll_private, target.dla_mail)
     troll_private.last_event_update_at = target.time
     troll_private.last_event_update_by = target.owner_id
     # Upsert it

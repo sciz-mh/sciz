@@ -685,7 +685,26 @@ def coterie_line(r, now):
         parts.append(', '.join(r['states']))
     if r['sp4'] is not None and now - r['sp4'] > datetime.timedelta(days=1):
         parts.append('profil du ' + _day(r['sp4'], now))
-    return ' · '.join(parts)
+    line = ' · '.join(parts)
+    for key, label in (('en_cours', 'BM en cours'), ('a_venir', 'BM à venir')):
+        bms = (r.get('bms') or {}).get(key) or []
+        if bms:
+            line += '\n  ↳ ' + label + ' : ' + ' · '.join(bm_text(b, n) for b, n in _group_bms(bms))
+    return line
+
+def _group_bms(bms):
+    """Regroupe les BM identiques (« Aiguillon Empoisonné ×8 ») en gardant l'ordre."""
+    grouped = {}
+    for b in bms:
+        key = (b.get('nom'), b.get('effets'), b.get('tours'), b.get('duree'))
+        grouped.setdefault(key, [b, 0])[1] += 1
+    return [(b, n) for b, n in grouped.values()]
+
+def bm_text(b, n=1):
+    effets = re.sub(r'\s*\|\s*', ', ', (b.get('effets') or '').strip())
+    effets = re.sub(r'\s*:\s*', ' ', effets)
+    duree = (str(b['tours']) + ' t.') if b.get('tours') is not None else (b.get('duree') or '')
+    return (b.get('nom') or '?') + (' ×' + str(n) if n > 1 else '') + (' (' + effets + ')' if effets else '') + (' ' + duree if duree else '')
 
 def _day(d, now):
     return d.strftime('%d/%m') if d.year == now.year else d.strftime('%d/%m/%Y')
@@ -723,7 +742,8 @@ def coterie_embeds(nom, rows, hidden):
     for i, c in enumerate(chunks):
         e = discord.Embed(title=nom + (' (suite)' if i else ''), description=c.strip(), color=0x8b5a2b)
         embeds.append(e)
-    foot = ['PV : 🟢 75 % et plus · 🟡 moins de 75 % · 🟠 moins de 50 % · 🔴 moins de 25 %']
+    foot = ['PV : 🟢 75 % et plus · 🟡 moins de 75 % · 🟠 moins de 50 % · 🔴 moins de 25 %',
+            'BM : dernier mail d\'activation de DLA ; t. = tours restants']
     if hidden:
         foot.append('Profil non partagé : ' + ', '.join(h['nom'] for h in hidden))
     embeds[-1].set_footer(text='\n'.join(foot)[:2048])

@@ -112,9 +112,28 @@ userEvent:
   re_dla_activation: 'Date\s+Limite\s+d''Action\s+est\s+donc\s+le\s+(?P<next_dla>.+)(\.|$)'
   re_pdv_full: 'tous\s+vos\s+Points?\s+de\s+Vie\s+\((?P<pdv>\d+)\)'
   re_pdv: '(?P<pdv>\d+)\s+Points?\s+de\s+Vie\s+\(sur\s+(?P<pv_max>\d+)\)'
-  re_fatigue: 'Fatigue\s+est\s+actuellement\s+de\s+(?P<fatigue>\d+)\s+\(\+(?P<fatigue_bis>\d+)\)'
+  re_fatigue: 'Fatigue\s+est\s+actuellement\s+de\s+(?P<fatigue>\d+)(\s+\(\+(?P<fatigue_bis>\d+)\))?'
   re_concentration:  '(?P<concentration>\d+)\s+(P|p)oints?\s+d''action\s+n''(a|ont)\s+pas'
   re_pos: 'Vous\s+êtes\s+en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s*\|\s*Y\s*=\s*(?P<pos_y>\-?\d+)\s*\|\s*N\s*=\s*(?P<pos_n>\-?\d+)'
+
+# Regexps for the DLA activation mail, read by modules/dla_mail.py only (not by the mail parser:
+# these sections hold several lines/matches that must not create several events)
+userEventDla:
+  tour_normal: 'Votre\s+Tour\s+dure\s+normalement\s+(?P<d>[^:]+?)\s*:'
+  tour_actuel: 'Votre\s+tour\s+de\s+jeu\s+est\s+donc\s+actuellement\s+de\s+(?P<d>.+?)\.'
+  tour_ligne: '(?m)^\s*-\s*Sa\s+durée\s+est\s+(?P<sens>augmentée|diminuée)\s+de\s+(?P<d>.+?)\s+(à cause|grâce)\s+(de|du|à)\s+(?P<cause>.+?)\.\s*$'
+  duree: '((?P<h>\d+)\s+heures?)?(\s*et\s*)?((?P<m>\d+)\s+minutes?)?(\s*et\s*)?((?P<s>\d+)\s+secondes?)?'
+  etats: '(?m)^\s*Vous\s+êtes\s*:\s*(?P<etats>.+?)\s*$'
+  etat: '\[(?P<etat>[^\]]+)\]'
+  pa: 'Il\s+vous\s+reste\s+(?P<pa>\d+)\s+Points?\s+d.action\s+sur\s+(?P<pa_max>\d+)(\s+et\s+(?P<conc>\d+)(\((?P<conc_bonus>[+-]?\d+)\))?\s*%\s+de\s+concentration)?'
+  pdv_full: 'tous\s+vos\s+Points?\s+de\s+Vie\s+\((?P<pdv>\d+)\)'
+  pdv: '(?P<pdv>\d+)\s+Points?\s+de\s+Vie\s+\(sur\s+(?P<pv_max>\d+)\)'
+  fatigue: 'Votre\s+Fatigue\s+est\s+actuellement\s+de\s+(?P<f>\d+)(\s*\(\s*\+?(?P<fb>\d+)\s*\))?'
+  bm_total: 'l.ensemble\s+de\s+vos\s+Bonus-Malus\s+est\s+de\s*:\s*\n(?P<l>[^\n]*)'
+  bm_section: '(?mi)^\s*Vos\s+Bonus\s+et\s+Malus\s+(?P<s>en\s+cours|non\s+encore\s+actifs?|terminés)\s*:\s*$'
+  bm_ligne: '^\s*-\s*(?P<nom>.+?)\s*\((?P<effets>.*)\)\s*(:\s*((?P<tours>\d+)\s+tours?|(?P<duree>.+?)))?\s*$'
+  bm_item: '^\s*(?P<l>[^:]+?)\s*:\s*(?P<v>.+?)\s*$'
+  bm_valeur: '^(?P<a>[+-]?\d+)(\\(?P<b>[+-]?\d+))?\s*(?P<u>%|min)?$'
 
 # Regexps for followerEvent
 followerEvent:

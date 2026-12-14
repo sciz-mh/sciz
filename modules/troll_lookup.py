@@ -250,18 +250,14 @@ def coterie_status(coterie, now=None):
         if own is None or (own.last_sp4_update_at is None and own.next_dla is None):
             hidden.append({'id': tid, 'nom': nom})
             continue
-        # Total de PV : celui conservé du dernier mail de DLA (ou SP4), sinon calculé depuis le SP4
-        pv_max, pv_max_at = getattr(own, 'pv_max', None), getattr(own, 'pv_max_at', None)
-        if pv_max is not None and (own.last_sp4_update_at is None or pv_max_at is None or pv_max_at >= own.last_sp4_update_at):
-            pdv_max = pv_max
-        elif own.last_sp4_update_at is not None:
+        # Total de PV : mail d'activation de DLA ou SP4 ; à défaut, valeur du SP4 retrouvée sous les fusions d'AA
+        pdv_max = own.pdv_max
+        if pdv_max is None and own.last_sp4_update_at is not None:
             since = [a for a in aas.get(tid, []) if a.time > own.last_sp4_update_at]
             base = _sp4_value(own, 'pdv', since)
             pdv_max = base + (own.bonus_pdv_phy or 0) + (own.bonus_pdv_mag or 0) if base is not None else None
-        else:
-            pdv_max = None
         dla, dla_next = own.next_dla, None
-        if dla is not None and own.last_sp4_update_at is not None:
+        if dla is not None:
             try:
                 dla_next = own.estimate_dla
             except Exception:
@@ -286,8 +282,18 @@ def coterie_status(coterie, now=None):
             'pdv': own.pdv, 'pdv_max': pdv_max, 'fatigue': own.fatigue, 'concentration': own.concentration,
             'bm_tour': (own.bonus_tour_phy or 0) + (own.bonus_tour_mag or 0)
                        if own.bonus_tour_phy is not None or own.bonus_tour_mag is not None else None,
-            'states': states, 'sp4': own.last_sp4_update_at,
+            'states': states, 'sp4': own.last_sp4_update_at, 'bms': None,
         })
+    # BM en cours et à venir : ceux du dernier mail d'activation de DLA de chaque membre
+    if rows:
+        for o, bms in session.execute(sql_text(
+                "SELECT m.o, l.bms FROM unnest(CAST(:ids AS int[])) AS m(o) CROSS JOIN LATERAL ("
+                "  SELECT u.bms FROM event e JOIN event_user u ON u.id = e.id"
+                "  WHERE e.owner_id = m.o AND e.sciz_type = 'Utilisateur' AND u.type = 'DLA activée' AND e.time IS NOT NULL"
+                "  ORDER BY e.time DESC LIMIT 1) l"), {'ids': [r['id'] for r in rows]}).fetchall():
+            for r in rows:
+                if r['id'] == o:
+                    r['bms'] = bms
     # Ceux qui peuvent jouer maintenant d'abord, puis par prochaine DLA
     far = datetime.datetime.max
     rows.sort(key=lambda r: (r['stale'], not r['can_play'], r['dla'] or far, r['nom'].lower()))
