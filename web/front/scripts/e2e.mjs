@@ -72,10 +72,13 @@ await step('Volière : défilement infini', async () => {
 await step('Volière : filtre par type (CdM uniquement)', async () => {
   await page.evaluate(() => window.scrollTo(0, 0))
   await page.locator('.filters .v-chip', { hasText: 'CdM' }).click()
-  await page.waitForTimeout(300)
+  await page.waitForTimeout(800) // le filtre recharge la liste depuis le serveur
+  await page.locator('.event-row').first().waitFor()
   const types = await page.locator('.event-row .meta-type').allTextContents()
   expect(types.length > 0 && types.every((t) => t.trim() === 'CdM'), 'des types autres que CdM : ' + [...new Set(types)].join(','))
   await page.locator('.filters .v-chip', { hasText: 'CdM' }).click()
+  await page.waitForTimeout(800)
+  await page.locator('.event-row').first().waitFor()
 })
 
 await step('Volière : recherche plein texte', async () => {

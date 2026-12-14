@@ -290,10 +290,16 @@ async function loadMore () {
 function nextPageQuery () {
   const oldest = items.value[items.value.length - 1]
   if (!oldest) {
-    return { limit: PAGE, offset: 0, lastTime: anchor.value ? wallToEpoch(anchor.value) : 0, revert: !!anchor.value }
+    return { limit: PAGE, offset: 0, lastTime: anchor.value ? wallToEpoch(anchor.value) : 0, revert: !!anchor.value, types: serverTypes() }
   }
   const sameSecond = items.value.filter((i) => i.time === oldest.time).length
-  return { limit: PAGE, offset: sameSecond, lastTime: wallToEpoch(oldest.time), revert: true }
+  return { limit: PAGE, offset: sameSecond, lastTime: wallToEpoch(oldest.time), revert: true, types: serverTypes() }
+}
+
+// Les filtres de type sont appliqués par le serveur : sinon, pour un type rare, il faudrait
+// parcourir des centaines de pages pour remplir l'écran.
+function serverTypes () {
+  return EVENT_TYPES.filter((t) => prefs.eventFilters.includes(t.key)).map((t) => t.sciz)
 }
 
 function sentinelVisible () {
@@ -326,7 +332,7 @@ async function poll () {
   const gen = generation
   try {
     const newest = items.value[0].time
-    const res = await getEvents(coterieId.value, { limit: 50, offset: 0, lastTime: wallToEpoch(newest), revert: false })
+    const res = await getEvents(coterieId.value, { limit: 50, offset: 0, lastTime: wallToEpoch(newest), revert: false, types: serverTypes() })
     if (gen !== generation) return
     const known = new Set(items.value.map((i) => i.id).concat(incoming.value.map((i) => i.id)))
     const fresh = (res.events || []).map(normalizeEvent).filter((i) => !known.has(i.id))
@@ -368,6 +374,15 @@ async function confirmDelete () {
   }
 }
 
+// --- Filtres : rechargement depuis le serveur (après une courte pause si on en coche plusieurs) ---
+let filterTimer = null
+watch(() => prefs.eventFilters.join(','), () => {
+  if (coterieId.value === null) return
+  reset() // vide la liste tout de suite : plus aucun chargement avec les anciens filtres
+  clearTimeout(filterTimer)
+  filterTimer = setTimeout(loadMore, 250)
+})
+
 // --- Coterie ---
 watch(coterieId, (id, old) => {
   if (id === null || id === old) return
@@ -398,6 +413,7 @@ function onVisible () { if (!document.hidden) poll() }
 
 onBeforeUnmount(() => {
   generation++
+  clearTimeout(filterTimer)
   clearInterval(pollTimer)
   observer && observer.disconnect()
   document.removeEventListener('visibilitychange', onVisible)

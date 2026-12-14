@@ -101,9 +101,10 @@ export const resetFormat = (id) => del('/hook/format/' + id)
 
 // ÉVÉNEMENTS
 // lastTime : horodatage (ms epoch) ; revert = événements antérieurs à lastTime, sinon postérieurs
-export function getEvents (coterieId, { limit = 30, offset = 0, lastTime = 0, revert = false } = {}) {
+export function getEvents (coterieId, { limit = 30, offset = 0, lastTime = 0, revert = false, types = [] } = {}) {
   let url = `/events/${coterieId}/${limit}/${offset}/${Math.max(0, Math.round(lastTime))}`
   if (revert) url += '/revert'
+  if (types && types.length) url += '?types=' + encodeURIComponent(types.join(','))
   return get(url)
 }
 export const deleteEvent = (id) => del('/events/' + id)

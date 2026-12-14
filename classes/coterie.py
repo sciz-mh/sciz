@@ -213,7 +213,7 @@ class Coterie(sg.sqlalchemybase):
         return res
 
     # Get the events, version Python "UNION" because Postgresql is too bad
-    def get_events(self, limit, offset, last_time, revert=False):
+    def get_events(self, limit, offset, last_time, revert=False, types=None):
         # Build the list of active users
         users_id = self.members_list_sharing(None, None, True)
         # Find the events: the newest (offset + limit) dated events of each member,
@@ -225,13 +225,18 @@ class Coterie(sg.sqlalchemybase):
         if users_id:
             # One round trip for all members (LATERAL: the per-member index scan on event_owner_time)
             time_cond = ''
+            if types:
+                # Needs the event_owner_type_time index (owner_id, sciz_type, time, id)
+                time_cond += 'AND e.sciz_type = ANY(:types) '
             if since is not None:
-                time_cond = 'AND e.time <= :since' if revert else 'AND e.time > :since'
+                time_cond += 'AND e.time <= :since' if revert else 'AND e.time > :since'
             sql = text('SELECT ev.id, ev.time FROM unnest(:owners) AS o(owner_id) CROSS JOIN LATERAL ('
                        ' SELECT e.id, e.time FROM ' + Event.__table__.name + ' e'
                        ' WHERE e.owner_id = o.owner_id AND e.time IS NOT NULL ' + time_cond +
                        ' ORDER BY e.time DESC, e.id DESC LIMIT :n) ev')
             params = {'owners': list(users_id), 'n': offset + limit}
+            if types:
+                params['types'] = list(types)
             if since is not None:
                 params['since'] = since
             events_id_time.extend((r[0], r[1]) for r in sg.db.session.execute(sql, params).fetchall())

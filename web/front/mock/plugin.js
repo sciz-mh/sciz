@@ -165,6 +165,8 @@ const routes = [
     maybeNewEvent()
     const members = new Set(partagesOf(+cid).filter((p) => !p.pending && !p.end && p.sharingEvents).map((p) => p.user_id))
     let list = db.events.filter((e) => members.has(e.event.owner_id))
+    const types = new URL(req.url, 'http://x').searchParams.get('types')
+    if (types) list = list.filter((e) => types.split(',').includes(e.event.sciz_type))
     const lastTime = +last
     if (lastTime) {
       const wall = parisWall(lastTime) // = datetime.fromtimestamp() côté serveur (heure de Paris)

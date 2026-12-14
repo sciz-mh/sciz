@@ -497,13 +497,18 @@ def delete_partage(id):
     return jsonify(message='Partage non supprimé'), 400
 
 # EVENTS
+EVENT_TYPES_FILTERABLE = ('Combat', 'Connaissance des Monstres', 'Analyse Anatomique', 'Trésor', 'Champignon',
+                          'Téléportation', 'Construire un Piège', 'Suivant', 'Utilisateur')
+
 @webapp.route('/api/events/<int:coterie_id>/<int:limit>/<int:offset>/<int:last_time>', endpoint='get_user_events', methods=('GET',))
 @webapp.route('/api/events/<int:coterie_id>/<int:limit>/<int:offset>/<int:last_time>/revert', endpoint='get_user_events', methods=('GET',))
 @user_jwt_check
 def get_user_events(coterie_id, limit, offset, last_time):
     coterie = sg.db.session.query(Coterie).get(coterie_id)
     if coterie is not None and coterie.has_partage(get_jwt_identity(), False):
-        return jsonify(events=coterie.get_events(min(limit, 100), offset, abs(last_time), 'revert' in request.url_rule.rule)), 200
+        # Optional filter on event types: ?types=Combat,Analyse Anatomique
+        types = [t for t in request.args.get('types', '').split(',') if t in EVENT_TYPES_FILTERABLE] or None
+        return jsonify(events=coterie.get_events(min(limit, 100), offset, abs(last_time), 'revert' in request.url_rule.rule, types)), 200
     return jsonify(message='Autorisation requise'), 401
 
 @webapp.route('/api/events/<int:event_id>', endpoint='delete_user_event', methods=('DELETE',))
