@@ -12,7 +12,7 @@
       <v-skeleton-loader v-for="n in 3" :key="n" type="article" class="rounded-lg card-outlined" />
     </div>
 
-    <v-form v-else class="grid" @submit.prevent="save">
+    <div v-else class="grid">
       <!-- Adresse SCIZ -->
       <v-card class="card-outlined pa-5 address-card">
         <div class="d-flex align-center ga-2 mb-1">
@@ -42,6 +42,7 @@
           :rules="[mailRule]"
           hint="Utilisé uniquement pour vous renvoyer vos codes de transfert et vérifier l'expéditeur des notifications reçues sur votre adresse SCIZ."
           persistent-hint
+          @blur="save"
         />
         <div>
           <div class="field-label">Durée de session : <strong>{{ form.session }} h</strong></div>
@@ -67,6 +68,7 @@
               autocomplete="off"
               persistent-hint
               @click:append-inner="showPwd = !showPwd"
+              @blur="save"
             >
               <template #message>
                 Permet à SCIZ d'appeler les scripts publics de votre trõll.
@@ -133,18 +135,7 @@
         <v-btn color="error" variant="outlined" @click="deleteDialog = true">Supprimer mon compte…</v-btn>
       </v-card>
 
-      <!-- Barre d'enregistrement -->
-      <v-slide-y-reverse-transition>
-        <div v-if="dirty" class="save-bar">
-          <v-card class="save-card" elevation="8" rounded="xl">
-            <v-icon :icon="mdiPencilOutline" class="mr-2" />
-            <span class="flex-grow-1">Modifications non enregistrées</span>
-            <v-btn variant="text" @click="resetForm">Annuler</v-btn>
-            <v-btn color="primary" variant="flat" type="submit" :loading="saving">Enregistrer</v-btn>
-          </v-card>
-        </div>
-      </v-slide-y-reverse-transition>
-    </v-form>
+    </div>
 
     <v-dialog v-model="deleteDialog" max-width="480">
       <v-card class="card-outlined">
@@ -168,7 +159,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   mdiEmailFastOutline, mdiContentCopy, mdiAccountCogOutline, mdiSword, mdiEye, mdiEyeOff, mdiAlertOutline,
-  mdiAccountSync, mdiEyeRefreshOutline, mdiHistory, mdiAlertOctagonOutline, mdiPencilOutline,
+  mdiAccountSync, mdiEyeRefreshOutline, mdiHistory, mdiAlertOctagonOutline,
 } from '@mdi/js'
 import TrollAvatar from '../components/TrollAvatar.vue'
 import { getProfil, saveProfil, deleteProfil, getMhCalls, doMhCall } from '../lib/api'
@@ -202,12 +193,7 @@ const usageColor = computed(() => {
   if (n <= form.max_sp_dyn) return 'success'
   return n <= 18 ? 'warning' : 'error'
 })
-const snapshot = () => JSON.stringify(form)
-const dirty = computed(() => loaded.value && snapshot() !== initial.value)
-
-function resetForm () {
-  Object.assign(form, JSON.parse(initial.value))
-}
+const snapshot = () => JSON.stringify({ ...form, user_mail: form.user_mail.trim(), pwd_mh: form.pwd_mh.trim() })
 
 async function load () {
   const p = await getProfil()
@@ -222,17 +208,29 @@ async function load () {
   loaded.value = true
 }
 
+// Enregistrement automatique : à la sortie d'un champ, ou après une pause de saisie
+let timer = null
+let pending = false
+watch(form, () => {
+  clearTimeout(timer)
+  timer = setTimeout(save, 1200)
+})
 async function save () {
-  if (mailRule(form.user_mail) !== true) { notify.error('Adresse courriel invalide'); return }
+  clearTimeout(timer)
+  if (!loaded.value || snapshot() === initial.value) return
+  if (mailRule(form.user_mail) !== true) return // le champ affiche déjà l'erreur
+  if (saving.value) { pending = true; return }
   saving.value = true
+  const snap = snapshot()
   try {
-    const res = await saveProfil({ ...form, user_mail: form.user_mail.trim(), pwd_mh: form.pwd_mh.trim() })
-    initial.value = snapshot()
-    notify.success(res.message || 'Profil enregistré')
+    await saveProfil(JSON.parse(snap))
+    initial.value = snap
+    notify.success('Profil enregistré')
   } catch (e) {
     notify.error(e.message)
   } finally {
     saving.value = false
+    if (pending) { pending = false; save() }
   }
 }
 
@@ -304,15 +302,8 @@ onMounted(async () => {
 .nowrap { white-space: nowrap; }
 .calls-table { background: transparent; }
 .danger-card { border-color: rgba(var(--v-theme-error), 0.35) !important; }
-.save-card {
-  display: flex; align-items: center; gap: 8px;
-  padding: 10px 12px 10px 18px;
-  max-width: 620px;
-  margin: 0 auto;
-}
 @media (max-width: 959px) {
   .account-grid { grid-template-columns: 1fr; }
   .mh-grid { grid-template-columns: 1fr; }
-  .save-bar { bottom: calc(68px + env(safe-area-inset-bottom)); }
 }
 </style>

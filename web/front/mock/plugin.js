@@ -79,7 +79,7 @@ const routes = [
         }
         // Comme le serveur réel : seuls les partages actifs (non « pending ») peuvent être expirés
         for (const uid of P.toExpire || []) {
-          const p = partagesOf(+id).find((x) => x.user_id === uid && !x.pending && !x.end)
+          const p = partagesOf(+id).find((x) => x.user_id === uid && !x.end)
           if (p) p.end = httpDate(parisWall())
         }
       }

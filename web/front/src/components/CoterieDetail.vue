@@ -58,9 +58,9 @@
           <v-card class="card-outlined pa-5 mb-4">
             <div class="section-title mb-3">Identité</div>
             <div class="identity">
-              <v-text-field v-model="draft.nom" label="Nom" :readonly="!isAdmin" :counter="isAdmin ? 150 : undefined" maxlength="150" />
-              <v-text-field v-model="draft.blason_uri" label="Adresse de l'image du blason" :readonly="!isAdmin" placeholder="https://…" hint="Lien vers une image (PNG, JPG…)" persistent-hint />
-              <v-textarea v-model="draft.desc" label="Description" :readonly="!isAdmin" rows="2" auto-grow :counter="isAdmin ? 250 : undefined" maxlength="250" class="identity-full" />
+              <v-text-field v-model="draft.nom" label="Nom" :readonly="!isAdmin" :counter="isAdmin ? 150 : undefined" maxlength="150" @blur="saveIdentity" />
+              <v-text-field v-model="draft.blason_uri" label="Adresse de l'image du blason" :readonly="!isAdmin" placeholder="https://…" hint="Lien vers une image (PNG, JPG…)" persistent-hint @blur="saveIdentity" />
+              <v-textarea v-model="draft.desc" label="Description" :readonly="!isAdmin" rows="2" auto-grow :counter="isAdmin ? 250 : undefined" maxlength="250" class="identity-full" @blur="saveIdentity" />
             </div>
             <div v-if="!isAdmin" class="text-body-small text-medium-emphasis">Seuls les administrateurs peuvent modifier l'identité de la coterie.</div>
           </v-card>
@@ -69,10 +69,10 @@
             <div class="section-title mb-1">Ce que je partage</div>
             <p class="text-body-medium text-medium-emphasis mb-3">Avec les membres de « {{ coterie.nom }} ».</p>
             <div class="share-grid">
-              <ShareSwitch v-model="mine.partage.sharingEvents" :icon="mdiBat" title="Mes événements" text="Mes notifications apparaissent dans la volière de la coterie." />
-              <ShareSwitch v-model="mine.partage.sharingProfile" :icon="mdiCardAccountDetailsOutline" title="Mon profil" text="Mes caractéristiques, PV, position…" />
-              <ShareSwitch v-model="mine.partage.sharingView" :icon="mdiEyeOutline" title="Ma vue" text="Ce que voit mon trõll." />
-              <ShareSwitch v-model="mine.partage.hookPropagation" :icon="mdiBroadcast" title="Diffusion" text="Mes événements sont relayés par les intégrations (Discord, Miaou…)." />
+              <ShareSwitch :model-value="mine.partage.sharingEvents" @update:model-value="saveMine('sharingEvents', $event)" :icon="mdiBat" title="Mes événements" text="Mes notifications apparaissent dans la volière de la coterie." />
+              <ShareSwitch :model-value="mine.partage.sharingProfile" @update:model-value="saveMine('sharingProfile', $event)" :icon="mdiCardAccountDetailsOutline" title="Mon profil" text="Mes caractéristiques, PV, position…" />
+              <ShareSwitch :model-value="mine.partage.sharingView" @update:model-value="saveMine('sharingView', $event)" :icon="mdiEyeOutline" title="Ma vue" text="Ce que voit mon trõll." />
+              <ShareSwitch :model-value="mine.partage.hookPropagation" @update:model-value="saveMine('hookPropagation', $event)" :icon="mdiBroadcast" title="Diffusion" text="Mes événements sont relayés par les intégrations (Discord, Miaou…)." />
             </div>
           </v-card>
           <v-card v-else-if="!coterie.grouped" class="card-outlined pa-5">
@@ -113,10 +113,10 @@
                       <v-btn v-bind="p" icon variant="text" size="small" :aria-label="'Gérer ' + m.nom"><v-icon :icon="mdiDotsVertical" /></v-btn>
                     </template>
                     <v-list density="comfortable">
-                      <v-list-item v-if="isAdmin" :prepend-icon="mdiBroadcast" :title="m.partage.hookPropagation ? 'Ne plus diffuser ses événements' : 'Diffuser ses événements'" @click="m.partage.hookPropagation = !m.partage.hookPropagation" />
+                      <v-list-item v-if="isAdmin" :prepend-icon="mdiBroadcast" :title="m.partage.hookPropagation ? 'Ne plus diffuser ses événements' : 'Diffuser ses événements'" @click="togglePropagation(m)" />
                       <v-list-item v-if="isAdmin && !m.partage.admin" :prepend-icon="mdiShieldCrownOutline" title="Nommer administrateur" @click="promote(m)" />
                       <v-list-item v-if="isAdmin && m.partage.admin && partages.admins.length > 1" :prepend-icon="mdiShieldOffOutline" title="Retirer les droits d'administration" @click="demote(m)" />
-                      <v-list-item v-if="isAdmin && m.partage.user_id !== session.user.id && !(m.partage.admin && partages.admins.length <= 1)" :prepend-icon="mdiAccountRemoveOutline" title="Exclure de la coterie" base-color="error" @click="exclude(m)" />
+                      <v-list-item v-if="isAdmin && m.partage.user_id !== session.user.id && !(m.partage.admin && partages.admins.length <= 1)" :prepend-icon="mdiAccountRemoveOutline" title="Exclure de la coterie" base-color="error" @click="excludeTarget = m" />
                     </v-list>
                   </v-menu>
                 </template>
@@ -124,29 +124,38 @@
             </v-list>
           </v-card>
 
-          <v-card v-if="loaded && (partages.pending.length || toInvite.length || isAdmin)" class="card-outlined pa-5">
+          <v-card v-if="loaded && (partages.pending.length || isAdmin)" class="card-outlined pa-5">
             <div class="section-title mb-3">Invitations</div>
             <div v-if="partages.pending.length" class="d-flex flex-wrap ga-2 mb-4">
-              <v-chip v-for="p in partages.pending" :key="p.partage.user_id" variant="outlined" :prepend-icon="mdiClockOutline">
+              <v-chip
+                v-for="p in partages.pending"
+                :key="p.partage.user_id"
+                variant="outlined"
+                :prepend-icon="mdiClockOutline"
+                :closable="isAdmin"
+                :close-label="'Annuler l\'invitation de ' + p.nom"
+                :disabled="busy === 'cancel' + p.partage.user_id"
+                @click:close="cancelInvite(p)"
+              >
                 {{ p.nom }} · en attente
               </v-chip>
             </div>
             <v-autocomplete
               v-if="isAdmin"
-              v-model="toInvite"
-              :items="invitable"
+              v-model="inviteSel"
+              v-model:search="inviteSearch"
+              :items="invitableFiltered"
               item-title="nom"
               item-value="id"
-              multiple
-              chips
-              closable-chips
               :custom-filter="trollFilter"
-              :loading="invitableLoading"
+              :loading="invitableLoading || busy === 'invite'"
+              :disabled="busy === 'invite'"
               label="Inviter des trõlls"
               placeholder="Nom ou numéro…"
               no-data-text="Aucun trõll à inviter"
               hide-details
               @focus="loadInvitable"
+              @update:model-value="invite"
             >
               <template #item="{ props: itemProps, item }">
                 <v-list-item v-bind="itemProps" :title="item.nom" :subtitle="'n° ' + item.id">
@@ -156,7 +165,7 @@
                 </v-list-item>
               </template>
             </v-autocomplete>
-            <div v-if="toInvite.length" class="text-body-small text-medium-emphasis mt-2">Les invitations seront envoyées à l'enregistrement.</div>
+            <div v-if="isAdmin" class="text-body-small text-medium-emphasis mt-2">L'invitation part dès que vous choisissez un trõll. Cliquez sur la croix d'une invitation en attente pour l'annuler.</div>
           </v-card>
         </v-window-item>
 
@@ -198,17 +207,6 @@
         </v-window-item>
       </v-window>
 
-      <!-- Barre d'enregistrement -->
-      <v-slide-y-reverse-transition>
-        <div v-if="dirty" class="save-bar mt-4">
-          <v-card class="save-card" elevation="8" rounded="xl">
-            <v-icon :icon="mdiPencilOutline" class="mr-2" />
-            <span class="flex-grow-1">Modifications non enregistrées</span>
-            <v-btn variant="text" @click="init">Annuler</v-btn>
-            <v-btn color="primary" variant="flat" :loading="busy === 'save'" @click="save">Enregistrer</v-btn>
-          </v-card>
-        </div>
-      </v-slide-y-reverse-transition>
     </template>
 
     <!-- Dialogues -->
@@ -223,17 +221,26 @@
       @update:model-value="regenHook = null"
       @confirm="renew(regenHook, true)"
     />
+    <ConfirmDialog
+      :model-value="!!excludeTarget"
+      title="Exclure ce membre ?"
+      :text="`${excludeTarget?.nom} ne verra plus les événements partagés dans « ${coterie.nom} », et ses membres ne verront plus les siens.`"
+      confirm="Exclure"
+      :loading="busy === 'exclude'"
+      @update:model-value="excludeTarget = null"
+      @confirm="exclude(excludeTarget)"
+    />
     <ConfirmDialog v-model="leaveDialog" title="Quitter la coterie ?" :text="`Vous ne verrez plus les événements partagés dans « ${coterie.nom} », et ses membres ne verront plus les vôtres.`" confirm="Quitter" :loading="busy === 'leave'" @confirm="leave" />
     <ConfirmDialog v-model="deleteDialog" title="Supprimer la coterie ?" :text="`« ${coterie.nom} » sera supprimée pour tous ses membres. Les informations déjà partagées resteront accessibles à ceux qui les ont reçues.`" confirm="Supprimer" :loading="busy === 'delete'" @confirm="remove" />
   </div>
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import {
   mdiShieldCrownOutline, mdiShieldOffOutline, mdiAccountMultipleOutline, mdiDotsVertical, mdiExitRun, mdiTrashCanOutline,
   mdiEmailOpenHeartOutline, mdiBat, mdiCardAccountDetailsOutline, mdiEyeOutline, mdiBroadcast, mdiInformationOutline, mdiAccountRemoveOutline,
-  mdiClockOutline, mdiOpenInNew, mdiContentCopy, mdiTuneVariant, mdiKeyChange, mdiKeyPlus, mdiPencilOutline,
+  mdiClockOutline, mdiOpenInNew, mdiContentCopy, mdiTuneVariant, mdiKeyChange, mdiKeyPlus,
 } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
 import ShareSwitch from './ShareSwitch.vue'
@@ -280,12 +287,13 @@ const loaded = ref(false)
 const tab = ref('general')
 const busy = ref(null)
 const partages = reactive({ admins: [], users: [], pending: [] })
-const toExpire = ref([])
-const toInvite = ref([])
+const inviteSel = ref(null)
+const inviteSearch = ref('')
 const invitable = ref([])
 const invitableLoading = ref(false)
 const draft = reactive({ nom: '', blason_uri: '', desc: '' })
-const initial = ref('')
+const savedIdentity = ref('')
+const excludeTarget = ref(null)
 const formatHook = ref(null)
 const regenHook = ref(null)
 const leaveDialog = ref(false)
@@ -298,44 +306,105 @@ const isAdmin = computed(() => !props.coterie.grouped || (!!mine.value && mine.v
 // Hangouts n'existe plus : on ne le propose pas
 const hooks = computed(() => (props.coterie.hooks || []).filter((h) => HOOKS[h.type]))
 
-const snapshot = () => JSON.stringify([draft, partages.admins, partages.users, toExpire.value, toInvite.value])
-const dirty = computed(() => loaded.value && !props.invitation && snapshot() !== initial.value)
+const invitableFiltered = computed(() => {
+  const pending = new Set(partages.pending.map((p) => p.partage.user_id))
+  return invitable.value.filter((u) => !pending.has(u.id))
+})
+const identity = () => JSON.stringify({ nom: draft.nom.trim(), blason_uri: draft.blason_uri.trim(), desc: draft.desc.trim() })
+
+async function fetchPartages () {
+  const res = await getPartages(props.coterie.id)
+  partages.admins = res.admins || []
+  partages.users = res.users || []
+  partages.pending = res.pending || []
+}
 
 async function init () {
   loaded.value = false
-  toExpire.value = []
-  toInvite.value = []
+  inviteSel.value = null
   Object.assign(draft, { nom: props.coterie.nom || '', blason_uri: props.coterie.blason_uri || '', desc: props.coterie.desc || '' })
-  try {
-    const res = await getPartages(props.coterie.id)
-    partages.admins = res.admins || []
-    partages.users = res.users || []
-    partages.pending = res.pending || []
-  } catch (e) {
-    notify.error(e.message)
-  }
-  initial.value = snapshot()
+  savedIdentity.value = identity()
+  try { await fetchPartages() } catch (e) { notify.error(e.message) }
   loaded.value = true
 }
 
 watch(() => props.coterie.id, () => { tab.value = 'general'; invitable.value = []; init() }, { immediate: true })
 
+// Enregistrement immédiat : une modification partielle de la coterie (le serveur
+// n'applique que ce qui est fourni), puis relecture des partages.
+const NO_CHANGE = () => ({ admins: [], users: [], pending: [], toExpire: [], pendingToAdd: [] })
+async function persist (key, data, message) {
+  busy.value = key
+  try {
+    await setGroup(props.coterie.id, data)
+    notify.success(message)
+    return true
+  } catch (e) {
+    notify.error(e.message)
+    return false
+  } finally {
+    busy.value = null
+    try { await fetchPartages() } catch { /* l'erreur a déjà été signalée */ }
+  }
+}
+
+// Identité : à la sortie d'un champ, ou après une pause de saisie
+let identityTimer = null
+watch(draft, () => {
+  clearTimeout(identityTimer)
+  identityTimer = setTimeout(saveIdentity, 1200)
+})
+async function saveIdentity () {
+  clearTimeout(identityTimer)
+  if (!isAdmin.value || !loaded.value || identity() === savedIdentity.value) return
+  if (!draft.nom.trim()) { notify.error('Le nom de la coterie ne peut pas être vide'); return }
+  const snap = identity()
+  const ok = await persist('identity', {
+    nom: draft.nom.trim(),
+    blason_uri: draft.blason_uri.trim() || null,
+    desc: draft.desc.trim() || null,
+  }, 'Coterie enregistrée')
+  if (ok) { savedIdentity.value = snap; emit('changed') }
+}
+
+const SHARE_LABELS = { sharingEvents: 'Partage des événements', sharingProfile: 'Partage du profil', sharingView: 'Partage de la vue', hookPropagation: 'Diffusion par les intégrations' }
+async function saveMine (key, value) {
+  const m = mine.value
+  if (!m) return
+  m.partage[key] = value
+  const list = m.partage.admin ? 'admins' : 'users'
+  await persist('mine', { partages: { ...NO_CHANGE(), [list]: [m] } }, `${SHARE_LABELS[key]} ${value ? 'activé' : 'désactivé'}`)
+}
+
 function canManage (m) { return isAdmin.value && props.coterie.grouped }
-function promote (m) {
-  m.partage.admin = true
-  partages.users = partages.users.filter((x) => x !== m)
-  partages.admins = [...partages.admins, m]
+async function togglePropagation (m) {
+  const value = !m.partage.hookPropagation
+  const list = m.partage.admin ? 'admins' : 'users'
+  await persist('member', { partages: { ...NO_CHANGE(), [list]: [{ ...m, partage: { ...m.partage, hookPropagation: value } }] } },
+    value ? `Les événements de ${m.nom} sont diffusés` : `Les événements de ${m.nom} ne sont plus diffusés`)
 }
-function demote (m) {
+async function promote (m) {
+  await persist('member', { partages: { ...NO_CHANGE(), admins: [{ ...m, partage: { ...m.partage, admin: true } }] } }, `${m.nom} est administrateur`)
+}
+async function demote (m) {
   if (partages.admins.length <= 1) return
-  m.partage.admin = false
-  partages.admins = partages.admins.filter((x) => x !== m)
-  partages.users = [...partages.users, m]
+  await persist('member', { partages: { ...NO_CHANGE(), users: [{ ...m, partage: { ...m.partage, admin: false } }] } }, `${m.nom} n'est plus administrateur`)
 }
-function exclude (m) {
-  partages.admins = partages.admins.filter((x) => x !== m)
-  partages.users = partages.users.filter((x) => x !== m)
-  toExpire.value = [...toExpire.value, m.partage.user_id]
+async function exclude (m) {
+  if (!m) return
+  const ok = await persist('exclude', { partages: { ...NO_CHANGE(), toExpire: [m.partage.user_id] } }, `${m.nom} a été exclu de la coterie`)
+  if (ok) { excludeTarget.value = null; emit('changed') }
+}
+async function invite (id) {
+  if (!id) return
+  const u = invitable.value.find((x) => x.id === id)
+  await persist('invite', { partages: { ...NO_CHANGE(), pendingToAdd: [id] } }, `Invitation envoyée à ${u ? u.nom : 'n° ' + id}`)
+  await nextTick()
+  inviteSel.value = null
+  inviteSearch.value = ''
+}
+async function cancelInvite (p) {
+  await persist('cancel' + p.partage.user_id, { partages: { ...NO_CHANGE(), toExpire: [p.partage.user_id] } }, `Invitation de ${p.nom} annulée`)
 }
 
 async function loadInvitable () {
@@ -362,22 +431,6 @@ function copyHook (h) {
 async function run (key, fn) {
   busy.value = key
   try { return await fn() } catch (e) { notify.error(e.message); return null } finally { busy.value = null }
-}
-
-async function save () {
-  await run('save', async () => {
-    const body = {
-      ...props.coterie,
-      nom: draft.nom.trim() || props.coterie.nom,
-      blason_uri: draft.blason_uri.trim() || null,
-      desc: draft.desc.trim() || null,
-      partages: { admins: partages.admins, users: partages.users, pending: partages.pending, toExpire: toExpire.value, pendingToAdd: toInvite.value },
-    }
-    const res = await setGroup(props.coterie.id, body)
-    notify.success(res.message || 'Coterie enregistrée')
-    emit('changed')
-    await init()
-  })
 }
 
 async function accept () {
@@ -439,15 +492,6 @@ async function renew (h, isRegen = false) {
 .hook-desc { margin-bottom: 8px; }
 .steps { padding-left: 20px; opacity: 0.85; }
 .steps li { margin: 2px 0; }
-.save-card {
-  display: flex; align-items: center; gap: 8px;
-  padding: 10px 12px 10px 18px;
-  max-width: 620px;
-  margin: 0 auto;
-}
-@media (max-width: 959px) {
-  .save-bar { bottom: calc(68px + env(safe-area-inset-bottom)); }
-}
 @media (max-width: 599px) {
   .identity { grid-template-columns: 1fr; }
   .detail-head { gap: 12px; }

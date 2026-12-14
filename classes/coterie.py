@@ -136,11 +136,11 @@ class Coterie(sg.sqlalchemybase):
                     if not self.has_pending_partage(id):
                         partage = Partage(coterie_id=self.id, user_id=id, pending=True)
                         self.partages.append(partage)
-            # Expire shares
+            # Expire shares (members, and pending invitations, which cancels them)
             if is_admin:
                 for id in partages['toExpire']:
                     if self.has_pending_partage(id) or self.has_partage(id):
-                        partage = sg.db.session.query(Partage).filter(Partage.coterie_id==self.id, Partage.user_id==id, Partage.pending.is_(False), Partage.end.is_(None)).first()
+                        partage = sg.db.session.query(Partage).filter(Partage.coterie_id==self.id, Partage.user_id==id, Partage.end.is_(None)).order_by(desc(Partage.id)).first()
                         if partage:
                             partage.end = now
             # Update admins and users

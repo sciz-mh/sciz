@@ -112,31 +112,36 @@ await step('Volière : changer de coterie', async () => {
   expect(owners.size > 1, 'un seul auteur dans une coterie de groupe')
 })
 
-await step('Coteries : modifier la description puis enregistrer', async () => {
+await step('Coteries : description enregistrée automatiquement', async () => {
   await page.goto(BASE + '/coteries/2')
   await page.locator('.coterie-detail').waitFor()
   await page.getByLabel('Description').fill('Nouvelle description de test')
-  await page.getByText('Modifications non enregistrées').waitFor()
-  await page.getByRole('button', { name: 'Enregistrer' }).click()
-  await toast(page, 'Coterie mise à jour')
-  await page.getByText('Modifications non enregistrées').waitFor({ state: 'hidden' })
+  await page.getByLabel('Nom', { exact: true }).click() // sortie du champ
+  await toast(page, 'Coterie enregistrée')
+  expect(await page.getByRole('button', { name: 'Enregistrer' }).count() === 0, 'il reste un bouton Enregistrer')
 })
 
-await step('Coteries : inviter un trõll', async () => {
+await step('Coteries : inviter un trõll dès la sélection, puis annuler', async () => {
   await page.getByRole('tab', { name: /Membres/ }).click()
   await page.getByLabel('Inviter des trõlls').click()
   await page.locator('.v-overlay .v-list-item', { hasText: 'Zorglùb' }).click()
-  await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: 'Enregistrer' }).click()
-  await toast(page, 'Coterie mise à jour')
-  await page.getByText('Zorglùb · en attente').waitFor()
+  await toast(page, 'Invitation envoyée à Zorglùb')
+  const chip = page.locator('.v-chip', { hasText: 'Zorglùb · en attente' })
+  await chip.waitFor()
+  await chip.getByRole('button', { name: /Annuler l'invitation/ }).click()
+  await toast(page, 'Invitation de Zorglùb annulée')
+  await chip.waitFor({ state: 'hidden' })
+  // de nouveau invitable
+  await page.getByLabel('Inviter des trõlls').click()
+  await page.locator('.v-overlay .v-list-item', { hasText: 'Zorglùb' }).click()
+  await toast(page, 'Invitation envoyée à Zorglùb')
+  await chip.waitFor()
 })
 
 await step('Coteries : nommer un administrateur', async () => {
   await page.getByRole('button', { name: 'Gérer Krok Mâchefer' }).click()
   await page.getByText('Nommer administrateur').click()
-  await page.getByRole('button', { name: 'Enregistrer' }).click()
-  await toast(page, 'Coterie mise à jour')
+  await toast(page, 'Krok Mâchefer est administrateur')
   const row = page.locator('.member', { hasText: 'Krok Mâchefer' })
   await row.getByText('Admin', { exact: true }).waitFor()
 })
@@ -170,12 +175,14 @@ await step('Coteries : créer une coterie', async () => {
   await page.locator('.detail-title', { hasText: 'Coterie de test' }).waitFor()
 })
 
-await step('Profil : modifier la durée de session et enregistrer', async () => {
+await step('Profil : courriel enregistré automatiquement', async () => {
   await page.goto(BASE + '/profil')
   await page.locator('.profil .v-slider').first().waitFor()
   await page.getByLabel('Votre courriel').fill('nouveau@example.org')
-  await page.getByRole('button', { name: 'Enregistrer' }).click()
-  await toast(page, 'Profil sauvegardé')
+  await toast(page, 'Profil enregistré')
+  await page.reload()
+  await page.locator('.profil .v-slider').first().waitFor()
+  expect(await page.getByLabel('Votre courriel').inputValue() === 'nouveau@example.org', 'courriel non conservé')
 })
 
 await step('Profil : rafraîchir la vue (appel MH)', async () => {
