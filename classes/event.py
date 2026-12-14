@@ -70,7 +70,7 @@ class Event(sg.sqlalchemybase):
 # SQLALCHEMY LISTENERS (same listener types executed in order)
 @event.listens_for(Event, 'before_insert', propagate=True)
 def upsert_event_owner(mapper, connection, target):
-    owner_troll = sg.db.session.query(Troll).get(target.owner_id)
+    owner_troll = sg.db.session.get(Troll, target.owner_id)
     if owner_troll is None:
         troll = Troll(id=target.owner_id, nom=target.owner_nom)
         sg.db.upsert(troll)

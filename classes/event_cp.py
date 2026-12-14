@@ -58,7 +58,7 @@ class cpEvent(Event):
 @event.listens_for(cpEvent, 'before_insert')
 def play(mapper, connection, target):
     if target.owner_id is not None:
-        troll = sg.db.session.query(TrollPrivate).get((target.owner_id, target.owner_id))
+        troll = sg.db.session.get(TrollPrivate, (target.owner_id, target.owner_id))
         if troll.base_esq_min is not None and troll.base_vue_min is not None:
             target.deg_min = math.trunc((troll.base_vue_min + troll.base_esq_min) / 2)
             target.deg_max = math.trunc((troll.base_vue_max + troll.base_esq_max) / 2)
@@ -67,7 +67,7 @@ def play(mapper, connection, target):
 @event.listens_for(cpEvent, 'before_insert')
 def upsert_lieu_piege(mapper, connection, target):
     # Get or create the Trap
-    piege = sg.db.session.query(Piege).get(target.piege_id)
+    piege = sg.db.session.get(Piege, target.piege_id)
     if piege is None:
         piege = Piege(id=target.piege_id, owner_id=target.owner_id, nom='Piège à ' + target.piege_type,
                       type = 'Piège', creation_datetime=target.time, last_seen_at=target.time,
@@ -81,7 +81,7 @@ def upsert_lieu_piege(mapper, connection, target):
 @event.listens_for(cpEvent, 'after_insert')
 def upsert_troll_private(mapper, connection, target):
     # Get or create the TrollPrivate
-    troll_private = sg.db.session.query(TrollPrivate).get((target.owner_id, target.owner_id))
+    troll_private = sg.db.session.get(TrollPrivate, (target.owner_id, target.owner_id))
     if troll_private is None: troll_private = TrollPrivate(troll_id=target.owner_id, viewer_id=target.owner_id)
     # Update it from the tpEvent
     troll_private.pos_x = target.pos_x
@@ -99,7 +99,7 @@ def upsert_troll_private(mapper, connection, target):
 
 @event.listens_for(cpEvent, 'before_insert', propagate=True)
 def play(mapper, connection, target):
-    t = sg.db.session.query(TrollPrivate).get((target.owner_id, target.owner_id))
+    t = sg.db.session.get(TrollPrivate, (target.owner_id, target.owner_id))
     if t.pa is None:
         t.pa = 0
     t.pa = max(0, int(t.pa) - 4)

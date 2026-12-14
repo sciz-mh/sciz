@@ -101,7 +101,7 @@ def upsert_targetted_troll(mapper, connection, target):
 @event.listens_for(aaEvent, 'after_insert')
 def upsert_troll_private(mapper, connection, target):
     # Get or create the TrollPrivate
-    troll_private = sg.db.session.query(TrollPrivate).get((target.troll_id, target.owner_id))
+    troll_private = sg.db.session.get(TrollPrivate, (target.troll_id, target.owner_id))
     if troll_private is None: troll_private = TrollPrivate(troll_id=target.troll_id, viewer_id=target.owner_id)
     # Update it from the aaEvent
     for attr in ['pdv', 'att', 'esq', 'deg', 'reg', 'arm', 'vue']:
@@ -126,7 +126,7 @@ def upsert_troll_private(mapper, connection, target):
 
 @event.listens_for(aaEvent, 'before_insert', propagate=True)
 def play(mapper, connection, target):
-    t = sg.db.session.query(TrollPrivate).get((target.owner_id, target.owner_id))
+    t = sg.db.session.get(TrollPrivate, (target.owner_id, target.owner_id))
     if t.pa is None:
         t.pa = 0
     t.pa = max(0, int(t.pa) - 1)

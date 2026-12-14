@@ -173,7 +173,7 @@ def generate_random_mail_pwd_hash(mapper, connection, target):
 
 @event.listens_for(User, 'before_insert')
 def create_public_troll(mapper, connection, target):
-    if sg.db.session.query(Troll).get(target.id) is None:
+    if sg.db.session.get(Troll, target.id) is None:
         sg.db.upsert(Troll(id=target.id))
 
 
@@ -181,5 +181,5 @@ def create_public_troll(mapper, connection, target):
 def create_own_coterie(mapper, connection, target):
     @event.listens_for(object_session(target), 'after_commit')
     def create_partage_after_commit(session):
-        if sg.db.session.query(User).get(target.id) is not None:
+        if sg.db.session.get(User, target.id) is not None:
             Coterie.create(target.id, 'Ma coterie privée', '', '', False)

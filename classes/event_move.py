@@ -68,7 +68,7 @@ def upsert_troll_private(mapper, connection, target):
     de son profil par un événement : le mail d'activation de DLA reste la source principale."""
     if target.pos_x is None or target.pos_y is None or target.pos_n is None:
         return
-    troll_private = sg.db.session.query(TrollPrivate).get((target.owner_id, target.owner_id))
+    troll_private = sg.db.session.get(TrollPrivate, (target.owner_id, target.owner_id))
     if troll_private is None:
         troll_private = TrollPrivate(troll_id=target.owner_id, viewer_id=target.owner_id)
     elif troll_private.last_event_update_at is not None and target.time < troll_private.last_event_update_at:

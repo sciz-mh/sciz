@@ -175,7 +175,7 @@ class battleEvent(Event):
 
     @hybrid_property
     def tresor_private(self):
-        return sg.db.session.query(TresorPrivate).get((self.tresor_id, self.owner_id))
+        return sg.db.session.get(TresorPrivate, (self.tresor_id, self.owner_id))
 
     @hybrid_property
     def tresor_damaged(self):
@@ -525,7 +525,7 @@ def upsert_targetted_beings(mapper, connection, target):
     if target.tresor_id is not None:
         if target.tresor_nom is not None:
             target.tresor_nom = re.sub(r'\s+', ' ', target.tresor_nom).strip()
-        tresor = sg.db.session.query(Tresor).get(target.tresor_id)
+        tresor = sg.db.session.get(Tresor, target.tresor_id)
         if tresor is None:
             tresor = Tresor(id=target.tresor_id)
             sg.db.upsert(tresor)
@@ -555,20 +555,20 @@ def upsert_privates(mapper, connection, target):
     beings = list(filter(lambda x : x is not None, beings))
     for being in beings:
         if Mob.is_mob(being):
-            mob_private = sg.db.session.query(MobPrivate).get((being, target.owner_id))
+            mob_private = sg.db.session.get(MobPrivate, (being, target.owner_id))
             if mob_private is None: mob_private = MobPrivate(mob_id=being, viewer_id=target.owner_id)
             mob_private.last_event_update_at = target.time
             mob_private.last_event_update_by = target.owner_id
             sg.db.upsert(mob_private)
         else:
-            troll_private = sg.db.session.query(TrollPrivate).get((being, target.owner_id))
+            troll_private = sg.db.session.get(TrollPrivate, (being, target.owner_id))
             if troll_private is None: troll_private = TrollPrivate(troll_id=being, viewer_id=target.owner_id)
             troll_private.last_event_update_at = target.time
             troll_private.last_event_update_by = target.owner_id
             sg.db.upsert(troll_private)
     # Treasure
     if target.tresor_id is not None:
-        tresor_private = sg.db.session.query(TresorPrivate).get((target.tresor_id, target.owner_id))
+        tresor_private = sg.db.session.get(TresorPrivate, (target.tresor_id, target.owner_id))
         if tresor_private is None and target.tresor_nom is not None:
             tresor_private = TresorPrivate(tresor_id=target.tresor_id, viewer_id=target.owner_id)
             tresor_private.nom = target.tresor_nom
@@ -584,7 +584,7 @@ def play(mapper, connection, target):
         target.capa_tour = 1
     # Dressage finished
     if 'dressage terminé' in t:
-        dm = sg.db.session.query(MobPrivate).get((target.def_id, target.owner_id))
+        dm = sg.db.session.get(MobPrivate, (target.def_id, target.owner_id))
         dm.owner_id = target.owner_id
         sg.db.upsert(dm)
     # Link metacapa
@@ -593,7 +593,7 @@ def play(mapper, connection, target):
         target.capa_meta_id = capa.id
     # Attacker is a troll
     if target.att_id is not None and not Being.is_mob(target.att_id):
-        at = sg.db.session.query(TrollPrivate).get((target.att_id, target.owner_id))
+        at = sg.db.session.get(TrollPrivate, (target.att_id, target.owner_id))
         if at.pa is None:
             at.pa = 0
         if capa is not None:
@@ -640,7 +640,7 @@ def play(mapper, connection, target):
         sg.db.upsert(at)
     # Defenser is a troll
     if target.def_id is not None and not Being.is_mob(target.def_id):
-        dt = sg.db.session.query(TrollPrivate).get((target.def_id, target.owner_id))
+        dt = sg.db.session.get(TrollPrivate, (target.def_id, target.owner_id))
         if target.soin is not None and dt.pdv is not None and 'sacrifice' not in t and int(target.soin) > 0:
             dt.pdv = dt.pdv + int(target.soin)
         if target.pdv is not None and dt.pdv is not None and int(target.pdv) > 0:
@@ -669,7 +669,7 @@ def link_follower(mapper, connection, target):
         # If several mobs, then either we messed up or MH changed the rules
         followers = list(filter(lambda x : x is not None and Mob.is_mob(x), beings))
         if len(followers) == 1:
-            follower = sg.db.session.query(MobPrivate).get((followers[0], target.owner_id))
+            follower = sg.db.session.get(MobPrivate, (followers[0], target.owner_id))
             if follower is not None:
                 follower.owner_id = target.owner_id
                 sg.db.upsert(follower)

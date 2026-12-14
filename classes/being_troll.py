@@ -83,5 +83,5 @@ class Troll(Being):
 def create_own_private(mapper, connection, target):
     @event.listens_for(object_session(target), 'after_commit')
     def create_partage_after_commit(session):
-        if sg.db.session.query(TrollPrivate).get((target.id, target.id)) is None:
+        if sg.db.session.get(TrollPrivate, (target.id, target.id)) is None:
             sg.db.upsert(TrollPrivate(troll_id=target.id, viewer_id=target.id))

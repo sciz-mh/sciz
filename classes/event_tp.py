@@ -60,7 +60,7 @@ class tpEvent(Event):
 @event.listens_for(tpEvent, 'before_insert')
 def upsert_lieu_portail(mapper, connection, target):
     # Get or create the Portail
-    portail = sg.db.session.query(Portail).get(target.portail_id)
+    portail = sg.db.session.get(Portail, target.portail_id)
     if portail is None:
         portail = Portail(id=target.portail_id, owner_id=target.owner_id, nom='Portail de Téléportation',
                           type='Portail', creation_datetime=target.time,
@@ -77,7 +77,7 @@ def upsert_lieu_portail(mapper, connection, target):
 @event.listens_for(tpEvent, 'after_insert')
 def upsert_troll_private(mapper, connection, target):
     # Get or create the TrollPrivate
-    troll_private = sg.db.session.query(TrollPrivate).get((target.owner_id, target.owner_id))
+    troll_private = sg.db.session.get(TrollPrivate, (target.owner_id, target.owner_id))
     if troll_private is None: troll_private = TrollPrivate(troll_id=target.owner_id, viewer_id=target.owner_id)
     # Update it from the tpEvent
     troll_private.pos_x = target.pos_x
@@ -95,6 +95,6 @@ def upsert_troll_private(mapper, connection, target):
 
 @event.listens_for(tpEvent, 'before_insert', propagate=True)
 def play(mapper, connection, target):
-    t = sg.db.session.query(TrollPrivate).get((target.owner_id, target.owner_id))
+    t = sg.db.session.get(TrollPrivate, (target.owner_id, target.owner_id))
     t.pa = 0
     sg.db.upsert(t)

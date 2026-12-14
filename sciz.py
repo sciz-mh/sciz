@@ -99,95 +99,14 @@ class SCIZ:
 
     # Test
     def test(self):
-        ### Fix mh_api_keys with whitespaces
-        #users = sg.db.session.query(User).all()
-        #for user in users:
-        #    user.mh_api_key = user.mh_api_key.strip() if user.mh_api_key is not None else user.mh_api_key
-        #    sg.db.upsert(user)
-        ### Create a test user
-        #user = User(id=1, pwd_hash='test', mh_api_key='TEST')
-        #sg.db.upsert(user)
-        ###
-        #portals = sg.db.session.query(Portail).all()
-        #for p in portals:
-        #    p.type = 'Portail'
-        #    sg.db.upsert(p)
-        ###
-        #hook = sg.db.session.query(Hook).get(4049)
-        #hook.trigger()
-        
-        ### time to get coterie 10 last events
-        #coterie = sg.db.session.query(Coterie).get(705)
-        #print(coterie.__class__.__name__)
-        #l = coterie.get_events(50, 0, 0, False)
-        #for e in l:
-        #    print(e['event']['owner_id'], e['event']['time'])
-            
-        ### reproduce/fix issue when there is an empty file in maildir
-        #print('test mailbox')
-        #mbox = mailbox.Maildir('/sciz/logs/badmailbox', create=True)
-        #mails = mbox.items()
-        #print(mails)
-        #for mail in mails:
-        #    if mail[1].get('Date') is None:
-        #        print('bad ' + mail[0])
-        #        # not safe to remove while iterating !!!!!!
-        #        mails.remove(mail)
-        #sorted_mbox = sorted(mails, key=lambda x: email.utils.parsedate(x[1].get('Date')))
-
-        #print('test session using "with"')
-        #try:
-        #    with sg.db.sessionMaker() as session:
-        #        sql = """ select max_mh_sp_static from public.user where id= %(_id)s """
-        #        params = {'_id': 91305}
-        #        r = session.execute(sql % params)
-        #        l = list(r)
-        #        print('before', l[0][0])
-        #        sql = """ update public.user set max_mh_sp_static=5 where id=%(_id)s """
-        #        session.execute(sql % params)
-        #        sql = """ select max_mh_sp_static from public.user where id= %(_id)s """
-        #        r = session.execute(sql % params)
-        #        l = list(r)
-        #        print('after', l[0][0])
-        #        # sql error to test auto rollback
-        #        sql = """ select max_mh_sp_staticx from public.user where id= %(_id)s """
-        #        #r = session.execute(sql % params)
-        #        #session.commit()
-        #except Exception as e:
-        #    print(e)
-
-        #print('analyse pb mail')
-        #from operator import itemgetter
-        #self.mp = MailParser()
-        #self.re_time = re.compile('Il était alors (aux alentours de )?: (?P<time>.*)\.')
-        #self.re_vie = re.compile(r'(reste actuellement|avez maintenant)\s+(?P<vie>\d+)\s+(p|P)oints? de (v|V)ie')
-        #mbox = mailbox.Maildir("/tmp/mail.pb", create=True)
-        ## Build a sorted list of key-message by 'Date' header #RFC822
-        #sorted_mbox = sorted(mbox.iteritems(), key=lambda x: email.utils.parsedate(x[1].get('Date')))
-        ## Then get the actuals mails
-        #for item in sorted_mbox:
-        #    #print(mbox.get_file(item[0])._file.name)
-        #    try:
-        #        s = mbox.get_string(item[0])
-        #        #print(email.message_from_string(s))
-        #        #print('OK')
-        #    except Exception as e:
-        #        print('execption', e, mbox.get_file(item[0])._file.name)
-
         print('test des mails dans /home/rouletabille/exemples/mails')
         sg.logger = logging.getLogger('test')
         sg.wk.mailDirPath = '/home/rouletabille/exemples/mails'
-        #sg.wk.nocommit = True;
         sg.wk.mp.debug = True;
-        sg.user = sg.db.session.query(User).get(80117)
+        sg.user = sg.db.session.get(User, 80117)
         sg.wk.walk()
-        sg.user = sg.db.session.query(User).get(91305)
+        sg.user = sg.db.session.get(User, 91305)
         sg.wk.walk()
-
-        #sql1 = "select * from sciz.hook where channel_id=:id"
-        #a = {'id':'1'}
-        #sg.db.session.execute(sql.text(sql1), a)
-        ##sg.db.session.execute(sql1, a)
 
         print('end of test')
         pass
@@ -247,7 +166,7 @@ if __name__ == '__main__':
         sg.sciz = SCIZ(args.conf, args.logging_level)
         sg.logger.info('The bats woke up!')
         if any(arg not in [None, False, True] for arg in [args.walker, args.updater]):
-            sg.user = sg.db.session.query(User).get(args.walker or args.updater)
+            sg.user = sg.db.session.get(User, args.walker or args.updater)
             if sg.user is None:
                 sg.logger.error('The specified user %s does not exist...' % (args.walker or args.updater))
                 sys.exit(1)

@@ -100,7 +100,7 @@ class userEvent(Event):
 @event.listens_for(userEvent, 'after_insert')
 def upsert_troll_private(mapper, connection, target):
     # Get or create the TrollPrivate
-    troll_private = sg.db.session.query(TrollPrivate).get((target.owner_id, target.owner_id))
+    troll_private = sg.db.session.get(TrollPrivate, (target.owner_id, target.owner_id))
     if troll_private is None: troll_private = TrollPrivate(troll_id=target.owner_id, viewer_id=target.owner_id)
     # Update it from the userEvent
     troll_private.pa = target.pa

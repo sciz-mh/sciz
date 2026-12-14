@@ -69,10 +69,10 @@ class AdminHelper:
                 locked = True
                 if os.path.exists(path): # Mail could have been processed while waiting
                     try:
-                        m = re.search('%s(%s)?(?P<user_id>[^\.%s]+)' % (self.mailDirPath, os.sep, os.sep), path)
+                        m = re.search(r"%s(%s)?(?P<user_id>[^\.%s]+)" % (self.mailDirPath, os.sep, os.sep), path)
                         user_id = m.group('user_id')
                         sg.logger.info('New mails for user %s !' % (user_id,))
-                        sg.user = sg.db.session.query(User).get(user_id)
+                        sg.user = sg.db.session.get(User, user_id)
                         if sg.user is not None:
                             sg.wk.walk()
                             sg.logger.info('Done mails for user %s !' % (user_id,))

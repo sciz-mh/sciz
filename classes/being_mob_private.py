@@ -168,7 +168,7 @@ class MobPrivate(sg.sqlalchemybase):
 
     def reconciliate(self, given_session=None):
         from classes.user import User
-        user = sg.db.session.query(User).get(self.viewer_id)
+        user = sg.db.session.get(User, self.viewer_id)
         if user is not None:
             now = datetime.datetime.now()
             for my_partage in user.partages_actifs:
