@@ -385,7 +385,11 @@ _BM_ITEM = re.compile(r'^\s*(?P<l>[^:]+?)\s*:\s*(?P<v>.+?)\s*$')
 _BM_VAL = re.compile(r'^(?P<a>[+-]?\d+)(?:\\(?P<b>[+-]?\d+))?\s*(?P<u>%|min)?$')
 
 
-def bm_sum(bms):
+# Caractéristiques où une hausse est un malus (tour plus long, fatigue)
+BM_HAUSSE_MALUS = ('TOUR', 'Fatigue')
+
+
+def bm_sum(bms, malus_only=False):
     """Total des effets d'une liste de BM, par caractéristique : [(libellé, texte)].
     « ATT : +0\\-5 » est physique \\ magique : les deux parts sont gardées et affichées
     (« ATT +0\\-5 ») ; une valeur seule (« REG : +3 ») est une valeur sans distinction."""
@@ -406,6 +410,15 @@ def bm_sum(bms):
                 t['split'] = True
             else:
                 t['seul'] += int(v.group('a'))
+    if malus_only:
+        # Ne garder que la part défavorable de chaque total (physique et magique séparément)
+        for (label, unit), t in totals.items():
+            keep = (lambda x: max(x, 0)) if label in BM_HAUSSE_MALUS else (lambda x: min(x, 0))
+            if unit == 'min':
+                v = keep(t['phy'] + t['mag'] + t['seul'])
+                t.update(phy=0, mag=0, seul=v)
+            else:
+                t.update(phy=keep(t['phy']), mag=keep(t['mag']), seul=keep(t['seul']))
     res = []
     for (label, unit), t in sorted(totals.items(), key=lambda kv: BM_ORDER.index(kv[0][0]) if kv[0][0] in BM_ORDER else 99):
         if unit == 'min':
@@ -423,13 +436,13 @@ def bm_sum(bms):
     return res
 
 
-def bm_totals(row):
+def bm_totals(row, malus_only=False):
     """(totaux actuels, totaux à la prochaine activation) des BM d'un membre de /sciz coterie :
     BM en cours de son dernier mail de DLA, plus ceux reçus depuis (décumul appliqué) ; à la
     prochaine activation, les BM à 0 tour tombent et les BM non encore actifs commencent."""
     bms = row.get('bms') or {}
     en_cours, a_venir, recus = bms.get('en_cours') or [], bms.get('a_venir') or [], row.get('recus') or []
-    now = bm_sum(en_cours + recus)
+    now = bm_sum(en_cours + recus, malus_only)
     nxt = bm_sum([b for b in en_cours if (b.get('tours') or 0) >= 1] + a_venir
-                 + [b for b in recus if (b.get('tours') or 0) >= 2])
+                 + [b for b in recus if (b.get('tours') or 0) >= 2], malus_only)
     return now, nxt

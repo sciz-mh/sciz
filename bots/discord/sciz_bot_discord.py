@@ -684,10 +684,10 @@ def coterie_line(r, now):
     if r['states']:
         parts.append(', '.join(r['states']))
     line = ' · '.join(parts)
-    now, nxt = troll_lookup.bm_totals(r)
+    now, nxt = troll_lookup.bm_totals(r, malus_only=True)
     fmt = lambda items: ' · '.join(label + ' ' + value for label, value in items)
     if now or nxt:
-        line += '\n  ↳ BM : ' + (fmt(now) or 'aucun')
+        line += '\n  ↳ Malus : ' + (fmt(now) or 'aucun')
         if nxt != now:
             line += '\n  ↳ Prochain tour : ' + (fmt(nxt) or 'aucun')
     return line
