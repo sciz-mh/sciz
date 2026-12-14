@@ -31,6 +31,7 @@ subjects:
   MailHelper_yahoo: 'Veuillez vérifier votre adresse mail'
   userEvent_dla: 'Votre (?P<type>DLA est depassée)'
   moveEvent_de: '(?P<type>Déplacement\s+(E|É)clair)'
+  moveEvent_dep: '^(\S+\s*:\s*)?\[MountyHall\]\s*(?P<type>Déplacement)\s*$'
   userEvent_dla_report_activation: '(?P<type>(Report|Activation)( mortelle)? de votre DLA)'
   followerEvent: '(?P<follower_nom>.+)\s+\((?P<follower_id>\d+)\)\s+est\s+arrivé(\s+pour\s+s''ébrouer)?\s*$'
   aaEvent: 'Analyse\s+Anatomique\s+sur\s+(?P<troll_nom>.+)\s+\((?P<troll_id>\d+)\)'
@@ -134,7 +135,7 @@ userEventDla:
   bm_item: '^\s*(?P<l>[^:]+?)\s*:\s*(?P<v>.+?)\s*$'
   bm_valeur: '^(?P<a>[+-]?\d+)(\\(?P<b>[+-]?\d+))?\s*(?P<u>%|min)?$'
 
-# Regexps for moveEvent (Déplacement Éclair, saut de portail, TGV)
+# Regexps for moveEvent (Déplacement, Déplacement Éclair, saut de portail, TGV)
 moveEvent:
   re_pos: '(nouvelle\s+position\s+a\s+été\s+calculée|avez\s+été\s+téléporté\s+en)\s*:?\s*X\s*=\s*(?P<pos_x>-?\d+)\s*\|\s*Y\s*=\s*(?P<pos_y>-?\d+)\s*\|\s*N\s*=\s*(?P<pos_n>-?\d+)'
   re_pa: 'Cette\s+action\s+vous\s+a\s+coûté\s+(?P<pa>\d+)\s+PA'

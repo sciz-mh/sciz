@@ -83,7 +83,6 @@ class MailParser:
                 return k, match.groupdict()
         return None, None
 
-    # Main regexp dispatcher and CLASS.build dispatcher
     # Partie d'en-tête décodée : jeu de caractères de la partie, sinon celui du mail, sinon celui par défaut
     @staticmethod
     def decode_header_part(value, charset, msg):
@@ -95,6 +94,7 @@ class MailParser:
             return value.decode(charset)
         return value.decode(msg.get_content_charset() or sg.DEFAULT_CHARSET)
 
+    # Main regexp dispatcher and CLASS.build dispatcher
     def parse(self, subject, body, froms, headers, user):
         if subject is None or body is None:
             return None
