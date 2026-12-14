@@ -145,7 +145,7 @@ class User(sg.sqlalchemybase):
         if str(self.id) == str(troll_id):
             return True
         if self.troll is not None and self.troll.maisonnee is not None:
-            return any([str(t.id) == troll_id for t in self.troll.maisonnee.trolls])
+            return any(str(t.id) == str(troll_id) for t in self.troll.maisonnee.trolls)
         return False
 
 

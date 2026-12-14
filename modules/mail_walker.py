@@ -66,6 +66,8 @@ class MailWalker:
     def walk(self):
         try:
             sg.db.session = sg.db.new_session()
+            # Rattache l'utilisateur à la nouvelle session (chargé dans l'ancienne, il serait détaché)
+            sg.user = sg.db.session.merge(sg.user)
             # Open the mailbox
             mbox = mailbox.Maildir(self.mailDirPath + os.sep + sg.user.mail, create=True)
             # Build a sorted list of key-message by 'Date' header #RFC822
