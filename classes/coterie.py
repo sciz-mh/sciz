@@ -216,40 +216,30 @@ class Coterie(sg.sqlalchemybase):
     def get_events(self, limit, offset, last_time, revert=False):
         # Build the list of active users
         users_id = self.members_list_sharing(None, None, True)
-        # Find the events
+        # Find the events: the newest (offset + limit) dated events of each member,
+        # merged and sorted newest first, then the requested page.
+        # Events without date are skipped in SQL: Postgres sorts NULL first in a
+        # descending order, so they used to fill the page and get dropped afterwards.
         events_id_time = []
-        #print('**** ' + datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S"))
+        since = datetime.datetime.fromtimestamp(last_time / 1000.0) if last_time else None
         for user_id in users_id:
-            event = sg.db.session.query(Event)
-            if not last_time:
-                event = event.filter(Event.owner_id == user_id)
-            elif not revert:
-                event = event.filter(Event.owner_id == user_id, Event.time > datetime.datetime.fromtimestamp(last_time / 1000.0))
-            else:
-                event = event.filter(Event.owner_id == user_id, Event.time <= datetime.datetime.fromtimestamp(last_time / 1000.0))
-            eventsThis = event.order_by(desc(Event.time), desc(Event.id)).offset(0).limit(offset+limit).all()
-            for event in eventsThis:
-                # exclude events without date/time
-                if event.time:
-                    events_id_time.append([event.id, event.time])
-            #print(event.statement)
-        #print('**** ' + datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S"))
+            query = sg.db.session.query(Event.id, Event.time).filter(Event.owner_id == user_id, Event.time.isnot(None))
+            if since is not None:
+                query = query.filter(Event.time <= since) if revert else query.filter(Event.time > since)
+            events_id_time.extend(query.order_by(desc(Event.time), desc(Event.id)).limit(offset + limit).all())
         if not events_id_time:
             return []
-        #print(events_id_time)
-        events_id_time = sorted(events_id_time, key=itemgetter(1, 0), reverse=not revert)
         events_id = []
-        last_id = None
-        for event_id_time in events_id_time:
-            if last_id != event_id_time[0]:
-                 last_id != event_id_time[0]
-                 events_id.append(event_id_time[0])
-        #print(events)
-        events = sg.db.session.query(Event)
-        events = events.filter(Event.id.in_(events_id[offset:offset+limit]))
-        events = events.order_by(desc(Event.time), desc(Event.id))
-        events = events.offset(offset).limit(limit)
-        events = events.all()
+        seen = set()
+        for event_id, event_time in sorted(events_id_time, key=itemgetter(1, 0), reverse=True):
+            if event_id not in seen:
+                seen.add(event_id)
+                events_id.append(event_id)
+        page = events_id[offset:offset + limit]
+        if not page:
+            return []
+        # The page is already selected: no second offset here
+        events = sg.db.session.query(Event).filter(Event.id.in_(page)).order_by(desc(Event.time), desc(Event.id)).all()
         #print('**** ' + datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S"))
         # Stringify the events
         res = []
