@@ -222,3 +222,67 @@ def troll_fiche(coterie, troll_id):
     with session.no_autoflush:
         text = sg.no.stringify(tp)
     return text, troll, capas, sources
+
+
+def coterie_status(coterie, now=None):
+    """État des membres de la coterie, pour savoir qui peut jouer et quand (/sciz coterie).
+    Profil (SP4) seulement pour les membres qui le partagent dans la coterie ; les autres sont
+    listés à part, sans données. Renvoie (lignes triées, membres sans profil partagé), où chaque
+    ligne est un dict : id, nom, pa, dla, dla_next, dla_passed, can_play, pdv, pdv_max, fatigue,
+    concentration, bm_tour (minutes), states, sp4."""
+    now = now or datetime.datetime.now()
+    session = sg.db.session
+    profile, events, view = coterie_sharers(coterie)
+    members = {p.user_id for p in coterie.partages_actifs or []}
+    trolls = {t.id: t for t in session.query(Troll).filter(Troll.id.in_(members)).all()} if members else {}
+    owns = {r.troll_id: r for r in session.query(TrollPrivate).filter(TrollPrivate.troll_id.in_(profile),
+                                                                       TrollPrivate.viewer_id == TrollPrivate.troll_id).all()} if profile else {}
+    # AA postérieures au SP4, pour retrouver un total de PV faussé par d'anciennes fusions d'AA
+    oldest = min((r.last_sp4_update_at for r in owns.values() if r.last_sp4_update_at), default=None)
+    aas = {}
+    if oldest is not None:
+        for a in session.query(aaEvent).filter(aaEvent.troll_id.in_(list(owns)), aaEvent.time > oldest).all():
+            aas.setdefault(a.troll_id, []).append(a)
+    rows, hidden = [], []
+    for tid in members:
+        troll, own = trolls.get(tid), owns.get(tid)
+        nom = troll.nom if troll is not None else str(tid)
+        if own is None or own.last_sp4_update_at is None:
+            hidden.append({'id': tid, 'nom': nom})
+            continue
+        since = [a for a in aas.get(tid, []) if a.time > own.last_sp4_update_at]
+        base = _sp4_value(own, 'pdv', since)
+        pdv_max = base + (own.bonus_pdv_phy or 0) + (own.bonus_pdv_mag or 0) if base is not None else None
+        dla, dla_next = own.next_dla, None
+        if dla is not None:
+            try:
+                dla_next = own.estimate_dla
+            except Exception:
+                dla_next = None
+        dla_passed = dla is not None and dla <= now
+        states = []
+        if troll is not None and getattr(troll, 'intangible', False): states.append('Intangible')
+        if own.immobile: states.append('Immobilisé')
+        if own.terre: states.append('À terre')
+        if own.levite: states.append('Lévite')
+        if own.camouflage: states.append('Camouflé')
+        if own.invisible: states.append('Invisible')
+        if own.course: states.append('En course')
+        # Données trop anciennes : DLA inconnue, ou dépassée depuis plus d'un tour (profil non rafraîchi)
+        stale = dla is None or (dla_passed and (dla_next is None or dla_next <= now))
+        # Total de PV incohérent avec les PV actuels (profil ancien) : on ne l'affiche pas
+        if pdv_max is not None and own.pdv is not None and own.pdv > pdv_max:
+            pdv_max = None
+        rows.append({
+            'id': tid, 'nom': nom, 'pa': own.pa, 'dla': dla, 'dla_next': dla_next, 'dla_passed': dla_passed,
+            'stale': stale, 'can_play': not stale and (dla_passed or (own.pa or 0) > 0),
+            'pdv': own.pdv, 'pdv_max': pdv_max, 'fatigue': own.fatigue, 'concentration': own.concentration,
+            'bm_tour': (own.bonus_tour_phy or 0) + (own.bonus_tour_mag or 0)
+                       if own.bonus_tour_phy is not None or own.bonus_tour_mag is not None else None,
+            'states': states, 'sp4': own.last_sp4_update_at,
+        })
+    # Ceux qui peuvent jouer maintenant d'abord, puis par prochaine DLA
+    far = datetime.datetime.max
+    rows.sort(key=lambda r: (r['stale'], not r['can_play'], r['dla'] or far, r['nom'].lower()))
+    hidden.sort(key=lambda r: r['nom'].lower())
+    return rows, hidden

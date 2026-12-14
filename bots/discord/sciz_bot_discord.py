@@ -187,6 +187,14 @@ def db_troll_fiche(channel_id, troll_id):
             return text, (troll.blason_uri or None), troll.link, capas, sources
     return None
 
+def db_coterie_status(channel_id):
+    """[(nom de la coterie, lignes, membres sans profil partagé)] pour les coteries du salon ;
+    False si le salon n'est associé à aucune coterie."""
+    coteries = db_channel_coteries(channel_id)
+    if not coteries:
+        return False
+    return [(c.nom,) + troll_lookup.coterie_status(c) for c in coteries]
+
 # DISCORD
 async def resolve_channel(channel_id):
     """Renvoie (canal, None) ou (None, 'permanent' | 'transient')."""
@@ -636,6 +644,124 @@ async def slash_troll(interaction: discord.Interaction, troll: str):
         return
     log('command PROCESSED from discord /sciz troll ' + troll)
     await interaction.followup.send(embed=troll_embed(*res))
+
+def _hm(d, now):
+    """« 18h35 » aujourd'hui, « 15/12 18h35 » un autre jour."""
+    if d is None:
+        return '?'
+    return d.strftime('%Hh%M') if d.date() == now.date() else d.strftime('%d/%m %Hh%M')
+
+def _minutes(m):
+    sign = '-' if m < 0 else '+'
+    m = abs(int(m))
+    return '%s%dh%02d' % (sign, m // 60, m % 60)
+
+def _pv_mark(pdv, pdv_max):
+    if pdv is None or not pdv_max:
+        return '⚪'
+    ratio = pdv / pdv_max
+    if ratio >= 1:
+        return '🟢'
+    if ratio >= 0.5:
+        return '🟡'
+    if ratio >= 0.3:
+        return '🟠'
+    return '🔴'
+
+def coterie_line(r, now):
+    parts = [_pv_mark(r['pdv'], r['pdv_max']) + ' ' + r['nom'] + ' (' + str(r['id']) + ')']
+    if r['dla_passed']:
+        parts.append('DLA à activer (depuis ' + _hm(r['dla'], now) + ')')
+    else:
+        parts.append(str(r['pa'] if r['pa'] is not None else '?') + ' PA')
+        parts.append('DLA ' + _hm(r['dla'], now) + (' → ~' + _hm(r['dla_next'], now) if r['dla_next'] else ''))
+    if r['pdv'] is not None:
+        parts.append('PV ' + str(r['pdv']) + '/' + (str(r['pdv_max']) if r['pdv_max'] else '?'))
+    if r['fatigue']:
+        parts.append('Fatigue ' + str(r['fatigue']))
+    if r['concentration']:
+        parts.append('Conc. ' + str(r['concentration']) + ' %')
+    if r['bm_tour']:
+        parts.append('BM tour ' + _minutes(r['bm_tour']))
+    if r['states']:
+        parts.append(', '.join(r['states']))
+    if r['sp4'] is not None and now - r['sp4'] > datetime.timedelta(days=1):
+        parts.append('profil du ' + _day(r['sp4'], now))
+    return ' · '.join(parts)
+
+def _day(d, now):
+    return d.strftime('%d/%m') if d.year == now.year else d.strftime('%d/%m/%Y')
+
+def coterie_embeds(nom, rows, hidden):
+    """Encarts de l'état de la coterie (découpés pour rester dans les limites de Discord)."""
+    now = datetime.datetime.now()
+    lines = []
+    now_rows = [r for r in rows if r['can_play']]
+    later_rows = [r for r in rows if not r['can_play'] and not r['stale']]
+    stale_rows = [r for r in rows if r['stale']]
+    if now_rows:
+        lines.append('**Peuvent jouer maintenant**')
+        lines += [coterie_line(r, now) for r in now_rows]
+    if later_rows:
+        if lines:
+            lines.append('')
+        lines.append('**Prochaines DLA**')
+        lines += [coterie_line(r, now) for r in later_rows]
+    if stale_rows:
+        if lines:
+            lines.append('')
+        lines.append('**Profil trop ancien pour savoir**')
+        lines.append(', '.join(r['nom'] + ' (' + (_day(r['sp4'], now) if r['sp4'] else '?') + ')' for r in stale_rows))
+    if not lines:
+        lines.append('Aucun membre ne partage son profil dans cette coterie.')
+    chunks, cur = [], ''
+    for l in lines:
+        if cur and len(cur) + len(l) + 1 > 3900:
+            chunks.append(cur)
+            cur = ''
+        cur += l[:3900] + '\n'
+    chunks.append(cur)
+    embeds = []
+    for i, c in enumerate(chunks):
+        e = discord.Embed(title=nom + (' (suite)' if i else ''), description=c.strip(), color=0x8b5a2b)
+        embeds.append(e)
+    foot = ['🟢 PV au maximum · 🟡 blessé · 🟠 moins de 50 % · 🔴 moins de 30 %']
+    if hidden:
+        foot.append('Profil non partagé : ' + ', '.join(h['nom'] for h in hidden))
+    embeds[-1].set_footer(text='\n'.join(foot)[:2048])
+    return embeds
+
+def group_embeds(embeds, limit=5800):
+    """Regroupe les encarts en messages de 10 encarts et 6 000 caractères au plus."""
+    msgs, cur, size = [], [], 0
+    for e in embeds:
+        n = len(e)
+        if cur and (size + n > limit or len(cur) == 10):
+            msgs.append(cur)
+            cur, size = [], 0
+        cur.append(e)
+        size += n
+    if cur:
+        msgs.append(cur)
+    return msgs
+
+@sciz_group.command(name='coterie', description='Qui peut jouer et quand : PA, DLA, PV et état des membres de la coterie')
+async def slash_coterie(interaction: discord.Interaction):
+    await interaction.response.defer(thinking=True)
+    try:
+        res = await run_db(db_coterie_status, interaction.channel_id)
+    except Exception:
+        log('exception dans /sciz coterie', err=True)
+        traceback.print_exc()
+        await interaction.followup.send('Erreur à la lecture de la coterie.', ephemeral=True)
+        return
+    if res is False:
+        await interaction.followup.send('Ce salon n\'est associé à aucune coterie : utilisez d\'abord /sciz register.', ephemeral=True)
+        return
+    embeds = [e for nom, rows, hidden in res for e in coterie_embeds(nom, rows, hidden)]
+    log('command PROCESSED from discord /sciz coterie')
+    for group in group_embeds(embeds):
+        await interaction.followup.send(embeds=group)
 
 @sciz_group.command(name='ping', description='Vérifier que SCIZ répond')
 async def slash_ping(interaction: discord.Interaction):
