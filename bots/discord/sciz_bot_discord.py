@@ -14,6 +14,8 @@ from classes.coterie import Coterie
 from classes.coterie_hook import Hook
 from classes.event import Event
 from classes.event_cdm import cdmEvent
+from classes.event_battle import battleEvent
+from classes.being import Being
 from classes.being_mob import Mob
 from classes.being_mob_meta import MetaMob
 from sqlalchemy import sql, asc, or_
@@ -89,6 +91,46 @@ def db_list_hook_ids():
     rows = sg.db.session.query(Hook.id).filter(Hook.channel_id != None, Hook.type == HOOK_TYPE).order_by(Hook.id).all()
     return [r[0] for r in rows]
 
+# MISE EN FORME DES NOTIFICATIONS
+COLOR_ATTAQUE = 0xc0392b   # un membre attaque
+COLOR_DEFENSE = 0x2e86c1   # un membre est attaqué
+
+def notif_markdown(event, text):
+    """Notification en Markdown Discord : noms des trõlls en gras, numéros (trõlls, monstres,
+    trésors) en liens vers MountyHall. Seuls les identifiants connus de l'événement sont touchés."""
+    mh = sg.conf[sg.CONF_MH_SECTION]
+    links = {'troll': mh[sg.CONF_LINK_TROLL], 'mob': mh[sg.CONF_LINK_MOB], 'tresor': mh[sg.CONF_LINK_TRESOR]}
+    beings = [('owner_id', 'owner_nom'), ('att_id', 'att_nom'), ('def_id', 'def_nom'), ('autre_id', 'autre_nom'),
+              ('troll_id', 'troll_nom'), ('mob_id', 'mob_nom'), ('follower_id', 'follower_nom')]
+    known = {}   # identifiant -> (genre, nom)
+    for id_attr, nom_attr in beings:
+        i = getattr(event, id_attr, None)
+        if i is not None:
+            kind = 'mob' if id_attr in ('mob_id', 'follower_id') or Being.is_mob(i) else 'troll'
+            known.setdefault(int(i), (kind, getattr(event, nom_attr, None)))
+    if getattr(event, 'tresor_id', None) is not None:
+        known.setdefault(int(event.tresor_id), ('tresor', None))
+    text = discord.utils.escape_markdown(text)
+    for i, (kind, nom) in known.items():
+        link = '([%s](<%s%s>))' % (i, links[kind], i)
+        if kind == 'troll' and nom:
+            nom_md = discord.utils.escape_markdown(nom)
+            text = text.replace('%s (%s)' % (nom_md, i), '**%s** %s' % (nom_md, link))
+        text = re.sub(r'(?<![\[\d])\(%s\)' % i, lambda m: link, text)
+    return text
+
+def notif_payload(event, text):
+    """Message à envoyer : texte Markdown, et pour un combat une carte colorée (attaque ou défense)."""
+    md = notif_markdown(event, text)
+    if isinstance(event, battleEvent):
+        attaque = event.att_id is not None and event.att_id == event.owner_id
+        # Chiffres du combat (dernière parenthèse de la 1re ligne, sans lien) mis en avant en code
+        lines = md.split('\n')
+        lines[0] = re.sub(r'\(([^()\[\]]+)\)\s*$', lambda m: '`' + m.group(1).replace('\\', '') + '`', lines[0])
+        md = '\n'.join(lines)
+        return {'embed': {'description': md[:4096], 'color': COLOR_ATTAQUE if attaque else COLOR_DEFENSE}}
+    return {'text': md}
+
 def db_pending_events(hook_id):
     """Événements à envoyer pour un hook. Reprend Hook.trigger(), mais sans avancer
     last_event_id : il n'est avancé qu'après envoi (db_advance_hook). Le hook Discord
@@ -111,7 +153,8 @@ def db_pending_events(hook_id):
     ).order_by(asc(Event.time)).all()
     for event in events:
         if event.owner_id in users_id_propagation:
-            info['events'].append({'id': event.id, 'message': sg.no.stringify(event, sg.no.format_for(hook.type)), 'skip': False})
+            text = sg.no.stringify(event, sg.no.format_for(hook.type))
+            info['events'].append({'id': event.id, 'message': text, 'payload': notif_payload(event, text) if text and text.strip() else None, 'skip': False})
         else:
             # pas de propagation vers les hooks pour ce membre : consommé sans envoi (comme trigger())
             info['events'].append({'id': event.id, 'message': None, 'skip': True})
@@ -252,8 +295,12 @@ async def process_hook(hook_id):
             elif message.strip() == '':
                 n_empty += 1
             else:
-                for chunk in split_message(message):
-                    await channel.send(chunk)
+                payload = event['payload']
+                if 'embed' in payload:
+                    await channel.send(embed=discord.Embed(**payload['embed']))
+                else:
+                    for chunk in split_message(payload['text']):
+                        await channel.send(chunk)
                 n_sent += 1
             processed.add(event['id'])
         except (discord.NotFound, discord.Forbidden) as e:
