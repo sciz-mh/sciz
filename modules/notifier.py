@@ -66,6 +66,14 @@ class Notifier:
         return {**sg.format, **over} if over else sg.format
 
     # STRINGIFY (Do not change the naming of the 'o' parameter without changing it accordingly in the formats...)
+    # Abréviations : expressions entières, sans tenir compte de la casse, de É/E ni de l'apostrophe ; la plus longue d'abord
+    @staticmethod
+    def abbreviate(text, abreviations):
+        for key in sorted(abreviations, key=len, reverse=True):
+            pattern = re.escape(key).replace("'", "['’]").replace('É', '[ÉE]').replace('é', '[ée]')
+            text = re.sub(r'(?<!\w)' + pattern + r'(?!\w)', abreviations[key], text, flags=re.IGNORECASE)
+        return text
+
     def stringify(self, o, json=None, filters=None, stringifyTrollCapa=True):
         notification = ''
         # check we have a format
@@ -120,9 +128,7 @@ class Notifier:
             notification = re.sub(r'(\\n\s*(\\n)*)+', os.linesep, notification) # Transform lineseparator and delete unecessary ones
             notification = re.sub(r'\n$', '', notification) # Delete last lineseparator
             # Apply abbreviations
-            abreviations = json[sg.CONF_FORMAT_ABREVIATIONS]
-            for key in abreviations:
-                notification = notification.replace(key, abreviations[key])
+            notification = self.abbreviate(notification, json.get(sg.CONF_FORMAT_ABREVIATIONS) or {})
         # If we are stringifying a Troll, then stringify its capas
         if isinstance(o, TrollPrivate) and stringifyTrollCapa:
             for capa in o.troll_privates_capas:
