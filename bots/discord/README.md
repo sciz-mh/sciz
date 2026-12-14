@@ -33,7 +33,8 @@ elles peuvent mettre jusqu'à une heure à apparaître sur tous les serveurs) :
   (sciz.fr > Coteries > Intégrations). Réponse visible seulement par l'auteur.
 - `/sciz unregister` : dissocie tous les hooks associés au salon. Réservé aux membres
   qui ont la permission « Gérer les salons ».
-- `/sciz requete texte:` : requête SCIZ (`help` pour la syntaxe) pour chaque coterie associée au salon.
+- `/sciz bestiaire monstre:` : fiche consolidée d'un monstre à partir des CdM partagées, avec
+  auto-complétion du nom (« Nom [Âge] »). Fonctionne dans tout salon, sans coterie associée.
 - `/sciz ping` : test.
 
 Le lien d'invitation doit inclure le scope `applications.commands` :
@@ -42,7 +43,7 @@ Un serveur qui ne voit pas les commandes `/` doit réinviter le bot avec ce lien
 (sans le retirer : les salons associés sont conservés).
 
 Anciennes commandes, gardées pendant la transition : `!sciz ping`, `!sciz register <jeton>`,
-`!sciz unregister`, `!sciz <requête>`. Elles affichent une fois par salon un message invitant
+`!sciz unregister`, `!sciz <requête>` (les requêtes n'existent qu'en commande `!`). Elles affichent une fois par salon un message invitant
 à passer aux commandes `/`. Quand elles seront retirées, l'intention privilégiée
 « Message Content » ne sera plus nécessaire (`intents.message_content` dans le code,
 et le réglage correspondant dans le portail développeur Discord).

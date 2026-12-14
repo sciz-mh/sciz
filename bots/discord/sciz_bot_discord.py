@@ -5,17 +5,20 @@
 # Lancement : depuis ce dossier, avec PYTHONPATH=/sciz (voir README.md)
 
 # IMPORTS
-from modules.sql_helper import SqlHelper
+from modules.sql_helper import SqlHelper, unaccent
 import modules.globals as sg
 from modules.requester import Requester
 from modules.notifier import Notifier
 from classes.coterie import Coterie
 from classes.coterie_hook import Hook
 from classes.event import Event
-from sqlalchemy import sql, asc
+from classes.event_cdm import cdmEvent
+from classes.being_mob import Mob
+from classes.being_mob_meta import MetaMob
+from sqlalchemy import sql, asc, func, or_
 import jwt
 
-import sys, os, asyncio, codecs, datetime, traceback, concurrent.futures
+import sys, os, re, asyncio, codecs, datetime, traceback, concurrent.futures
 import yaml
 import discord
 from discord import Game, Intents, app_commands
@@ -29,6 +32,7 @@ DISCORD_MAX_LEN = 2000              # limite Discord par message
 REQUEST_MAX_MESSAGES = 10           # nombre max de messages pour une réponse à une requête
 CONF_FILE = 'sciz_discord.yaml'
 CONF_SCIZ = '../../confs/sciz_main.yaml'
+AUTOCOMPLETE_MAX = 25               # limite Discord des propositions d'auto-complétion
 CONF_DISCORD_SECTION = 'discord'
 CONF_DISCORD_TOKEN = 'token'
 CONF_DISCORD_PREFIX = 'prefix'
@@ -157,6 +161,24 @@ def db_request(channel_id, args):
         results.append((hook.coterie_id, str(res) if res else ''))
     return results
 
+
+def db_search_mobs(text):
+    """Monstres « Nom [Âge] » connus du bestiaire. Même recherche que /api/mobs :
+    chaque mot doit apparaître dans le nom ou l'âge."""
+    words = [w for w in (sg.flatten(p) for p in re.split(r'\W+', text or '')) if w]
+    if not words:
+        return []
+    query = sg.db.session.query(cdmEvent.mob_nom, cdmEvent.mob_age)
+    for w in words:
+        query = query.filter(or_(unaccent(cdmEvent.mob_nom).ilike('%' + w + '%'), unaccent(cdmEvent.mob_age).ilike('%' + w + '%')))
+    rows = query.group_by(cdmEvent.mob_nom, cdmEvent.mob_age).all()
+    first = words[0]
+    # Les noms qui commencent par le premier mot d'abord, puis ordre alphabétique
+    rows.sort(key=lambda r: (not sg.flatten(r[0]).startswith(first), r[0].lower(), r[1].lower()))
+    return [nom + ' [' + age + ']' for nom, age in rows]
+
+def db_bestiaire(nom, age):
+    return sg.req.bestiaire(nom, age)
 
 # DISCORD
 async def resolve_channel(channel_id):
@@ -365,16 +387,71 @@ async def slash_unregister(interaction: discord.Interaction):
     await interaction.response.defer(thinking=True)
     await interaction.followup.send(await do_unregister(interaction.channel_id))
 
-@sciz_group.command(name='requete', description='Interroger SCIZ (tapez « help » pour la syntaxe)')
-@app_commands.describe(texte='Par exemple : %troll:Nom, %mob:Gobelin, %bestiaire:Gobelin, help')
-async def slash_requete(interaction: discord.Interaction, texte: str):
-    await interaction.response.defer(thinking=True)
-    messages = await do_request(interaction.channel_id, texte.strip())
+def parse_mob(value):
+    """« Nom [Âge] » -> (nom, âge), sinon None."""
+    m = re.match(r'^\s*(.+?)\s*\[([^\]]+)\]\s*$', value or '')
+    return (m.group(1), m.group(2)) if m else None
+
+def bestiaire_embed(text):
+    """Met en forme la fiche texte du bestiaire (une ligne « Libellé : valeur » par caractéristique)."""
+    lines = [l.strip() for l in text.split('\n') if l.strip()]
+    title = lines.pop(0) if lines else 'Bestiaire'
+    embed = discord.Embed(title=title[:256], colour=0x8c2f39)
+    for line in lines:
+        if line.startswith('Basé sur'):
+            embed.set_footer(text=line)
+        elif line.startswith('Blason :'):
+            url = line.split(':', 1)[1].strip()
+            if url.startswith('http'):
+                embed.set_thumbnail(url=url)
+        elif ' : ' in line:
+            label, value = line.split(' : ', 1)
+            embed.add_field(name=label[:256], value=value[:1024] or '-', inline=len(value) < 40)
+        else:
+            parts = line.split(' ', 1)   # « Niveau 21-23 »
+            embed.add_field(name=parts[0][:256], value=(parts[1] if len(parts) > 1 else '-')[:1024], inline=True)
+        if len(embed.fields) >= 25:
+            break
+    return embed
+
+async def autocomplete_monstre(interaction: discord.Interaction, current: str):
+    if len(current.strip()) < 2:
+        return []
     try:
-        for message in messages:
-            await interaction.followup.send(message)
-    except discord.HTTPException as e:
-        log("échec d'envoi de la réponse (" + str(e) + '), canal ' + str(interaction.channel_id), err=True)
+        names = await run_db(db_search_mobs, current)
+    except Exception:
+        log('exception dans l\'auto-complétion du bestiaire', err=True)
+        traceback.print_exc()
+        return []
+    return [app_commands.Choice(name=n[:100], value=n[:100]) for n in names[:AUTOCOMPLETE_MAX]]
+
+@sciz_group.command(name='bestiaire', description='Fiche consolidée d\'un monstre, à partir des CdM partagées')
+@app_commands.describe(monstre='Commencez à taper le nom, puis choisissez dans la liste')
+@app_commands.autocomplete(monstre=autocomplete_monstre)
+async def slash_bestiaire(interaction: discord.Interaction, monstre: str):
+    await interaction.response.defer(thinking=True)
+    mob = parse_mob(monstre)
+    if mob is None:
+        # Texte tapé sans choisir dans la liste : on accepte s'il ne désigne qu'un monstre
+        names = await run_db(db_search_mobs, monstre)
+        if len(names) == 1:
+            mob = parse_mob(names[0])
+        else:
+            await interaction.followup.send('Monstre introuvable : commencez à taper son nom et choisissez-le dans la liste.'
+                                            if not names else 'Plusieurs monstres correspondent : choisissez-le dans la liste.', ephemeral=True)
+            return
+    try:
+        text = await run_db(db_bestiaire, *mob)
+    except Exception:
+        log('exception dans le bestiaire pour ' + monstre, err=True)
+        traceback.print_exc()
+        await interaction.followup.send('Erreur à la lecture du bestiaire.', ephemeral=True)
+        return
+    log('command PROCESSED from discord /sciz bestiaire ' + monstre)
+    if 'Basé sur 0 CDM' in text:
+        await interaction.followup.send('Aucune CdM connue pour ' + monstre + '.', ephemeral=True)
+        return
+    await interaction.followup.send(embed=bestiaire_embed(text))
 
 @sciz_group.command(name='ping', description='Vérifier que SCIZ répond')
 async def slash_ping(interaction: discord.Interaction):
@@ -419,6 +496,12 @@ if __name__ == '__main__':
     conf_discord = conf[CONF_DISCORD_SECTION]
     with codecs.open(CONF_SCIZ, 'r', DEFAULT_CHARSET) as fp:
         sg.conf = yaml.safe_load(fp)
+    # Fichiers de regex, format et formules, comme sciz.py : sans eux, les fiches
+    # (bestiaire, requêtes) sortent vides
+    instance = sg.conf[sg.CONF_INSTANCE_SECTION]
+    for attr, key in (('regex', sg.CONF_INSTANCE_REGEX_FILE), ('format', sg.CONF_INSTANCE_FORMAT_FILE), ('formulas', sg.CONF_INSTANCE_FORMULA_FILE)):
+        with codecs.open(os.path.join(os.path.dirname(CONF_SCIZ), instance[key]), 'r', DEFAULT_CHARSET) as fp:
+            setattr(sg, attr, yaml.safe_load(fp))
 
     # Composants SCIZ
     sg.req = Requester()
