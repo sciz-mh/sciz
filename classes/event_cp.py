@@ -89,7 +89,7 @@ def upsert_troll_private(mapper, connection, target):
     troll_private.pos_n = target.pos_n
     troll_private.last_seen_at = target.time
     troll_private.last_seen_by = target.owner_id
-    troll_private.last_seen_with = 'TP'
+    troll_private.last_seen_with = 'CP'
     troll_private.last_event_update_at = target.time
     troll_private.last_event_update_by = target.owner_id
     # troll_private.last_event_update_id = target.id # FIXME : as it is an autoincrement this is not set already...

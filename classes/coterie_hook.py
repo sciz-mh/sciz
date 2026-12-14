@@ -96,8 +96,8 @@ class Hook(sg.sqlalchemybase):
         for tp in res:
             tps.append({
                 'id': tp.id,
-                'owner_id': tp.owner.nom,
-                'owner_nom': tp.owner.nom,
+                'owner_id': tp.owner_id,
+                'owner_nom': tp.owner.nom if tp.owner else None,
                 'creation': tp.creation_datetime,
                 'pos_x_dst': tp.pos_x_dst,
                 'pos_y_dst': tp.pos_y_dst,
@@ -254,7 +254,7 @@ class Hook(sg.sqlalchemybase):
                 u = u.union_all(sg.db.session.query(moveEvent.id, moveEvent.time).join(aliased(Event)).filter(sf))
             events = u.order_by(asc(Event.time)).limit(50).all()
             # Get the actual events
-            events = sg.db.session.query(Event).filter(Event.id.in_([e[0] for e in events])).all()
+            events = sg.db.session.query(Event).filter(Event.id.in_([e[0] for e in events])).order_by(asc(Event.time)).all()
             #filter = and_(Event.owner_id.in_(users_id),
             #          Evzent.time >= datetime.datetime.fromtimestamp(start_time / 1000.0),
             #          Event.time <= datetime.datetime.fromtimestamp(end_time / 1000.0),

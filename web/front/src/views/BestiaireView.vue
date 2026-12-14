@@ -100,7 +100,8 @@ const searching = ref(false)
 const loading = ref(false)
 const rawText = ref('')
 const count = ref(null)
-const recent = ref(JSON.parse(localStorage.getItem('sciz.bestiaire.recent') || '[]'))
+const recent = ref((() => { try { return JSON.parse(localStorage.getItem('sciz.bestiaire.recent')) || [] } catch { return [] } })())
+let loadSeq = 0
 let timer = null
 let searchSeq = 0
 
@@ -130,9 +131,11 @@ watch(selected, async (mob) => {
   if (!mob) return
   const m = mob.nom.match(/^\s*(.+?)\s*\[\s*(.+?)\s*\]\s*$/)
   if (!m) return
+  const seq = ++loadSeq
   loading.value = true
   try {
     const res = await getBestiaire(m[1], m[2])
+    if (seq !== loadSeq) return   // une autre fiche a été demandée entre-temps
     const b = res && res.bestiaire
     rawText.value = Array.isArray(b) ? b.join('') : (b || '')
     recent.value = [mob, ...recent.value.filter((r) => r.nom !== mob.nom)].slice(0, 8)
@@ -140,7 +143,7 @@ watch(selected, async (mob) => {
   } catch (e) {
     notify.error(e.message)
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 })
 

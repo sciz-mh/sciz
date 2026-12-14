@@ -422,7 +422,6 @@ class battleEvent(Event):
                 self.capa_effet = self.capa_dead_subdesc
             else:
                 self.type += ' (' + self.capa_dead_subdesc + ')'
-                self.capa_desc += ' (' + self.capa_dead_subdesc + ')'
         if hasattr(self, 'capa_dead_tour') and self.capa_dead_tour is not None:
             self.capa_tour = self.capa_dead_tour
         if hasattr(self, 'capa_dead_sr') and self.capa_dead_sr is not None:
@@ -614,9 +613,9 @@ def play(mapper, connection, target):
         if target.mm is not None and int(target.mm) > 0:
             at.base_mm_min = (at.base_mm_min if at.base_mm_min is not None else 0) + int(target.mm)
             at.base_mm_max = (at.base_mm_max if at.base_mm_max is not None else 0) + int(target.mm)
-        at.invisibilite = 'invisibilité' in t
+        at.invisible = 'invisibilité' in t
         at.camouflage = 'camouflage' in t
-        at.levitation = 'levitation' in t
+        at.levite = 'lévitation' in t
         if 'retraite programmée' in t:
             at.nb_retraite_prog = 1
         if 'contre-attaque programmée' in t:

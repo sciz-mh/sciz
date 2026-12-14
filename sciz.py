@@ -168,7 +168,7 @@ if __name__ == '__main__':
             if sg.user is None:
                 sg.logger.error('The specified user %s does not exist...' % (args.walker or args.updater))
                 sys.exit(1)
-        if args.init is not None and args.init:
+        if args.init:
             sg.logger.info('Initializing...')
             sg.ah.init()
         elif args.walker is not None:
@@ -191,7 +191,7 @@ if __name__ == '__main__':
             sg.logger.info('Starting the vacuum cleaner...')
             sg.logger = logging.getLogger('cleaner')
             sg.ah.vacuum()
-        elif args.test is not None:
+        elif args.test:
             sg.logger.info('Testing SCIZ...')
             sg.sciz.test()
         else:

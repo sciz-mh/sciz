@@ -263,7 +263,7 @@ class TrollPrivate(sg.sqlalchemybase):
         actions = ''
         if self.nb_parade_prog is not None and self.nb_parade_prog > 0: actions += 'Parade x' + str(self.nb_parade_prog) + ' | '
         if self.nb_ctr_att_prog is not None and self.nb_ctr_att_prog > 0: actions += 'Contre-Attaque x' + str(self.nb_ctr_att_prog) + ' | '
-        if self.nb_retraite_prog is not None and self.nb_retraite_prog > 0: actions += 'Retraite x' + str(self.nb_retraite_prog) + ' ( ' + self.dir_retraite_prog + ') | '
+        if self.nb_retraite_prog is not None and self.nb_retraite_prog > 0: actions += 'Retraite x' + str(self.nb_retraite_prog) + ' ( ' + str(self.dir_retraite_prog or '') + ') | '
         if len(actions) > 3: actions = actions[:-3]
         return actions
 

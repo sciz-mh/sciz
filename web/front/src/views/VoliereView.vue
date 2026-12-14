@@ -320,6 +320,7 @@ function reset () {
 }
 
 async function reload () {
+  if (coterieId.value === null) return init()   // le premier chargement avait échoué
   refreshing.value = true
   reset()
   await loadMore()
@@ -390,7 +391,10 @@ watch(coterieId, (id, old) => {
   reload()
 })
 
-onMounted(async () => {
+onMounted(init)
+
+async function init () {
+  error.value = null
   try {
     await loadGroups()
   } catch (e) {
@@ -407,7 +411,7 @@ onMounted(async () => {
   if (sentinel.value) observer.observe(sentinel.value)
   pollTimer = setInterval(poll, POLL_MS)
   document.addEventListener('visibilitychange', onVisible)
-})
+}
 
 function onVisible () { if (!document.hidden) poll() }
 

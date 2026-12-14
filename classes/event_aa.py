@@ -69,15 +69,15 @@ class aaEvent(Event):
 
     @hybrid_property
     def vie_min(self):
-        if self.blessure is None or self.blessure == 0:
-            return self.pdv_min
-        return math.floor(self.pdv_min * (100 - min(100, self.blessure + 5)) / 100)
+        if self.blessure is None or self.blessure == 0 or self.base_pdv_min is None:
+            return self.base_pdv_min
+        return math.floor(self.base_pdv_min * (100 - min(100, self.blessure + 5)) / 100)
 
     @hybrid_property
     def vie_max(self):
-        if self.blessure is None or self.blessure == 0:
-            return self.pdv_max
-        return math.ceil(self.pdv_max * (100 - max(1, self.blessure - 4)) / 100)
+        if self.blessure is None or self.blessure == 0 or self.base_pdv_max is None:
+            return self.base_pdv_max
+        return math.ceil(self.base_pdv_max * (100 - max(1, self.blessure - 4)) / 100)
 
     # Additional build logics
     def build(self):
@@ -119,7 +119,7 @@ def upsert_troll_private(mapper, connection, target):
         setattr(troll_private, attr_min, new_min)
         setattr(troll_private, attr_max, new_max)
     troll_private.last_event_update_at = target.time
-    troll_private.last_event_update_by = target.troll_id
+    troll_private.last_event_update_by = target.owner_id
     # Upsert it
     sg.db.upsert(troll_private)
 

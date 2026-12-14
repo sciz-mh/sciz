@@ -125,7 +125,7 @@ class AdminHelper:
                     sg.logger.warning('Error while calling MH FTP : %s' % e)
                     sg.logger.exception(e)
                     sg.db.session.rollback()
-            users = sg.db.session.query(User).filter(User.mh_api_key is not None, User.mh_api_key != '').all()
+            users = sg.db.session.query(User).filter(User.mh_api_key != '').all()
             for user in users:
                 try:
                     if user.should_refresh_dynamic_sp:
@@ -141,6 +141,8 @@ class AdminHelper:
                     sg.logger.warning('Error while calling MH SP for user %s : %s' % (user.id, e))
                     sg.logger.exception(e)
                     sg.db.session.rollback()
+            # Ferme la transaction ouverte par les requêtes du tour (sinon « idle in transaction »)
+            sg.db.session.commit()
             time.sleep(60)
 
     # Vacuum cleaner

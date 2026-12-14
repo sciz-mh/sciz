@@ -690,7 +690,7 @@ def coterie_embeds(nom, rows, hidden):
     order = lambda r: 0 if r['can_play'] else 1 if r['stale'] else 2
     lines = [coterie_line(r, now) for r in sorted(shown, key=order)]
     if not lines:
-        lines.append('Aucun membre ne partage son profil dans cette coterie.')
+        lines.append('Aucun profil récent dans cette coterie.' if rows else 'Aucun membre ne partage son profil dans cette coterie.')
     chunks, cur = [], ''
     for l in lines:
         if cur and len(cur) + len(l) + 1 > 3900:

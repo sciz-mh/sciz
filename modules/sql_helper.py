@@ -32,7 +32,7 @@ from classes.user_partage import Partage
 from classes.coterie import Coterie
 from classes.coterie_hook import Hook
 import json
-from sqlalchemy import create_engine, orm
+from sqlalchemy import create_engine, orm, text
 from sqlalchemy_utils import database_exists, create_database
 from sqlalchemy.sql.functions import ReturnTypeFromArgs
 from sqlalchemy.orm import object_session
@@ -70,7 +70,8 @@ class SqlHelper:
     # Init the DB (create the tables)
     def init(self):
         sg.sqlalchemybase.metadata.create_all(self.engine)
-        sg.db.engine.execute('CREATE EXTENSION IF NOT EXISTS unaccent;')
+        with self.engine.begin() as c:
+            c.execute(text("CREATE EXTENSION IF NOT EXISTS unaccent"))
 
     # Connect to the DB (create it if missing)
     def connect(self, applicationName='scizpy'):
