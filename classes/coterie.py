@@ -10,10 +10,10 @@ from classes.event_battle import battleEvent
 from classes.user_partage import Partage
 from classes.coterie_hook import Hook
 from operator import itemgetter
-from sqlalchemy import event, inspect, Column, Integer, Boolean, String, JSON, desc
+from sqlalchemy import event, inspect, Column, Integer, Boolean, String, JSON, desc, text
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm.exc import NoResultFound
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import relationship, with_polymorphic
 import datetime
 import modules.globals as sg
 import sys
@@ -222,11 +222,19 @@ class Coterie(sg.sqlalchemybase):
         # descending order, so they used to fill the page and get dropped afterwards.
         events_id_time = []
         since = datetime.datetime.fromtimestamp(last_time / 1000.0) if last_time else None
-        for user_id in users_id:
-            query = sg.db.session.query(Event.id, Event.time).filter(Event.owner_id == user_id, Event.time.isnot(None))
+        if users_id:
+            # One round trip for all members (LATERAL: the per-member index scan on event_owner_time)
+            time_cond = ''
             if since is not None:
-                query = query.filter(Event.time <= since) if revert else query.filter(Event.time > since)
-            events_id_time.extend(query.order_by(desc(Event.time), desc(Event.id)).limit(offset + limit).all())
+                time_cond = 'AND e.time <= :since' if revert else 'AND e.time > :since'
+            sql = text('SELECT ev.id, ev.time FROM unnest(:owners) AS o(owner_id) CROSS JOIN LATERAL ('
+                       ' SELECT e.id, e.time FROM ' + Event.__table__.name + ' e'
+                       ' WHERE e.owner_id = o.owner_id AND e.time IS NOT NULL ' + time_cond +
+                       ' ORDER BY e.time DESC, e.id DESC LIMIT :n) ev')
+            params = {'owners': list(users_id), 'n': offset + limit}
+            if since is not None:
+                params['since'] = since
+            events_id_time.extend((r[0], r[1]) for r in sg.db.session.execute(sql, params).fetchall())
         if not events_id_time:
             return []
         events_id = []
@@ -239,7 +247,11 @@ class Coterie(sg.sqlalchemybase):
         if not page:
             return []
         # The page is already selected: no second offset here
-        events = sg.db.session.query(Event).filter(Event.id.in_(page)).order_by(desc(Event.time), desc(Event.id)).all()
+        # One query for the events and all their subclass tables, then the related objects in batches:
+        # loading them one by one costs a disk read each when the 12 GB event table is not in cache.
+        events_poly = with_polymorphic(Event, '*')
+        events = sg.db.session.query(events_poly).filter(events_poly.id.in_(page)).order_by(desc(events_poly.time), desc(events_poly.id)).all()
+        preloaded = self._preload_event_relations(events)  # keep a reference: the identity map is weak
         #print('**** ' + datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S"))
         # Stringify the events
         res = []
@@ -267,7 +279,42 @@ class Coterie(sg.sqlalchemybase):
             e['owner_link'] = event.owner.link
             obj = {'event': e, 'repr': sg.no.stringify(event), 'icon': event.icon()}
             res.append(obj)
+        del preloaded
         return res
+
+    # Fill the session identity map with the objects the events point to, in a few batched queries,
+    # so that their many-to-one relationships (owner, mob, beings, trésor…) resolve without SQL.
+    @staticmethod
+    def _preload_event_relations(events):
+        from classes.being import Being
+        from classes.being_mob import Mob
+        targets, kept = {}, []
+        def want(cls_name, value):
+            if value is not None:
+                targets.setdefault(cls_name, set()).add(value)
+        for e in events:
+            want('Being', e.owner_id)
+            for attr in ('troll_id', 'att_id', 'def_id', 'autre_id', 'follower_id', 'mob_id'):
+                want('Being', getattr(e, attr, None))
+            for attr, cls_name in (('tresor_id', 'Tresor'), ('champi_id', 'Champi'), ('piege_id', 'Piege'),
+                                   ('portail_id', 'Portail'), ('lieu_id', 'Lieu'), ('capa_meta_id', 'MetaCapa')):
+                want(cls_name, getattr(e, attr, None))
+        if 'Being' in targets:
+            beings = with_polymorphic(Being, '*')
+            loaded = sg.db.session.query(beings).filter(beings.id.in_(targets.pop('Being'))).all()
+            kept.extend(loaded)
+            # Mob blasons come from their meta mob
+            meta_ids = {m.metamob_id for m in loaded if isinstance(m, Mob) and getattr(m, 'metamob_id', None) is not None}
+            if meta_ids:
+                from classes.being_mob_meta import MetaMob
+                kept.extend(sg.db.session.query(MetaMob).filter(MetaMob.id.in_(meta_ids)).all())
+        registry = {m.class_.__name__: m.class_ for m in sg.sqlalchemybase.registry.mappers}
+        for cls_name, ids in targets.items():
+            cls = registry.get(cls_name)
+            if cls is not None:
+                poly = with_polymorphic(cls, '*')
+                kept.extend(sg.db.session.query(poly).filter(poly.id.in_(ids)).all())
+        return kept
 
     # Get the events, version with union to address performance issue
     def get_events_union_sql(self, limit, offset, last_time, revert=False):
