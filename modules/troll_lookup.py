@@ -64,55 +64,22 @@ def _own_sighting(row, starts):
     return row.last_seen_at, row.pos_x, row.pos_y, row.pos_n, row.viewer_id
 
 
-def search_trolls(coterie, text, limit=25):
-    """Trõlls connus de la coterie (profil partagé, AA d'un membre, vu par un membre) dont le nom
-    contient chaque mot tapé, ou dont le numéro commence par les chiffres tapés.
-    Renvoie [(id, nom, race, niv)], ceux dont le nom commence par le premier mot d'abord."""
-    profile, events, view = coterie_sharers(coterie)
+def search_trolls(text, limit=25):
+    """Tous les trõlls connus de SCIZ dont le nom contient chaque mot tapé, ou dont le numéro
+    commence par les chiffres tapés : [(id, nom, race, niv)], ceux dont le nom commence par le
+    premier mot d'abord. Ce que la coterie sait du trõll n'est vérifié qu'à l'ouverture de la fiche."""
     text = (text or '').strip()
+    query = sg.db.session.query(Troll.id, Troll.nom, Troll.race, Troll.niv).filter(Troll.nom.isnot(None))
     if text.isdigit():
-        name_filter, first = cast(Troll.id, String).like(text + '%'), None
+        query = query.filter(cast(Troll.id, String).like(text + '%')).order_by(Troll.id)
     else:
         words = [w for w in (sg.flatten(p) for p in re.split(r'\W+', text)) if w]
         if not words:
             return []
-        name_filter, first = and_(*[unaccent(Troll.nom).ilike('%' + w + '%') for w in words]), words[0]
-    session = sg.db.session
-    found = {}
-    # Membres qui partagent leur profil
-    if profile:
-        # leur propre ligne doit exister (profil ou position), comme dans troll_fiche
-        for r in session.query(Troll.id, Troll.nom, Troll.race, Troll.niv) \
-                .join(TrollPrivate, and_(TrollPrivate.troll_id == Troll.id, TrollPrivate.viewer_id == Troll.id)) \
-                .filter(Troll.id.in_(profile), or_(TrollPrivate.last_sp4_update_at.isnot(None), TrollPrivate.last_seen_at.isnot(None)),
-                        name_filter).all():
-            found[r[0]] = r
-    # Cibles d'une AA d'un membre qui partage ses événements
-    if events:
-        # Cibles des AA des membres, via l'index event_owner_type_time (owner_id, sciz_type, …)
-        targets = sql_text('SELECT DISTINCT a.troll_id FROM event e JOIN event_aa a ON a.id = e.id '
-                       'WHERE e.owner_id = ANY(:owners) AND e.sciz_type = :aa').bindparams(owners=list(events), aa='Analyse Anatomique') \
-            .columns(troll_id=Integer).subquery()
-        for r in session.query(Troll.id, Troll.nom, Troll.race, Troll.niv) \
-                .filter(Troll.id.in_(select(targets.c.troll_id)), name_filter).limit(200).all():
-            found[r[0]] = r
-    # Vus par un membre dans sa propre vue
-    if view:
-        starts = share_starts(coterie)
-        since = or_(*[and_(TrollPrivate.viewer_id == v, TrollPrivate.last_seen_at >= starts[v]) if starts.get(v) is not None
-                      else TrollPrivate.viewer_id == v for v in view])
-        for r in session.query(Troll.id, Troll.nom, Troll.race, Troll.niv) \
-                .join(TrollPrivate, TrollPrivate.troll_id == Troll.id) \
-                .filter(TrollPrivate.viewer_id.in_(view), TrollPrivate.last_seen_by == TrollPrivate.viewer_id,
-                        TrollPrivate.pos_x.isnot(None), TrollPrivate.last_seen_at.isnot(None),
-                        # même règle que _own_sighting : position non écrasée depuis par une réconciliation venue d'ailleurs
-                        or_(TrollPrivate.last_reconciliation_at.is_(None), TrollPrivate.last_reconciliation_at <= TrollPrivate.last_seen_at,
-                            TrollPrivate.last_reconciliation_by.is_(None), TrollPrivate.last_reconciliation_by == TrollPrivate.viewer_id),
-                        since, name_filter).distinct().limit(200).all():
-            found[r[0]] = r
-    rows = list(found.values())
-    rows.sort(key=lambda r: (first is not None and not sg.flatten(r[1] or '').startswith(first), (r[1] or '').lower(), r[0]))
-    return rows[:limit]
+        for w in words:
+            query = query.filter(unaccent(Troll.nom).ilike('%' + w + '%'))
+        query = query.order_by(unaccent(Troll.nom).ilike(words[0] + '%').desc(), func.lower(Troll.nom), Troll.id)
+    return [tuple(r) for r in query.limit(limit).all()]
 
 
 def _sp4_value(row, attr, aas_since):

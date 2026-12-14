@@ -166,14 +166,8 @@ def db_channel_coteries(channel_id):
     hooks = sg.db.session.query(Hook).filter(Hook.channel_id == str(channel_id), Hook.type == HOOK_TYPE).order_by(Hook.id).all()
     return [h.coterie for h in hooks if h.coterie is not None]
 
-def db_search_trolls(channel_id, text):
-    seen, res = set(), []
-    for coterie in db_channel_coteries(channel_id):
-        for tid, nom, race, niv in troll_lookup.search_trolls(coterie, text):
-            if tid not in seen:
-                seen.add(tid)
-                res.append((tid, nom, race, niv))
-    return res[:AUTOCOMPLETE_MAX]
+def db_search_trolls(text):
+    return troll_lookup.search_trolls(text, AUTOCOMPLETE_MAX)
 
 def db_troll_fiche(channel_id, troll_id):
     """(texte, blason, lien) de la fiche, ou None si aucune coterie du salon ne connaît ce trõll ;
@@ -605,7 +599,7 @@ async def autocomplete_troll(interaction: discord.Interaction, current: str):
     if len(current) < 2:
         return []
     try:
-        rows = await run_db(db_search_trolls, interaction.channel_id, current)
+        rows = await run_db(db_search_trolls, current)
     except Exception:
         log('exception dans l\'auto-complétion des trõlls', err=True)
         traceback.print_exc()
@@ -613,7 +607,7 @@ async def autocomplete_troll(interaction: discord.Interaction, current: str):
     return [app_commands.Choice(name=(nom + ' (' + str(tid) + ') · ' + (race or '?') + ' ' + str(niv or '?'))[:100], value=str(tid))
             for tid, nom, race, niv in rows]
 
-@sciz_group.command(name='troll', description='Fiche d\'un trõll connu de la coterie de ce salon')
+@sciz_group.command(name='troll', description='Fiche d\'un trõll, d\'après ce que sait la coterie de ce salon')
 @app_commands.describe(troll='Nom ou numéro : commencez à taper, puis choisissez dans la liste')
 @app_commands.autocomplete(troll=autocomplete_troll)
 async def slash_troll(interaction: discord.Interaction, troll: str):
@@ -621,7 +615,7 @@ async def slash_troll(interaction: discord.Interaction, troll: str):
     troll = troll.strip()
     if not troll.isdigit():
         # Nom tapé sans choisir dans la liste : accepté s'il ne désigne qu'un trõll
-        rows = await run_db(db_search_trolls, interaction.channel_id, troll)
+        rows = await run_db(db_search_trolls, troll)
         exact = [r for r in rows if (r[1] or '').lower() == troll.lower()]
         rows = exact or rows
         if len(rows) != 1:
@@ -640,7 +634,7 @@ async def slash_troll(interaction: discord.Interaction, troll: str):
         await interaction.followup.send('Ce salon n\'est associé à aucune coterie : utilisez d\'abord /sciz register.', ephemeral=True)
         return
     if res is None:
-        await interaction.followup.send('La coterie de ce salon ne connaît pas le trõll ' + troll + '.', ephemeral=True)
+        await interaction.followup.send('Aucune donnée de coterie pour ce trõll (' + troll + ').', ephemeral=True)
         return
     log('command PROCESSED from discord /sciz troll ' + troll)
     await interaction.followup.send(embed=troll_embed(*res))
