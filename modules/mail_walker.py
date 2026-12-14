@@ -24,13 +24,36 @@ class MailWalker:
         self.re_time = re.compile(sg.regex[sg.CONF_SECTION_COMMON][sg.CONF_NOTIF_TIME])
         self.re_vie = re.compile(sg.regex[sg.CONF_SECTION_BATTLE][sg.CONF_NOTIF_VIE])
 
+    # Lecture des mails par le groupe sciz. Postfix (virtual) crée les boîtes en 0700 et les mails
+    # en 0600 : le walker ouvre au groupe en lecture la boîte et ses dossiers, et chaque mail qu'il range.
+    @staticmethod
+    def share_with_group(path, mode):
+        try:
+            st = os.stat(path)
+            if (st.st_mode & mode) != mode:
+                os.chmod(path, (st.st_mode & 0o7777) | mode)
+        except OSError as e:
+            sg.logger.warning('Impossible d\'ouvrir \'%s\' au groupe : %s' % (path, e))
+
+    def share_mailbox(self, user):
+        box = self.mailDirPath + os.sep + user.mail
+        self.share_with_group(box, 0o050)
+        try:
+            for d in os.scandir(box):
+                if d.is_dir(follow_symlinks=False):
+                    self.share_with_group(d.path, 0o050)
+        except OSError:
+            pass
+
     # Archive routine
     def archive(self, user, file_name, subdir):
         user = user if user is not None else sg.user
         new_file = self.mailDirPath + os.sep + user.mail + os.sep + subdir + os.sep + os.path.basename(file_name)
         try:
             sg.createDirName(new_file)
+            self.share_with_group(os.path.dirname(new_file), 0o050)
             os.rename(file_name, new_file)
+            self.share_with_group(new_file, 0o040)
         except (OSError, IOError) as e:
             sg.logger.error('Fail to move mail \'%s\' to \'%s\'! Error: %s' % (file_name, new_file, e))
 
@@ -66,6 +89,7 @@ class MailWalker:
     def walk(self):
         try:
             sg.db.session = sg.db.new_session()
+            self.share_mailbox(sg.user)
             # Open the mailbox
             mbox = mailbox.Maildir(self.mailDirPath + os.sep + sg.user.mail, create=True)
             # Build a sorted list of key-message by 'Date' header #RFC822
