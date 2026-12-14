@@ -1,7 +1,7 @@
 <template>
-  <v-avatar :size="size" :rounded="rounded" class="troll-avatar" :style="failed || !src ? fallbackStyle : null">
-    <v-img v-if="src && !failed" :src="src" :alt="name || ''" cover @error="failed = true" />
-    <span v-else class="initials" :style="{ fontSize: Math.round(size * 0.4) + 'px' }">{{ initials }}</span>
+  <v-avatar :size="size" :rounded="rounded" class="troll-avatar" :style="loaded ? null : fallbackStyle">
+    <span v-if="!loaded" class="initials" :style="{ fontSize: Math.round(size * 0.4) + 'px' }">{{ initials }}</span>
+    <img v-if="src && !failed" v-show="loaded" :src="src" :alt="name || ''" class="avatar-img" referrerpolicy="no-referrer" @load="loaded = true" @error="failed = true">
   </v-avatar>
 </template>
 
@@ -17,7 +17,8 @@ const props = defineProps({
 })
 
 const failed = ref(false)
-watch(() => props.src, () => { failed.value = false })
+const loaded = ref(false)
+watch(() => props.src, () => { failed.value = false; loaded.value = false })
 
 const initials = computed(() => {
   const words = (props.name || '?').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).filter(Boolean)
@@ -36,5 +37,6 @@ const fallbackStyle = computed(() => {
 
 <style scoped>
 .troll-avatar { flex-shrink: 0; }
+.avatar-img { width: 100%; height: 100%; object-fit: cover; }
 .initials { font-weight: 650; letter-spacing: 0.02em; }
 </style>
