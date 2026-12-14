@@ -13,7 +13,7 @@
         <div class="row-summary" :class="{ clamp: !expanded }">{{ expanded ? item.summary : item.title }}</div>
         <div class="row-meta">
           <span class="meta-owner">
-            <TrollAvatar :src="item.event.owner_blason_uri" :name="item.event.owner_nom" :seed="item.event.owner_id" :size="18" rounded="circle" />
+            <TrollAvatar :src="item.event.owner_blason_uri" :name="item.event.owner_nom" :seed="item.event.owner_id" :size="20" rounded="sm" fit="contain" />
             {{ item.event.owner_nom || item.event.owner_id }}
           </span>
           <span class="dot">·</span>

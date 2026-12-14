@@ -1,7 +1,7 @@
 <template>
   <v-avatar :size="size" :rounded="rounded" class="troll-avatar" :style="loaded ? null : fallbackStyle">
     <span v-if="!loaded" class="initials" :style="{ fontSize: Math.round(size * 0.4) + 'px' }">{{ initials }}</span>
-    <img v-if="src && !failed" v-show="loaded" :src="src" :alt="name || ''" class="avatar-img" referrerpolicy="no-referrer" @load="loaded = true" @error="failed = true">
+    <img v-if="src && !failed" v-show="loaded" :src="src" :alt="name || ''" class="avatar-img" :style="{ objectFit: fit }" referrerpolicy="no-referrer" @load="loaded = true" @error="failed = true">
   </v-avatar>
 </template>
 
@@ -14,6 +14,8 @@ const props = defineProps({
   seed: { type: [String, Number], default: '' },
   size: { type: Number, default: 36 },
   rounded: { type: [String, Boolean], default: 'lg' },
+  // cover : remplit (peut rogner) ; contain : blason entier
+  fit: { type: String, default: 'cover' },
 })
 
 const failed = ref(false)
@@ -37,6 +39,6 @@ const fallbackStyle = computed(() => {
 
 <style scoped>
 .troll-avatar { flex-shrink: 0; }
-.avatar-img { width: 100%; height: 100%; object-fit: cover; }
+.avatar-img { width: 100%; height: 100%; }
 .initials { font-weight: 650; letter-spacing: 0.02em; }
 </style>
