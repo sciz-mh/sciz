@@ -100,19 +100,19 @@ Event:
       Attribut: '{o.sciz_type}'
       Suffixe: ''
     PX:
-      Préfixe: '(px +'
+      Préfixe: '(PX +'
       Attribut: '{o.px}'
       Suffixe: ')'
     RM:
-      Préfixe: '(rm +'
+      Préfixe: '(RM +'
       Attribut: '{o.rm}'
       Suffixe: ')'
     MM:
-      Préfixe: '(mm +'
+      Préfixe: '(MM +'
       Attribut: '{o.mm}'
       Suffixe: ')'
     Fatigue:
-      Préfixe: '(fatigue +'
+      Préfixe: '(Fat. +'
       Attribut: '{o.fatigue}'
       Suffixe: ')'
     Séparateur:
@@ -538,19 +538,19 @@ battleEvent:
       Attribut: '{o.str_vie}'
       Suffixe: 'PV)'
     ATT:
-      Préfixe: 'att '
+      Préfixe: 'ATT '
       Attribut: '{o.att}'
       Suffixe: ''
     DESTAB:
-      Préfixe: 'destab '
+      Préfixe: 'DESTAB '
       Attribut: '{o.destab}'
       Suffixe: ''
     ESQ:
-      Préfixe: 'esq '
+      Préfixe: 'ESQ '
       Attribut: '{o.esq}'
       Suffixe: ''
     STAB:
-      Préfixe: 'stab '
+      Préfixe: 'STAB '
       Attribut: '{o.stab}'
       Suffixe: ''
     PAR:
@@ -558,23 +558,23 @@ battleEvent:
       Attribut: '{o.par}'
       Suffixe: ''
     REF:
-      Préfixe: 'ref '
+      Préfixe: 'REF '
       Attribut: '{o.ref}'
       Suffixe: ''
     DEG:
-      Préfixe: 'deg '
+      Préfixe: 'DEG '
       Attribut: '{o.deg}'
       Suffixe: ''
     ARM:
-      Préfixe: 'arm '
+      Préfixe: 'ARM '
       Attribut: '{o.arm}'
       Suffixe: ''
     SR:
-      Préfixe: 'sr '
+      Préfixe: 'SR '
       Attribut: '{o.sr}'
       Suffixe: ''
     RESI:
-      Préfixe: 'resi '
+      Préfixe: 'RESI '
       Attribut: '{o.resi}'
       Suffixe: ''
     Capacité spéciale (description):
@@ -657,7 +657,7 @@ Piege:
   Notification: '{Nom du lieu} {Identifiant du lieu} ({MM}) {Caractéristiques}'
   Attributs:
     MM:
-      Préfixe: 'mm '
+      Préfixe: 'MM '
       Attribut: '{o.piege_mm}'
       Suffixe: ''
 
@@ -1293,11 +1293,11 @@ userEvent:
       Attribut: '{o.str_pdv}'
       Suffixe: ' PV'
     Fatigue:
-      Préfixe: 'fatigue '
+      Préfixe: 'Fat. '
       Attribut: '{o.fatigue}'
       Suffixe: ''
     Concentration:
-      Préfixe: 'concentration +'
+      Préfixe: 'Conc. +'
       Attribut: '{o.concentration}'
       Suffixe: '%'
     Position X:
