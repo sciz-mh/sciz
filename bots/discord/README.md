@@ -1,13 +1,60 @@
 # Bot Discord pour SCIZ
 
-Un plugin Discord permettant de récupérer à interval régulier les notifications de SCIZ.
- 
+Envoie dans un canal Discord les événements d'une coterie SCIZ (toutes les 5 secondes)
+et répond aux commandes `/sciz ...` (commandes slash uniquement).
+
+Le bot lit directement la base SCIZ et réutilise le code de SCIZ (`/sciz/modules`, `/sciz/classes`).
+
 # Configurer le bot
 
-Voir les constantes éditables dans le fichier `sciz_bot_discord.py`
+- `sciz_discord.yaml` (modèle : `sciz_discord.sample.yaml`) : token Discord.
+  Ce fichier contient le token : il ne doit être lisible que par le compte qui lance le bot.
+- `../../confs/sciz_main.yaml` : configuration SCIZ (base de données, secret JWT).
+- Les autres réglages sont les constantes en tête de `sciz_bot_discord.py`.
 
 # Lancer le bot
 
-`
-pip3 install -r requirements.txt && python3 sciz_bot_discord.py
-`
+En production, il est lancé par supervisor (`/etc/supervisor/conf.d/sciz_discord_bot.conf`),
+logs dans `/sciz/logs/sciz_discord.log`.
+
+À la main, depuis ce dossier :
+
+```
+pip3 install -r requirements.txt
+PYTHONPATH=/sciz python3 sciz_bot_discord.py
+```
+
+# Commandes
+
+Commandes `/` (synchronisées avec Discord au démarrage du bot ; la première fois,
+elles peuvent mettre jusqu'à une heure à apparaître sur tous les serveurs) :
+
+- `/sciz register jeton:` : associe au salon le hook Discord dont c'est le jeton
+  (sciz.fr > Coteries > Intégrations). Réponse visible seulement par l'auteur.
+- `/sciz unregister` : dissocie tous les hooks associés au salon. Réservé aux membres
+  qui ont la permission « Gérer les salons ».
+- `/sciz bestiaire monstre:` : fiche consolidée d'un monstre à partir des CdM partagées, avec
+  auto-complétion du nom (« Nom [Âge] »). Fonctionne dans tout salon, sans coterie associée.
+- `/sciz troll troll:` : fiche d'un trõll connu de la coterie du salon (profil, caractéristiques,
+  tour, compétences et sorts), avec auto-complétion par nom ou numéro. Sources, coterie par
+  coterie (jamais les données recopiées depuis d'autres coteries) :
+  - profil (script public) : si le trõll est membre et partage « Mon profil » ; ses valeurs font
+    foi, même face à une AA plus récente ;
+  - sinon, la dernière AA faite sur lui par un membre qui partage ses événements ;
+  - position : la plus récente vue par un membre qui partage sa vue, depuis le début de son partage.
+- `/sciz coterie` : une ligne par membre qui partage son profil : PA, DLA et suivante estimée,
+  PV (pastille verte, jaune, orange sous 50 %, rouge sous 30 %), fatigue, concentration,
+  état (à terre, lévite, camouflé…), BM en cours et à venir de son dernier mail d'activation de
+  DLA, et BM reçus depuis (sorts, potions, pouvoirs vus par les membres qui partagent leurs
+  événements, décumul appliqué). Ordre : ceux qui peuvent jouer maintenant, puis par prochaine
+  DLA ; les profils trop anciens pour le savoir sont listés à part.
+- `/sciz ping` : test.
+
+Le lien d'invitation doit inclure le scope `applications.commands` :
+`https://discord.com/oauth2/authorize?client_id=531898253210550281&scope=bot+applications.commands&permissions=3072`.
+Un serveur qui ne voit pas les commandes `/` doit réinviter le bot avec ce lien
+(sans le retirer : les salons associés sont conservés).
+
+Les anciennes commandes `!sciz` ont été retirées. Le bot ne lit plus le contenu des messages :
+l'intention privilégiée « Message Content » peut être désactivée dans le portail développeur Discord
+(Bot > Privileged Gateway Intents).

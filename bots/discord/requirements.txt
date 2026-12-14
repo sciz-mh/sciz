@@ -1,5 +1,6 @@
-redis
-discord.py
-requests >= 2.4.2
-aiohttp >= 3.5.4
-
+discord.py >= 2.0
+PyJWT >= 2.0
+PyYAML
+SQLAlchemy >= 2.0
+psycopg2-binary
+# + les dépendances de SCIZ (modules/, classes/), le bot important son code
