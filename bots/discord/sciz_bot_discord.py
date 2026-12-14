@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 #coding: utf-8
 
-# needs "export PYTHONPATH=/sciz"
+# Bot Discord SCIZ
+# Lancement : depuis ce dossier, avec PYTHONPATH=/sciz (voir README.md)
 
 # IMPORTS
 from modules.sql_helper import SqlHelper
@@ -10,207 +11,383 @@ from modules.requester import Requester
 from modules.notifier import Notifier
 from classes.coterie import Coterie
 from classes.coterie_hook import Hook
-from sqlalchemy import sql
+from classes.event import Event
+from sqlalchemy import sql, asc
 import jwt
 
-import sys, asyncio, aiohttp, json, re, yaml, codecs, datetime, traceback
+import sys, os, asyncio, codecs, datetime, traceback, concurrent.futures
+import yaml
+import discord
 from discord import Game, Intents
-from discord.ext.tasks import loop
-from discord.ext.commands import Bot
+from discord.ext import commands
 
 # CONSTS
 DEFAULT_CHARSET = 'utf-8'
-SCIZ_URL_BASE = 'https://newv6.sciz.fr/api/hook'
-#SCIZ_URL_BASE = 'http://127.0.0.1/api/hook'
-#SCIZ_URL_BASE = 'http://localhost/api/hook'
-SCIZ_URL_EVENTS = SCIZ_URL_BASE + '/events'
-SCIZ_URL_REQUEST = SCIZ_URL_BASE + '/request'
-SCIZ_INTERVAL = 5
+SCIZ_INTERVAL = 5                   # secondes entre deux tournées de notifications
+EVENTS_MAX_AGE = datetime.timedelta(hours=24)
+DISCORD_MAX_LEN = 2000              # limite Discord par message
+REQUEST_MAX_MESSAGES = 10           # nombre max de messages pour une réponse à !sciz <requête>
 CONF_FILE = 'sciz_discord.yaml'
 CONF_SCIZ = '../../confs/sciz_main.yaml'
 CONF_DISCORD_SECTION = 'discord'
 CONF_DISCORD_TOKEN = 'token'
 CONF_DISCORD_PREFIX = 'prefix'
-CONF_REDIS_HOST = 'host'
-CONF_REDIS_PORT = 'port'
-CONF_REDIS_DB = 'db'
+HOOK_TYPE = 'Discord'
 
-class ScizBot(Bot):
+
+# LOG
+def log(*parts, err=False):
+    prefix = '*** ' if err else ''
+    print(prefix + datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), *parts,
+          file=sys.stderr if err else sys.stdout, flush=True)
+
+
+# MESSAGES
+def split_message(text, limit=DISCORD_MAX_LEN):
+    """Découpe un texte en morceaux <= limit, de préférence sur les retours à la ligne."""
+    chunks = []
+    text = text.strip('\n')
+    while len(text) > limit:
+        cut = text.rfind('\n', 0, limit + 1)
+        if cut <= 0:
+            cut = limit
+        chunks.append(text[:cut])
+        text = text[cut:].lstrip('\n')
+    if text:
+        chunks.append(text)
+    return chunks
+
+
+# BASE DE DONNÉES
+# Tout l'accès base (et le code SCIZ qui l'utilise) passe par un unique thread dédié :
+# la boucle asyncio de Discord n'est jamais bloquée, et le code SCIZ n'est jamais
+# exécuté en parallèle. La session est remise à zéro après chaque tâche.
+_db_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix='sciz-db')
+
+def _db_job(func, args):
+    try:
+        return func(*args)
+    except Exception:
+        try:
+            sg.db.session.rollback()
+        except Exception:
+            log('rollback impossible', err=True)
+            traceback.print_exc()
+        raise
+    finally:
+        try:
+            sg.db.session.remove()
+        except Exception:
+            traceback.print_exc()
+
+async def run_db(func, *args):
+    return await asyncio.get_running_loop().run_in_executor(_db_executor, _db_job, func, args)
+
+def db_list_hook_ids():
+    rows = sg.db.session.query(Hook.id).filter(Hook.channel_id != None, Hook.type == HOOK_TYPE).order_by(Hook.id).all()
+    return [r[0] for r in rows]
+
+def db_pending_events(hook_id):
+    """Événements à envoyer pour un hook. Reprend Hook.trigger(), mais sans avancer
+    last_event_id : il n'est avancé qu'après envoi (db_advance_hook). Le hook Discord
+    n'a pas de push inverse (url vide dans la conf), il n'y a donc rien d'autre à faire."""
+    hook = sg.db.session.get(Hook, hook_id)
+    if hook is None or hook.channel_id is None or hook.type != HOOK_TYPE or hook.jwt is None:
+        return None
+    info = {'hook_id': hook.id, 'coterie_id': hook.coterie_id, 'channel_id': hook.channel_id,
+            'last_event_id': hook.last_event_id or 0, 'coterie': True, 'events': []}
+    coterie = sg.db.session.get(Coterie, hook.coterie_id)
+    if coterie is None:
+        info['coterie'] = False
+        return info
+    users_id = coterie.members_list_sharing(None, None, True, None)
+    users_id_propagation = set(coterie.members_list_sharing(None, None, True, True))
+    events = sg.db.session.query(Event).filter(
+        Event.owner_id.in_(users_id),
+        Event.id > info['last_event_id'],
+        datetime.datetime.now() - Event.time < EVENTS_MAX_AGE
+    ).order_by(asc(Event.time)).all()
+    for event in events:
+        if event.owner_id in users_id_propagation:
+            info['events'].append({'id': event.id, 'message': sg.no.stringify(event, hook.format), 'skip': False})
+        else:
+            # pas de propagation vers les hooks pour ce membre : consommé sans envoi (comme trigger())
+            info['events'].append({'id': event.id, 'message': None, 'skip': True})
+    return info
+
+def db_advance_hook(hook_id, last_event_id):
+    res = sg.db.session.execute(
+        sql.text("update hook set last_event_id=:l where id=:h and (last_event_id is null or last_event_id < :l)"),
+        {'l': last_event_id, 'h': hook_id})
+    sg.db.session.commit()
+    return res.rowcount
+
+def db_register(hook_id, token, channel_id):
+    # Le jeton doit être exactement celui du hook : un jeton de connexion joueur (même secret,
+    # identity = id du joueur) ou un jeton révoqué par « Renouveler » est refusé.
+    res = sg.db.session.execute(
+        sql.text("update hook set channel_id=:c where id=:h and type=:t and jwt=:j"),
+        {'c': str(channel_id), 'h': hook_id, 't': HOOK_TYPE, 'j': token})
+    sg.db.session.commit()
+    return res.rowcount
+
+def db_unregister(channel_id):
+    res = sg.db.session.execute(
+        sql.text("update hook set channel_id=null where channel_id=:c and type=:t"),
+        {'c': str(channel_id), 't': HOOK_TYPE})
+    sg.db.session.commit()
+    return res.rowcount
+
+def db_request(channel_id, args):
+    """Exécute une requête pour chaque hook du canal. Renvoie None si aucun hook."""
+    hooks = sg.db.session.query(Hook).filter(Hook.channel_id == str(channel_id)).all()
+    if not hooks:
+        return None
+    results = []
+    for hook in hooks:
+        if hook.coterie is None:
+            log('pas de coterie associée au hook', hook.id, 'canal', channel_id)
+            continue
+        res = sg.req.request(hook.coterie, args)
+        if isinstance(res, (list, tuple)):
+            res = '\n'.join(str(r) for r in res if r)
+        results.append((hook.coterie_id, str(res) if res else ''))
+    return results
+
+
+# DISCORD
+async def resolve_channel(channel_id):
+    """Renvoie (canal, None) ou (None, 'permanent' | 'transient')."""
+    try:
+        cid = int(channel_id)
+    except (TypeError, ValueError):
+        return None, 'permanent'
+    channel = bot.get_channel(cid)
+    if channel is not None:
+        return channel, None
+    try:
+        return await bot.fetch_channel(cid), None
+    except (discord.NotFound, discord.Forbidden):
+        return None, 'permanent'
+    except discord.HTTPException:
+        return None, 'transient'
+
+def contiguous_last_id(events, processed_ids, current_last):
+    """Plus grand id L tel que tous les événements du lot d'id <= L ont été traités.
+    Les événements sont triés par date, pas par id : avancer au max des ids envoyés
+    pourrait sauter un événement d'id inférieur non encore envoyé."""
+    last = current_last
+    for eid in sorted(e['id'] for e in events):
+        if eid not in processed_ids:
+            break
+        last = eid
+    return last
+
+async def process_hook(hook_id):
+    info = await run_db(db_pending_events, hook_id)
+    if info is None:
+        return
+    if not info['coterie']:
+        log('pas de coterie pour coterie_id=' + str(info['coterie_id']))
+        return
+    events = info['events']
+    if not events:
+        return
+    tag = 'coterie ' + str(info['coterie_id']) + ', channel_id=' + str(info['channel_id'])
+    processed = set(e['id'] for e in events if e['skip'])
+    to_send = [e for e in events if not e['skip']]
+
+    channel, problem = (None, None)
+    if to_send:
+        channel, problem = await resolve_channel(info['channel_id'])
+    if problem == 'transient':
+        log('canal momentanément inaccessible, nouvel essai au prochain tour : ' + tag)
+        to_send = []
+    elif problem == 'permanent':
+        # canal supprimé ou bot retiré du serveur : on consomme pour ne pas recalculer le lot indéfiniment
+        log('canal introuvable ou inaccessible, ' + str(len(to_send)) + ' message(s) abandonné(s) : ' + tag)
+        processed.update(e['id'] for e in to_send)
+        to_send = []
+
+    n_sent = n_empty = n_none = 0
+    for event in to_send:
+        message = event['message']
+        try:
+            if message is None:
+                n_none += 1
+            elif message.strip() == '':
+                n_empty += 1
+            else:
+                for chunk in split_message(message):
+                    await channel.send(chunk)
+                n_sent += 1
+            processed.add(event['id'])
+        except (discord.NotFound, discord.Forbidden) as e:
+            log('envoi refusé par Discord (' + str(e) + '), messages restants abandonnés : ' + tag)
+            processed.update(e2['id'] for e2 in to_send)
+            break
+        except discord.HTTPException as e:
+            log('échec d\'envoi (' + str(e) + '), nouvel essai au prochain tour : ' + tag, err=True)
+            break
+
+    new_last = contiguous_last_id(events, processed, info['last_event_id'])
+    if new_last > info['last_event_id']:
+        await run_db(db_advance_hook, hook_id, new_last)
+    if to_send:
+        msg = tag.split(',')[0] + ', ' + str(len(to_send)) + ' messages, ' + str(n_sent) + ' envoye(s)'
+        if n_none:
+            msg += ', ' + str(n_none) + ' None'
+        if n_empty:
+            msg += ', ' + str(n_empty) + ' Empty'
+        log(msg)
+
+async def sciz_fetch_events(interval):
+    log('waiting for bot ready...')
+    await bot.wait_until_ready()
+    log('got bot ready...')
+    while True:
+        try:
+            hook_ids = await run_db(db_list_hook_ids)
+        except Exception:
+            log('exception à la lecture des hooks', err=True)
+            traceback.print_exc()
+            hook_ids = []
+        for hook_id in hook_ids:
+            try:
+                await process_hook(hook_id)
+            except Exception:
+                log('exception pour le hook ' + str(hook_id), err=True)
+                traceback.print_exc()
+        await asyncio.sleep(interval)
+
+def _on_fetch_task_done(task):
+    # Ne devrait jamais arriver : sans notifications le bot n'a plus d'intérêt,
+    # on quitte pour que supervisor le relance.
+    if task.cancelled():
+        return
+    log('la tâche de notifications s\'est arrêtée (' + repr(task.exception()) + '), arrêt du bot', err=True)
+    os._exit(1)
+
+
+class ScizBot(commands.Bot):
     async def setup_hook(self):
-        self.sciz_task = asyncio.create_task(
-            _sciz_fetch_events(SCIZ_URL_EVENTS, SCIZ_INTERVAL)
-        )
+        self.sciz_task = asyncio.create_task(sciz_fetch_events(SCIZ_INTERVAL))
+        self.sciz_task.add_done_callback(_on_fetch_task_done)
 
-# MAIN
+
+# MAIN
 if __name__ == '__main__':
-    # load config
+    # Config
     with codecs.open(CONF_FILE, 'r', DEFAULT_CHARSET) as fp:
         conf = yaml.safe_load(fp)
         sg.confDiscord = conf
-    #print(conf)
     conf_discord = conf[CONF_DISCORD_SECTION]
-    #conf_redis = conf[CONF_REDIS_SECTION]
     with codecs.open(CONF_SCIZ, 'r', DEFAULT_CHARSET) as fp:
         sg.conf = yaml.safe_load(fp)
-    #print(conf_discord)
-    #print(conf_redis)
-    #exit()
 
-    # Requester
+    # Composants SCIZ
     sg.req = Requester()
-
-    # Notifier
     sg.no = Notifier()
-
-    # DB
     sg.db = SqlHelper('botDiscord')
 
-    # Create the bot
+    # Bot
     intents = Intents.default()
     intents.message_content = True
-    bot = ScizBot(
-        command_prefix=conf_discord[CONF_DISCORD_PREFIX],
-        intents=intents
-    )
+    bot = ScizBot(command_prefix=conf_discord[CONF_DISCORD_PREFIX], intents=intents)
 
-    # Define bot events
     @bot.event
     async def on_ready():
-        print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' waiting for login ready...', flush=True)
         await bot.change_presence(activity=Game(name='Mountyhall'))
-        print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' Logged in as ' + bot.user.name, flush=True)
+        log('Logged in as ' + bot.user.name)
 
-    # Define bot commands
-    @bot.command(name='sciz', pass_context=True)
-    async def _sciz_request(ctx, *args):
-        # Get useful things
+    @bot.event
+    async def on_command_error(ctx, error):
+        if isinstance(error, commands.CommandNotFound):
+            return  # préfixe partagé avec d'autres bots
+        log('erreur de commande : ' + repr(error), err=True)
+
+    @bot.command(name='sciz')
+    async def sciz_command(ctx, *args):
         args = ' '.join(args).strip()
         channel_id = ctx.message.channel.id
-        #print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' command from discord ' + args, flush=True)
-        # Handle ping
-        if args == 'ping':
-            print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' command PROCESSED from discord ' + args, flush=True)
-            await ctx.send('pongV2')
-            return
-        # Handle unregister
-        if args == 'unregister':
-            #r.delete(channel_id)
-            sqlu = "update hook set channel_id=null where channel_id=:c_id and type='Discord'"
-            params = {'c_id': str(channel_id)}
-            #print(params)
-            res = sg.db.session.execute(sql.text(sqlu), params)
-            sg.db.session.commit()
-            if res.rowcount > 0:
-                await ctx.send('HookV2 supprimé pour ce canal')
-                print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' suppression channel', channel_id, flush=True);
-            else:
-                await ctx.send("Échec à la suppression du HookV2 (inexistant ?)")
-                print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + " Échec à la suppression du Hook (mauvais code ?)", channel_id, flush=True);
-            return
-        # Handle register
-        m = re.search('register (.*)', args)
-        if m is not None:
-            # decode jwt and check signature ('verify_sub': False because it must be a string and it is a number in our jwt)
-            payload = jwt.decode(str(m.group(1)), sg.conf[sg.CONF_WEB_SECTION][sg.CONF_WEB_SECRET], algorithms=['HS256', 'RS256'], options={'verify_sub': False})
-            #print(payload)
-            hook_id = payload['identity']
 
-            sqlu = "update hook set channel_id=:c_id where id=:h_id and type='Discord'"
-            params = {'c_id':str(channel_id), 'h_id': hook_id}
-            #print(params)
-            #print(sqlu)
-            res = sg.db.session.execute(sql.text(sqlu), params)
-            sg.db.session.commit()
-            if res.rowcount > 0:
-                await ctx.send('Hook V2 enregistré pour le canal')
-                print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") +  ' Hook V2 enregistré pour le canal ' + str(channel_id) + ', hook.id=' + str(hook_id), flush=True)
+        # ping
+        if args == 'ping':
+            log('command PROCESSED from discord ' + args)
+            await ctx.send('pong')
+            return
+
+        # unregister (dissocie tous les hooks du canal, comme avant)
+        if args == 'unregister':
+            try:
+                n = await run_db(db_unregister, channel_id)
+            except Exception:
+                log('exception sur unregister, canal ' + str(channel_id), err=True)
+                traceback.print_exc()
+                await ctx.send('Erreur à la suppression du Hook')
+                return
+            if n > 0:
+                await ctx.send('Hook supprimé pour ce canal')
+                log('suppression channel ' + str(channel_id))
+            else:
+                await ctx.send('Échec à la suppression du Hook (inexistant ?)')
+                log('échec à la suppression du hook (aucun hook), canal ' + str(channel_id))
+            return
+
+        # register <jwt>
+        if args.startswith('register '):
+            token = args[len('register '):].strip()
+            try:
+                payload = jwt.decode(token, sg.conf[sg.CONF_WEB_SECTION][sg.CONF_WEB_SECRET],
+                                     algorithms=['HS256'], options={'verify_sub': False})
+                hook_id = int(payload['identity'])
+            except (jwt.InvalidTokenError, KeyError, TypeError, ValueError):
+                log('register : code invalide, canal ' + str(channel_id))
+                await ctx.send("Échec à l'enregistrement du Hook (mauvais code ?)")
+                return
+            try:
+                n = await run_db(db_register, hook_id, token, channel_id)
+            except Exception:
+                log('exception sur register, canal ' + str(channel_id), err=True)
+                traceback.print_exc()
+                await ctx.send("Erreur à l'enregistrement du Hook")
+                return
+            if n > 0:
+                await ctx.send('Hook enregistré pour le canal')
+                log('Hook enregistré pour le canal ' + str(channel_id) + ', hook.id=' + str(hook_id))
             else:
                 await ctx.send("Échec à l'enregistrement du Hook (mauvais code ?)")
-                print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + " Échec à l'enregistrement du Hook (mauvais code ?)", channel_id, flush=True);
+                log("échec à l'enregistrement du hook (jeton non reconnu), canal " + str(channel_id))
             return
-        # Handle request
+
+        # requête
         try:
-            hooks = sg.db.session.query(Hook).filter(Hook.channel_id == str(channel_id))
-            if hooks is None or hooks.count() == 0:
-                print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' Pas de hook enregistré pour canal ' + str(channel_id) + ', cmde=' + args)
-                await ctx.send('Pas de hook enregistré pour ce canal')
-                return
-            for hook in hooks:
-                if hook.coterie is None:
-                    print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' Pas de coterie associée au hook ' + str(channel_id) + ', hook.id=' + str(hook.id))
-                    continue
-                res = sg.req.request(hook.coterie, args)
-                print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + " cmde " + str(args) + "=>" + str(res))
-                await ctx.send(res)
-            pass
-        except Exception as e:
-            print('*** ' + datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' exception in _sciz_request', file=sys.stderr, flush=True)
-            print(e, file=sys.stderr, flush=True)
+            results = await run_db(db_request, channel_id, args)
+        except Exception:
+            log('exception dans la requête "' + args + '", canal ' + str(channel_id), err=True)
             traceback.print_exc()
             await ctx.send('Erreur au traitement de la commande ' + args)
-
-    # Define bot routine (SCIZ events)
-    async def _sciz_fetch_events(url, interval):
-        print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' waiting for bot ready...', flush=True)
-        await bot.wait_until_ready()
-        print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' got bot ready...', flush=True)
-        while True:
-            await asyncio.sleep(1)
+            return
+        if results is None:
+            log('pas de hook enregistré pour canal ' + str(channel_id) + ', cmde=' + args)
+            await ctx.send('Pas de hook enregistré pour ce canal')
+            return
+        for coterie_id, text in results:
+            log('cmde ' + args + ' (coterie ' + str(coterie_id) + ') => ' + str(len(text)) + ' caractères')
+            chunks = split_message(text) or ['(réponse vide)']
+            if len(chunks) > REQUEST_MAX_MESSAGES:
+                chunks = chunks[:REQUEST_MAX_MESSAGES]
+                chunks.append('(réponse tronquée : affinez la requête)')
             try:
-                hooks = sg.db.session.query(Hook).filter(Hook.channel_id != None, Hook.type == 'Discord')
-                #print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' après liste hooks, n=' + str(hooks.count()))
-                for hook in hooks:
-                    #print('coterie_id=' + str(hook.coterie_id) + ', channel_id=' + hook.channel_id)
-                    coterie = sg.db.session.get(Coterie, hook.coterie_id)
-                    if coterie is not None: # and coterie.has_partage(get_jwt_identity(), False):
-                        #print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' coterie ' + str(hook.coterie_id) + ', hook id=' + str(hook.id) + ', avant trigger')
-                        events = hook.trigger()
-                        #print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' coterie ' + str(hook.coterie_id) + ', hook id=' + str(hook.id) + ', après trigger')
-                        if events is not None and len(events) > 0:
-                            #print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' coterie ' + str(hook.coterie_id) + ', hook id=' + str(hook.id) + ', n event=' + str(len(events)))
-                            channel = bot.get_channel(int(hook.channel_id))
-                            if channel:
-                                nSent = 0
-                                nEmpty = 0
-                                nNone = 0
-                                for event in events:
-                                    if event['message'] is None:
-                                        nNone += 1
-                                    elif event['message'] == '':
-                                        nEmpty += 1
-                                    else:
-                                        await channel.send(event['message'])
-                                        nSent += 1
-                                msg = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' coterie ' + str(hook.coterie_id) + ', ' + str(len(events)) + ' messages, ' + str(nSent) + ' envoye(s)'
-                                if nNone > 0:
-                                    msg += ', ' + str(nNone) + ' None'
-                                if nEmpty > 0:
-                                    msg += ', ' + str(nEmpty) + ' Empty'
-                                print(msg, flush=True)
-                            else:
-                                print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' pas de channel pour la coterie ' + str(hook.coterie_id) + ', channel_id=' + str(hook.channel_id), flush=True)
-                    else:
-                        print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + 'pas de coterie pour coterie_id=' + str(hook.coterie_id), flush=True)
-            except Exception as e:
-                print('*** ' + datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' exception in _sciz_fetch_events', file=sys.stderr)
-                traceback.print_exc()
-                if hook is not None:
-                    print('exception pour coterie ' + str(hook.coterie_id) + ', channel_id=' + str(hook.channel_id), file=sys.stderr, flush=True)
-                else:
-                    print('', file=sys.stderr, flush=True)
-                try:
-                    sg.db.session.rollback()
-                except Exception as e2:
-                    print('*** ' + datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' exception in _sciz_fetch_events rollback', file=sys.stderr)
-                    print(e2, file=sys.stderr, flush=True)
-            await asyncio.sleep(interval-1)
+                for chunk in chunks:
+                    await ctx.send(chunk)
+            except discord.HTTPException as e:
+                log('échec d\'envoi de la réponse (' + str(e) + '), canal ' + str(channel_id), err=True)
 
-    # Start the bot
+    # Lancement
     try:
         bot.run(conf_discord[CONF_DISCORD_TOKEN])
     except Exception as e:
-        print('*** ' + datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' crash')
-        print('*** ' + datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + ' crash', file=sys.stderr)
-        print(e, file=sys.stderr, flush=True)
-        print(e, flush=True)
-
+        log('crash : ' + repr(e), err=True)
+        traceback.print_exc()
+        sys.exit(1)
