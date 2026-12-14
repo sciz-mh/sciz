@@ -388,9 +388,11 @@ class MhCaller:
         sg.db.upsert(troll_private)
         # Compétences et sort
         session = sg.db.new_session()
+        kept, keep_all = set(), set()  # (metacapa, niveau) donnés par le SP4 ; capacités à ne pas toucher (erreur)
         for capa in data['competences'] + data['sorts']:
             try:
                 metacapa = session.query(MetaCapa).filter(MetaCapa.nom == capa['nom']).one()
+                keep_all.add(metacapa.id)  # retiré plus bas si tout s'est bien passé
                 n = 1
                 for percent in capa['niveaux']:
                     if not 'types' in capa or len(capa['types']) < 1:
@@ -413,13 +415,22 @@ class MhCaller:
                     troll_private_capa.percent = percent
                     troll_private_capa.subtype = sub
                     troll_private_capa.bonus = capa['bonus']
+                    kept.add((metacapa.id, n))
                     n += 1
                     sg.db.upsert(troll_private_capa, session)
+                keep_all.discard(metacapa.id)
             except (NoResultFound):
                 sg.logger.warning("unknown capa '%s' retrieved from MH while updating troll %s" % (capa['nom'], user.id))
             except Exception as e:
                 sg.logger.warning("Error capa '%s' retrieved from MH while updating troll %s" % (capa['nom'], user.id))
                 sg.logger.exception(e)
+        # Capacités (ou niveaux) que le SP4 ne donne plus : le trõll ne les a plus (oubliées, désapprises)
+        if kept:
+            for old_capa in session.query(TrollPrivateCapa).filter(TrollPrivateCapa.troll_id == user.id,
+                                                                   TrollPrivateCapa.viewer_id == user.id).all():
+                if (old_capa.metacapa_id, old_capa.niv) not in kept and old_capa.metacapa_id not in keep_all:
+                    sg.logger.info('capa %s niv %s no longer known by troll %s, removing' % (old_capa.metacapa_id, old_capa.niv, user.id))
+                    session.delete(old_capa)
         session.commit()
         session.close()
         if verbose:
