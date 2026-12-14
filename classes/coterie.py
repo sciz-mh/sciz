@@ -133,7 +133,7 @@ class Coterie(sg.sqlalchemybase):
             # Add invites
             if is_admin:
                 for id in partages['pendingToAdd']:
-                    if not self.has_pending_partage(id):
+                    if not self.has_pending_partage(id) and not self.has_partage(id):  # not already invited nor member
                         partage = Partage(coterie_id=self.id, user_id=id, pending=True)
                         self.partages.append(partage)
             # Expire shares (members, and pending invitations, which cancels them)
