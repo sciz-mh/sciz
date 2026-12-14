@@ -684,13 +684,12 @@ def coterie_line(r, now):
     if r['states']:
         parts.append(', '.join(r['states']))
     line = ' · '.join(parts)
-    for key, label in (('en_cours', 'BM en cours'), ('a_venir', 'BM à venir')):
-        bms = (r.get('bms') or {}).get(key) or []
-        if bms:
-            line += '\n  ↳ ' + label + ' : ' + ' · '.join(bm_text(b, n) for b, n in _group_bms(bms))
-    if r.get('recus'):
-        line += '\n  ↳ Reçus depuis la DLA : ' + ' · '.join(
-            bm_text(b) + (' (décumul ' + str(b['rang']) + 'e)' if b.get('rang', 1) > 1 else '') for b in r['recus'])
+    now, nxt = troll_lookup.bm_totals(r)
+    fmt = lambda items: ' · '.join(label + ' ' + value for label, value in items)
+    if now or nxt:
+        line += '\n  ↳ BM : ' + (fmt(now) or 'aucun')
+        if nxt != now:
+            line += '\n  ↳ À la prochaine DLA : ' + (fmt(nxt) or 'aucun')
     return line
 
 def _group_bms(bms):
@@ -743,11 +742,8 @@ def coterie_embeds(nom, rows, hidden):
     for i, c in enumerate(chunks):
         e = discord.Embed(title=nom + (' (suite)' if i else ''), description=c.strip(), color=0x8b5a2b)
         embeds.append(e)
-    foot = ['PV : 🟢 75 % et plus · 🟡 moins de 75 % · 🟠 moins de 50 % · 🔴 moins de 25 %',
-            'BM : dernier mail d\'activation de DLA, plus ceux reçus depuis (décumul appliqué) ; t. = tours']
     if hidden:
-        foot.append('Profil non partagé : ' + ', '.join(h['nom'] for h in hidden))
-    embeds[-1].set_footer(text='\n'.join(foot)[:2048])
+        embeds[-1].set_footer(text=('Profil non partagé : ' + ', '.join(h['nom'] for h in hidden))[:2048])
     return embeds
 
 def group_embeds(embeds, limit=5800):

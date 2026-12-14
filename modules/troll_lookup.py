@@ -369,3 +369,52 @@ def _add_received_bms(session, rows, owners):
             same = [b for b in (bms.get('en_cours') or []) + (bms.get('a_venir') or []) if _bm_key(b.get('nom')) == _bm_key(nom)]
             rang = 1 + len(same) + sum(1 for x in r['recus'] if _bm_key(x['nom']) == _bm_key(nom))
         r['recus'].append({'nom': nom, 'effets': decumul(effet, rang), 'tours': f.capa_tour, 'rang': rang, 'time': f.time})
+
+
+# TOTAUX DES BM ------------------------------------------------------------------------------------
+BM_LABELS = {'att': 'ATT', 'attaque': 'ATT', 'esq': 'ESQ', 'esquive': 'ESQ', 'deg': 'DEG', 'degats': 'DEG',
+             'reg': 'REG', 'regeneration': 'REG', 'arm': 'ARM', 'armure': 'ARM', 'vue': 'VUE', 'pvmax': 'PVMAX',
+             'pv': 'PV', 'tour': 'TOUR', 'rm': 'RM', 'mm': 'MM', 'fatigue': 'Fatigue', 'concentration': 'Concentration',
+             'deatt': 'Dé ATT', 'deesq': 'Dé ESQ', 'dedeg': 'Dé DEG'}
+BM_ORDER = ['ATT', 'Dé ATT', 'ESQ', 'Dé ESQ', 'DEG', 'Dé DEG', 'REG', 'ARM', 'VUE', 'PVMAX', 'PV', 'RM', 'MM', 'TOUR',
+            'Fatigue', 'Concentration']
+_BM_ITEM = re.compile(r'^\s*(?P<l>[^:]+?)\s*:\s*(?P<v>.+?)\s*$')
+_BM_VAL = re.compile(r'^(?P<a>[+-]?\d+)(?:\\(?P<b>[+-]?\d+))?\s*(?P<u>%|min)?$')
+
+
+def bm_sum(bms):
+    """Total des effets d'une liste de BM, par caractéristique : [(libellé, texte)].
+    « ATT : +0\\-5 » (physique\\magique) compte pour -5 ; les effets sans valeur sont ignorés."""
+    totals = {}
+    for b in bms:
+        for item in (b.get('effets') or '').split('|'):
+            m = _BM_ITEM.match(item)
+            if not m:
+                continue
+            label = BM_LABELS.get(re.sub(r'[^a-z]', '', sg.flatten(m.group('l')).lower()))
+            v = _BM_VAL.match(m.group('v').replace(' ', ''))
+            if label is None or not v:
+                continue
+            key = (label, v.group('u') or '')
+            totals[key] = totals.get(key, 0) + int(v.group('a')) + int(v.group('b') or 0)
+    res = []
+    for (label, unit), v in sorted(totals.items(), key=lambda kv: BM_ORDER.index(kv[0][0]) if kv[0][0] in BM_ORDER else 99):
+        if v == 0:
+            continue
+        if unit == 'min':
+            res.append((label, ('-' if v < 0 else '+') + '%dh%02d' % (abs(v) // 60, abs(v) % 60)))
+        else:
+            res.append((label, '%+d' % v + (' ' + unit if unit else '')))
+    return res
+
+
+def bm_totals(row):
+    """(totaux actuels, totaux à la prochaine activation) des BM d'un membre de /sciz coterie :
+    BM en cours de son dernier mail de DLA, plus ceux reçus depuis (décumul appliqué) ; à la
+    prochaine activation, les BM à 0 tour tombent et les BM non encore actifs commencent."""
+    bms = row.get('bms') or {}
+    en_cours, a_venir, recus = bms.get('en_cours') or [], bms.get('a_venir') or [], row.get('recus') or []
+    now = bm_sum(en_cours + recus)
+    nxt = bm_sum([b for b in en_cours if (b.get('tours') or 0) >= 1] + a_venir
+                 + [b for b in recus if (b.get('tours') or 0) >= 2])
+    return now, nxt
