@@ -107,8 +107,17 @@ def upsert_troll_private(mapper, connection, target):
     for attr in ['pdv', 'att', 'esq', 'deg', 'reg', 'arm', 'vue']:
         attr_min = 'base_' + attr + '_min'
         attr_max = 'base_' + attr + '_max'
-        setattr(troll_private, attr_min, sg.do_unless_none(max, (getattr(troll_private, attr_min), getattr(target, attr_min))))
-        setattr(troll_private, attr_max, sg.do_unless_none(min, (getattr(troll_private, attr_max), getattr(target, attr_max))))
+        old_min, old_max = getattr(troll_private, attr_min), getattr(troll_private, attr_max)
+        # Une valeur exacte venue du script public (SP4) n'est jamais écrasée par une AA
+        if troll_private.last_sp4_update_at is not None and old_min is not None and old_min == old_max:
+            continue
+        new_min = sg.do_unless_none(max, (old_min, getattr(target, attr_min)))
+        new_max = sg.do_unless_none(min, (old_max, getattr(target, attr_max)))
+        # Cumul incohérent (le trõll a progressé depuis les AA précédentes) : l'AA la plus récente fait foi
+        if new_min is not None and new_max is not None and new_min > new_max:
+            new_min, new_max = getattr(target, attr_min), getattr(target, attr_max)
+        setattr(troll_private, attr_min, new_min)
+        setattr(troll_private, attr_max, new_max)
     troll_private.last_event_update_at = target.time
     troll_private.last_event_update_by = target.troll_id
     # Upsert it

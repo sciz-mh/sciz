@@ -322,6 +322,21 @@ class TrollPrivate(sg.sqlalchemybase):
             return self.troll.nom_complet
         return None
 
+    def _reconciliation_target(self, viewer_id, given_session=None):
+        """Ligne existante (troll_id, viewer_id), en lecture seule, pour la réconciliation."""
+        if given_session is not None:
+            # Même transaction : on voit aussi ses modifications non encore enregistrées
+            with given_session.no_autoflush:
+                return given_session.get(TrollPrivate, (self.troll_id, viewer_id))
+        session = sg.db.new_session()
+        try:
+            row = session.get(TrollPrivate, (self.troll_id, viewer_id))
+            if row is not None:
+                session.expunge(row)
+            return row
+        finally:
+            session.close()
+
     def reconciliate(self, given_session=None):
         from classes.user import User
         user = sg.db.session.query(User).get(self.viewer_id)
@@ -352,11 +367,28 @@ class TrollPrivate(sg.sqlalchemybase):
                             sg.copy_properties(self, troll_private,
                                                ['pi', 'pi_disp', 'pa', 'next_dla', 'malus_poids_phy', 'malus_poids_mag'],
                                                False)
+                        # Caractéristiques de base :
+                        # - la ligne propre d'un trõll (viewer = trõll) ne reçoit que son propre SP4 ;
+                        # - une valeur exacte du SP4 n'est remplacée que par une autre valeur exacte du SP4 ;
+                        # - une valeur vide ne remplace jamais une valeur connue.
+                        own_target = partage.user_id == self.troll_id and self.viewer_id != self.troll_id
+                        target = None if own_target else self._reconciliation_target(partage.user_id, given_session)
                         for attr in ['pdv', 'att', 'esq', 'deg', 'reg', 'arm', 'vue', 'tour']:
+                            if own_target:
+                                break
                             attr_min = 'base_' + attr + '_min'
                             attr_max = 'base_' + attr + '_max'
-                            setattr(troll_private, attr_min, sg.do_unless_none(max, (getattr(troll_private, attr_min), getattr(self, attr_min))))
-                            setattr(troll_private, attr_max, sg.do_unless_none(min, (getattr(troll_private, attr_max), getattr(self, attr_max))))
+                            src_min, src_max = getattr(self, attr_min), getattr(self, attr_max)
+                            if src_min is None and src_max is None:
+                                continue
+                            src_exact = self.last_sp4_update_at is not None and src_min is not None and src_min == src_max
+                            if target is not None and not src_exact and target.last_sp4_update_at is not None \
+                                    and getattr(target, attr_min) is not None and getattr(target, attr_min) == getattr(target, attr_max):
+                                continue
+                            if src_min is not None:
+                                setattr(troll_private, attr_min, src_min)
+                            if src_max is not None:
+                                setattr(troll_private, attr_max, src_max)
                             if my_partage.sharingProfile:
                                 sg.copy_properties(self, troll_private, ['bonus_' + attr + '_phy', 'bonus_' + attr + '_mag'], False)
                         sg.db.upsert(troll_private, given_session, False)
