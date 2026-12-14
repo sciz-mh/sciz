@@ -207,7 +207,6 @@ const mailItem = ref(null)
 const deleteItem = ref(null)
 const deleting = ref(false)
 const sentinel = ref(null)
-let offset = 0
 let generation = 0
 let pollTimer = null
 let observer = null
@@ -264,15 +263,9 @@ async function loadMore () {
   loading.value = true
   error.value = null
   try {
-    const res = await getEvents(coterieId.value, {
-      limit: PAGE,
-      offset,
-      lastTime: anchor.value ? wallToEpoch(anchor.value) : 0,
-      revert: !!anchor.value,
-    })
+    const res = await getEvents(coterieId.value, nextPageQuery())
     if (gen !== generation) return
     const list = (res.events || []).map(normalizeEvent).filter((i) => !Number.isNaN(i.time))
-    offset += (res.events || []).length
     merge(list)
     if ((res.events || []).length < PAGE) done.value = true
     loaded.value = true
@@ -288,6 +281,18 @@ async function loadMore () {
   if (gen === generation && !done.value && !error.value && sentinelVisible()) loadMore()
 }
 
+// Page suivante « par curseur » : les événements antérieurs ou égaux au plus ancien déjà affiché,
+// en sautant ceux de la même seconde déjà reçus. Contrairement à un décalage croissant, le coût
+// côté serveur ne grandit pas à mesure qu'on descend dans l'historique.
+function nextPageQuery () {
+  const oldest = items.value[items.value.length - 1]
+  if (!oldest) {
+    return { limit: PAGE, offset: 0, lastTime: anchor.value ? wallToEpoch(anchor.value) : 0, revert: !!anchor.value }
+  }
+  const sameSecond = items.value.filter((i) => i.time === oldest.time).length
+  return { limit: PAGE, offset: sameSecond, lastTime: wallToEpoch(oldest.time), revert: true }
+}
+
 function sentinelVisible () {
   if (!sentinel.value) return false
   const r = sentinel.value.getBoundingClientRect()
@@ -299,7 +304,6 @@ function reset () {
   items.value = []
   incoming.value = []
   expanded.clear()
-  offset = 0
   done.value = false
   loaded.value = false
   loading.value = false
@@ -332,8 +336,7 @@ async function poll () {
 }
 
 function mergeIncoming (scroll) {
-  const n = merge(incoming.value)
-  offset += n
+  merge(incoming.value)
   incoming.value = []
   if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' })
 }
@@ -353,7 +356,6 @@ async function confirmDelete () {
   try {
     const res = await deleteEvent(it.id)
     items.value = items.value.filter((i) => i.id !== it.id)
-    offset = Math.max(0, offset - 1)
     notify.success(res.message || 'Événement supprimé')
     deleteItem.value = null
   } catch (e) {
