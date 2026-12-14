@@ -671,11 +671,17 @@ def _pv_mark(pdv, pdv_max):
 def coterie_line(r, now):
     parts = [_pv_mark(r['pdv'], r['pdv_max']) + ' ' + r['nom'] + ' (' + str(r['id']) + ')']
     parts.append(str(r['pa'] if r['pa'] is not None else '?') + ' PA')
-    parts.append(_hm(r['dla'], now) + (' → ~' + _hm(r['dla_next'], now) if r['dla_next'] else ''))
+    hm = lambda d: d.strftime('%Hh%M')
+    if not r['dla_passed']:
+        parts.append(hm(r['dla']) + (' → ~' + hm(r['dla_next']) if r['dla_next'] else ''))
+    elif r['dla_next'] and r['dla_next'] > now:
+        parts.append('Activable')
+    else:
+        parts.append('Report')
     if r['pdv'] is not None:
-        parts.append('PV ' + str(r['pdv']) + '/' + (str(r['pdv_max']) if r['pdv_max'] else '?'))
+        parts.append(str(r['pdv']) + '/' + (str(r['pdv_max']) if r['pdv_max'] else '?'))
     if r['fatigue']:
-        parts.append('Fatigue ' + str(r['fatigue']))
+        parts.append('Fat. ' + str(r['fatigue']))
     if r['concentration']:
         parts.append('Conc. ' + str(r['concentration']) + ' %')
     if r['states']:
@@ -707,26 +713,16 @@ def bm_text(b, n=1):
 def _day(d, now):
     return d.strftime('%d/%m') if d.year == now.year else d.strftime('%d/%m/%Y')
 
+REPORT_MAX = datetime.timedelta(days=2)   # au-delà, profil trop ancien : membre non affiché
+
 def coterie_embeds(nom, rows, hidden):
     """Encarts de l'état de la coterie (découpés pour rester dans les limites de Discord)."""
     now = datetime.datetime.now()
-    lines = []
-    now_rows = [r for r in rows if r['can_play']]
-    later_rows = [r for r in rows if not r['can_play'] and not r['stale']]
-    stale_rows = [r for r in rows if r['stale']]
-    if now_rows:
-        lines.append('**Peuvent jouer maintenant**')
-        lines += [coterie_line(r, now) for r in now_rows]
-    if later_rows:
-        if lines:
-            lines.append('')
-        lines.append('**Prochaines DLA**')
-        lines += [coterie_line(r, now) for r in later_rows]
-    if stale_rows:
-        if lines:
-            lines.append('')
-        lines.append('**Profil trop ancien**')
-        lines.append(', '.join(r['nom'] + ' (' + (_day(r['sp4'], now) if r['sp4'] else '?') + ')' for r in stale_rows))
+    # Ceux qui peuvent jouer, puis les DLA reportées, puis les prochaines DLA. Profil trop ancien
+    # (DLA inconnue, ou reportée depuis plus de REPORT_MAX) : non affiché
+    shown = [r for r in rows if r['dla'] is not None and (not r['stale'] or now - r['dla'] <= REPORT_MAX)]
+    order = lambda r: 0 if r['can_play'] else 1 if r['stale'] else 2
+    lines = [coterie_line(r, now) for r in sorted(shown, key=order)]
     if not lines:
         lines.append('Aucun membre ne partage son profil dans cette coterie.')
     chunks, cur = [], ''
