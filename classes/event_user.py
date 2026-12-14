@@ -62,7 +62,12 @@ class userEvent(Event):
     # Additional build logics
     def build(self):
         super().build()
-        if 'depassée' in self.type.lower():
+        if 'caler' in self.type.lower():
+            # « Décaler sa DLA » : seule la nouvelle DLA est donnée
+            self.type = 'DLA décalée'
+            if getattr(self, 'next_dla', None) is not None:
+                self.next_dla = datetime.datetime.strptime(self.next_dla, '%d/%m/%Y %H:%M:%S')
+        elif 'depassée' in self.type.lower():
             self.type = 'DLA dépassée'
         else:
             if 'report' in self.type.lower():
@@ -103,6 +108,16 @@ def upsert_troll_private(mapper, connection, target):
     troll_private = sg.db.session.get(TrollPrivate, (target.owner_id, target.owner_id))
     if troll_private is None: troll_private = TrollPrivate(troll_id=target.owner_id, viewer_id=target.owner_id)
     # Update it from the userEvent
+    if target.type == 'DLA décalée':
+        # Seule la DLA change, et un décalage ne fait que la repousser : un mail en retard
+        # (DLA plus ancienne que celle déjà connue, par exemple après une activation) est ignoré
+        if target.next_dla is None or (troll_private.next_dla is not None and target.next_dla <= troll_private.next_dla):
+            return
+        troll_private.next_dla = target.next_dla
+        troll_private.last_event_update_at = target.time
+        troll_private.last_event_update_by = target.owner_id
+        sg.db.upsert(troll_private)
+        return
     troll_private.pa = target.pa
     if 'depassée' in target.type.lower():
         troll_private.next_dla = target.time
