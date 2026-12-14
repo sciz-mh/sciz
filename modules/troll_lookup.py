@@ -64,13 +64,23 @@ def _freshness(row):
 
 
 def troll_fiche(coterie, troll_id):
-    """Fiche texte d'un trõll telle que la coterie la connaît, et le trõll lui-même.
+    """(fiche texte, trõll, capacités) tels que la coterie les connaît.
     Le profil du trõll (sa propre ligne) passe avant ce que les autres en savent ;
-    à défaut, l'information la plus récente. (None, None) si la coterie ne le connaît pas."""
+    à défaut, l'information la plus récente. (None, None, []) si la coterie ne le connaît pas.
+    Capacités : [{'type': 'Compétence' | 'Sortilège', 'nom', 'niv', 'percent', 'values'}]."""
     rows = sg.db.session.query(TrollPrivate) \
         .filter(TrollPrivate.troll_id == troll_id, visible_filter(coterie)).all()
     if not rows:
-        return None, None
+        return None, None, []
     own = [r for r in rows if r.viewer_id == r.troll_id]
     row = own[0] if own else max(rows, key=_freshness)
-    return sg.no.stringify(row), row.troll
+    capas = []
+    for c in sorted(row.troll_privates_capas or [], key=lambda c: (c.metacapa_id or 0, c.niv or 0)):
+        if c.nom is None:
+            continue
+        try:
+            values = c.values
+        except Exception:
+            values = None
+        capas.append({'type': c.type, 'nom': c.nom, 'niv': c.niv, 'percent': c.percent, 'values': values or None})
+    return sg.no.stringify(row), row.troll, capas

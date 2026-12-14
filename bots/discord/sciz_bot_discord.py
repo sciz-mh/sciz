@@ -182,9 +182,9 @@ def db_troll_fiche(channel_id, troll_id):
     if not coteries:
         return False
     for coterie in coteries:
-        text, troll = troll_lookup.troll_fiche(coterie, troll_id)
+        text, troll, capas = troll_lookup.troll_fiche(coterie, troll_id)
         if text:
-            return text, (troll.blason_uri or None), troll.link
+            return text, (troll.blason_uri or None), troll.link, capas
     return None
 
 # DISCORD
@@ -470,24 +470,30 @@ async def slash_bestiaire(interaction: discord.Interaction, monstre: str):
         return
     await interaction.followup.send(embed=bestiaire_embed(text))
 
-# Fiche trõll : lignes de la fiche texte SCIZ (gabarit TrollPrivate) rangées par rubrique
-TROLL_INLINE = ('Race', 'Niveau', 'Points de vie', 'PA', 'DLA', 'Fatigue', 'Concentration', 'Position')
+# Fiche trõll : lignes de la fiche texte SCIZ (gabarit TrollPrivate) rangées par rubrique,
+# compétences et sortilèges lus directement dans les données (troll_lookup)
+TROLL_HEAD = ('Points de vie', 'PA', 'DLA', 'Fatigue', 'Concentration', 'Position')
 TROLL_CARACS = ('PdV', 'Attaque', 'Esquive', 'Réflexe/Stabilité', 'Dégâts', 'Régénération', 'Armure', 'Vue',
                 'Maitrise Magique', 'Résistance Magique', 'Corpulence', 'Agilité', 'PI')
-TROLL_TOUR = ('Durée normale du tour', 'Bonus/Malus sur la durée', 'Augmentation due aux blessures',
-              'Poids de l\'équipement', 'Durée du prochain tour')
-SKILL_RE = re.compile(r'^(.+?) (\d+)% \(Niveau (\d+)\)(?: \((.*)\))?$')
+TROLL_TOUR = {'Durée normale du tour': 'Durée normale', 'Bonus/Malus sur la durée': 'Bonus/malus',
+              'Augmentation due aux blessures': 'Blessures', 'Poids de l\'équipement': 'Équipement',
+              'Durée du prochain tour': 'Prochain tour'}
+TROLL_DATES = (('Vu le ', 'Vu le '), ('Mis à jour (SP4) le ', 'Profil mis à jour le '),
+               ('Mis à jour (Evénement) le ', 'Dernier événement le '))
+SKILL_LINE_RE = re.compile(r'^.+? \d+% \(Niveau \d+\)')
 
 def _label(line):
-    for sep in (' : ', ' '):
-        if sep in line:
-            return line.split(sep, 1)
-    return line, ''
+    """« Libellé : valeur », ou « Libellé valeur » (« Niveau 52 », « DLA 18h35 | ~04h59 », « PI 8/2220 »)."""
+    if ' : ' in line:
+        return line.split(' : ', 1)
+    head, _, rest = line.partition(' ')
+    return head, rest
 
 def _chunks(lines, limit=1024):
     out, cur = [], ''
     for l in lines:
-        if len(cur) + len(l) + 1 > limit:
+        l = l[:limit]
+        if cur and len(cur) + len(l) + 1 > limit:
             out.append(cur)
             cur = ''
         cur += ('\n' if cur else '') + l
@@ -495,62 +501,80 @@ def _chunks(lines, limit=1024):
         out.append(cur)
     return out
 
-def troll_embed(text, blason, link):
+def capa_lines(capas):
+    """Une ligne par capacité, ses niveaux regroupés :
+    « Pistage : 90 % (portée H 116, portée V 58) », « Insultes : niv. 1 90 %, niv. 2 82 % »."""
+    grouped = []
+    for c in capas:
+        if grouped and grouped[-1]['nom'] == c['nom']:
+            grouped[-1]['levels'].append(c)
+        else:
+            grouped.append({'nom': c['nom'], 'type': c['type'], 'levels': [c]})
+    lines = {'Compétence': [], 'Sortilège': []}
+    for g in grouped:
+        pct = lambda c: (str(c['percent']) + ' %') if c['percent'] is not None else '?'
+        if len(g['levels']) == 1:
+            txt = g['nom'] + ' : ' + pct(g['levels'][0])
+        else:
+            txt = g['nom'] + ' : ' + ', '.join('niv. ' + str(c['niv']) + ' ' + pct(c) for c in g['levels'])
+        values = next((c['values'] for c in reversed(g['levels']) if c['values']), None)
+        if values:
+            txt += ' (' + re.sub(r'\s*;\s*', ', ', values).strip() + ')'
+        lines['Sortilège' if g['type'] == 'Sortilège' else 'Compétence'].append(txt)
+    return lines
+
+def troll_embed(text, blason, link, capas):
     lines = [l.strip() for l in text.split('\n') if l.strip()]
     title = lines.pop(0) if lines else 'Trõll'
     embed = discord.Embed(title=title[:256], url=link or None, colour=0x8c2f39)
     if blason and blason.startswith('http'):
         embed.set_thumbnail(url=blason)
-    caracs, tour, skills, footer = [], [], [], []
+    head, caracs, tour, dates, desc = [], [], [], [], []
     for line in lines:
+        if SKILL_LINE_RE.match(line):
+            continue  # compétences et sortilèges : lus dans les données
+        date = next((new + line[len(old):] for old, new in TROLL_DATES if line.startswith(old)), None)
+        if date:
+            dates.append(date)
+            continue
         label, value = _label(line)
-        m = SKILL_RE.match(line)
-        if m:
-            # Une ligne par compétence : « **Insultes** 90 % · niv. 2 : 90 % · niv. 3 : 38 % — détail »
-            nom, pct, niv, detail = m.groups()
-            if skills and skills[-1][0] == nom:
-                skills[-1][1].append((niv, pct))
-                skills[-1][2] = detail or skills[-1][2]
-            else:
-                skills.append([nom, [(niv, pct)], detail])
-        elif line.startswith(('Vu le', 'Mis à jour')):
-            footer.append(line)
-        elif label in TROLL_INLINE or line.startswith(('DLA ', 'Niveau ', 'Concentration ')):
+        value = value.strip()
+        if not value:
+            continue
+        if label == 'Race':
+            desc.insert(0, value)
+        elif label == 'Niveau':
+            desc.append('niveau ' + value)
+        elif label in TROLL_HEAD:
             if label == 'Position':
                 value = value.replace(' | ', ' · ')
             elif label == 'DLA':
-                value = value.replace(' | ~', ' · suivante ~')
-            embed.add_field(name=label, value=(value or '-')[:1024], inline=True)
-        elif label in TROLL_CARACS or line.startswith('PI '):
-            caracs.append(line if not line.startswith('PI ') else 'PI : ' + line[3:])
+                value = value.replace(' | ~', '\nsuivante ~')
+            elif label == 'Concentration':
+                value = value.split(' ')[0]
+            head.append((label, value))
+        elif label in TROLL_CARACS:
+            caracs.append((label, value))
         elif label in TROLL_TOUR:
-            tour.append(line)
+            tour.append(TROLL_TOUR[label] + ' : ' + value)
         # le reste (bonus orphelins « +0/+0 »…) est ignoré
-    if caracs:
-        width = max(len(_label(c)[0]) for c in caracs)
-        block = '\n'.join(_label(c)[0].ljust(width) + ' : ' + _label(c)[1] for c in caracs)
-        value = '```\n' + block + '\n```'
-        if len(value) > 1024:  # jamais un bloc de code coupé en deux
-            value = '\n'.join(caracs)[:1024]
-        embed.add_field(name='Caractéristiques', value=value, inline=False)
+    if desc:
+        embed.description = ' · '.join(desc)
+    for label, value in head + caracs:
+        embed.add_field(name=label, value=value[:1024], inline=True)
     if tour:
-        embed.add_field(name='Tour', value='\n'.join(tour)[:1024], inline=False)
-    if skills:
-        def skill_line(nom, levels, detail):
-            txt = ' · '.join((pct + ' %') if i == 0 else ('niv. ' + niv + ' : ' + pct + ' %') for i, (niv, pct) in enumerate(levels))
-            return '**' + nom + '** ' + txt + (' — ' + detail if detail else '')
-        parts = _chunks([skill_line(*sk) for sk in skills])
-        budget = 5600 - len(embed)
+        embed.add_field(name='Durée du tour', value='\n'.join(tour)[:1024], inline=False)
+    budget = 5800 - len(embed) - sum(len(d) + 1 for d in dates)
+    for kind, title_ in (('Compétence', 'Compétences'), ('Sortilège', 'Sortilèges')):
+        parts = _chunks(capa_lines(capas)[kind])
         for i, part in enumerate(parts):
-            name = 'Compétences et sorts' if i == 0 else '\u200b'
-            if len(embed.fields) >= 24 or len(part) + len(name) > budget:
-                rest = sum(p.count('\n') + 1 for p in parts[i:])
-                embed.add_field(name='\u200b', value='… et ' + str(rest) + ' autres', inline=False)
+            name = title_ if i == 0 else title_ + ' (suite)'
+            if len(embed.fields) >= 25 or len(part) + len(name) > budget:
                 break
             embed.add_field(name=name, value=part, inline=False)
             budget -= len(part) + len(name)
-    if footer:
-        embed.set_footer(text=' · '.join(footer)[:2048])
+    if dates:
+        embed.set_footer(text='\n'.join(dates)[:2048])
     return embed
 
 async def autocomplete_troll(interaction: discord.Interaction, current: str):
