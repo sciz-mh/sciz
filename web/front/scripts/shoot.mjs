@@ -20,7 +20,6 @@ const SCENARIOS = {
   'coterie-integrations': { path: '/coteries/2', wait: '.coterie-detail', act: async (p) => { await p.getByRole('tab', { name: /Intégrations/ }).click(); await p.waitForTimeout(500) } },
   invitation: { path: '/coteries/4', wait: '.coterie-detail' },
   'bestiaire-result': { path: '/bestiaire', act: async (p) => { await p.locator('.search input').fill('gobelin'); await p.waitForTimeout(900); await p.locator('.v-overlay .v-list-item').first().click(); await p.waitForTimeout(900) } },
-  format: { path: '/coteries/2', wait: '.coterie-detail', act: async (p) => { await p.getByRole('tab', { name: /Intégrations/ }).click(); await p.getByRole('button', { name: 'Options Discord' }).click(); await p.getByText('Format des notifications…').click(); await p.waitForTimeout(600); const combat = p.locator('.v-list-item', { hasText: 'Combats' }); if (await combat.count()) await combat.first().click(); else { await p.getByLabel('Section').click({ force: true }); await p.waitForTimeout(400); await p.getByRole('option', { name: 'Combats' }).click() } await p.waitForTimeout(500) } },
   profil: { path: '/profil', wait: '.profil' },
   notfound: { path: '/nimporte-quoi', auth: false },
 }

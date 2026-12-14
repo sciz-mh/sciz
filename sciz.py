@@ -99,11 +99,6 @@ class SCIZ:
 
     # Test
     def test(self):
-        ### Reset formats
-        #hooks = sg.db.session.query(Hook).all()
-        #for hook in hooks:
-        #    hook.format = sg.format
-        #    sg.db.upsert(hook)
         ### Fix mh_api_keys with whitespaces
         #users = sg.db.session.query(User).all()
         #for user in users:

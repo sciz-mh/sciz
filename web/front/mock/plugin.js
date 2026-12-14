@@ -1,6 +1,6 @@
 // Fausse API SCIZ pour le développement : `npm run dev:mock`.
 // Reproduit les routes et les formats de web/server.py avec les données inventées de mock/data.js.
-import { db, ME, TROLLS, MAISONNEE, OTHERS, troll, activeMembers, formatUi, MOB_LIST, bestiaire, CALLS, httpDate, parisWall, maybeNewEvent } from './data.js'
+import { db, ME, TROLLS, MAISONNEE, OTHERS, troll, activeMembers, MOB_LIST, bestiaire, CALLS, httpDate, parisWall, maybeNewEvent } from './data.js'
 
 const b64url = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')
 function fakeJwt (t) {
@@ -129,9 +129,6 @@ const routes = [
     }
     return [401, { message: 'Autorisation requise' }]
   }],
-  ['GET', /^\/hook\/format\/(\d+)$/, (req, res, [id]) => [200, { format: JSON.stringify(db.formats[id] || formatUi) }]],
-  ['POST', /^\/hook\/format\/(\d+)$/, (req, res, [id], body) => { db.formats[id] = body; return [200, { message: 'Format sauvegardé !' }] }],
-  ['DELETE', /^\/hook\/format\/(\d+)$/, (req, res, [id]) => { delete db.formats[id]; return [200, { message: 'Configuration réinitialisée' }] }],
 
   // Profil
   ['GET', /^\/profil$/, () => [200, db.profil]],

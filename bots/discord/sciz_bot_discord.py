@@ -111,7 +111,7 @@ def db_pending_events(hook_id):
     ).order_by(asc(Event.time)).all()
     for event in events:
         if event.owner_id in users_id_propagation:
-            info['events'].append({'id': event.id, 'message': sg.no.stringify(event, hook.format), 'skip': False})
+            info['events'].append({'id': event.id, 'message': sg.no.stringify(event, sg.no.format_for(hook.type)), 'skip': False})
         else:
             # pas de propagation vers les hooks pour ce membre : consommé sans envoi (comme trigger())
             info['events'].append({'id': event.id, 'message': None, 'skip': True})

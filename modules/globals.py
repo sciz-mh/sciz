@@ -124,7 +124,7 @@ CONF_FORMAT_ATTRS_PREFIX        = 'Préfixe'
 CONF_FORMAT_ATTRS_SUFFIX        = 'Suffixe'
 CONF_FORMAT_ATTRS_TIME          = 'Format temporel'
 CONF_FORMAT_ABREVIATIONS        = 'Abréviations'
-CONF_FORMAT_FILTRE              = 'Filtres'
+CONF_FORMAT_INTEGRATIONS        = 'Intégrations'
 
 # FORMULA SECTION
 CONF_FORMULA_TEXT               = 'Texte'

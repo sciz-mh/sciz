@@ -95,9 +95,6 @@ export const getInvitableUsers = (coterieId) => get('/users/' + coterieId)
 
 // HOOKS
 export const renewHook = (id) => post('/hook/renew/' + id)
-export const getFormat = (id) => get('/hook/format/' + id)
-export const saveFormat = (id, format) => post('/hook/format/' + id, format)
-export const resetFormat = (id) => del('/hook/format/' + id)
 
 // ÉVÉNEMENTS
 // lastTime : horodatage (ms epoch) ; revert = événements antérieurs à lastTime, sinon postérieurs

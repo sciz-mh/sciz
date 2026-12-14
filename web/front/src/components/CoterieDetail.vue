@@ -184,7 +184,6 @@
                     <v-btn v-bind="p" icon variant="text" size="small" :aria-label="'Options ' + h.type"><v-icon :icon="mdiDotsVertical" /></v-btn>
                   </template>
                   <v-list density="comfortable">
-                    <v-list-item :prepend-icon="mdiTuneVariant" title="Format des notifications…" @click="formatHook = h" />
                     <v-list-item :prepend-icon="mdiKeyChange" title="Régénérer le jeton…" base-color="error" @click="regenHook = h" />
                   </v-list>
                 </v-menu>
@@ -210,7 +209,6 @@
     </template>
 
     <!-- Dialogues -->
-    <FormatEditor :model-value="!!formatHook" :hook="formatHook" :coterie="coterie" @update:model-value="formatHook = null" />
 
     <ConfirmDialog
       :model-value="!!regenHook"
@@ -240,13 +238,12 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import {
   mdiShieldCrownOutline, mdiShieldOffOutline, mdiAccountMultipleOutline, mdiDotsVertical, mdiExitRun, mdiTrashCanOutline,
   mdiEmailOpenHeartOutline, mdiBat, mdiCardAccountDetailsOutline, mdiEyeOutline, mdiBroadcast, mdiInformationOutline, mdiAccountRemoveOutline,
-  mdiClockOutline, mdiOpenInNew, mdiContentCopy, mdiTuneVariant, mdiKeyChange, mdiKeyPlus,
+  mdiClockOutline, mdiOpenInNew, mdiContentCopy, mdiKeyChange, mdiKeyPlus,
 } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
 import ShareSwitch from './ShareSwitch.vue'
 import ShareIcon from './ShareIcon.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
-import FormatEditor from './FormatEditor.vue'
 import { getPartages, getInvitableUsers, setGroup, acceptInvite, declineInvite, deleteOwnShare, deleteGroup, renewHook } from '../lib/api'
 import { session } from '../lib/session'
 import { copyText, notify } from '../lib/notify'
@@ -294,7 +291,6 @@ const invitableLoading = ref(false)
 const draft = reactive({ nom: '', blason_uri: '', desc: '' })
 const savedIdentity = ref('')
 const excludeTarget = ref(null)
-const formatHook = ref(null)
 const regenHook = ref(null)
 const leaveDialog = ref(false)
 const deleteDialog = ref(false)

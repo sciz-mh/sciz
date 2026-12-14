@@ -164,19 +164,6 @@ await step('Coteries : nommer un administrateur', async () => {
   await row.getByText('Admin', { exact: true }).waitFor()
 })
 
-await step('Coteries : éditeur de format (ajout d\'un filtre)', async () => {
-  await page.getByRole('tab', { name: /Intégrations/ }).click()
-  await page.getByRole('button', { name: 'Options Discord' }).click()
-  await page.getByText('Format des notifications…').click()
-  await page.getByPlaceholder('Nouveau filtre…').fill('Gowap')
-  await page.getByRole('button', { name: 'Ajouter le filtre' }).click()
-  await page.getByRole('button', { name: 'Enregistrer' }).last().click()
-  await toast(page, 'Format sauvegardé')
-  await page.locator('.v-list-item', { hasText: 'Combats' }).click()
-  await page.getByText('Gabarit de la notification').waitFor()
-  await page.getByRole('button', { name: 'Fermer' }).first().click()
-})
-
 await step('Coteries : accepter une invitation', async () => {
   await page.goto(BASE + '/coteries/4')
   await page.getByText('Vous êtes invité').waitFor()

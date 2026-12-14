@@ -20,12 +20,12 @@ from classes.lieu_portail import Portail
 from classes.lieu_piege import Piege
 from classes.being import Being
 from classes.being_troll_private import TrollPrivate
-from sqlalchemy import Column, Integer, String, Text, ForeignKey, JSON, UniqueConstraint, asc, or_, and_
+from sqlalchemy import Column, Integer, String, Text, ForeignKey, UniqueConstraint, asc, or_, and_
 from sqlalchemy.orm.exc import NoResultFound
 from sqlalchemy.orm import relationship, aliased
 from sqlalchemy.sql.functions import ReturnTypeFromArgs
 
-import copy, requests, json, datetime
+import requests, json, datetime
 import modules.globals as sg
 
 # CLASS DEFINITION
@@ -43,8 +43,6 @@ class Hook(sg.sqlalchemybase):
     jwt = Column(Text)
     # Last event pushed
     last_event_id = Column(Integer, ForeignKey('event.id', ondelete='SET NULL'))
-    # JSON format
-    format = Column(JSON)
     # channel_id
     channel_id = Column(String(30), nullable=True)
 
@@ -54,51 +52,6 @@ class Hook(sg.sqlalchemybase):
     # SQL Table Mapping
     __tablename__ = 'hook'
     __table_args__ = (UniqueConstraint('coterie_id', 'type'), )
-
-    # Format <=> UI Vuetify JSON (Basically composed strings as tokens array)
-    @classmethod
-    def format2ui(cls, f, hat=True):
-        f = copy.deepcopy(f)
-        for key in f:
-            if (hat and any(k in key for k in ['Event', 'Private', 'Lieu', 'Portail', 'Piege'])) or (not hat and key not in ['Attribut']):
-                if isinstance(f[key], str):
-                    f[key] = sg.re_partition_multiple(f[key], r'{.+?}')
-                elif isinstance(f[key], dict):
-                    f[key] = Hook.format2ui(f[key], False)
-        return f
-
-    @classmethod
-    def ui2format(cls, ref, f, hat=True):
-        for key in ref:
-            if (hat and any(k in key for k in ['Event', 'Private', 'Lieu', 'Portail', 'Piege'])) or not hat:
-                if isinstance(f[key], (list, set, tuple)):
-                    f[key] = ' '.join(f[key])
-                elif isinstance(f[key], dict):
-                    f[key] = Hook.ui2format(ref[key], f[key], False)
-                else:
-                    f[key] = f[key]
-        return f
-
-    # Update format
-    def update_format(self, **kwargs):
-        try:
-            format = kwargs
-            # Filters check
-            if sg.CONF_FORMAT_FILTRE not in format:
-                format[sg.CONF_FORMAT_FILTRE] = []
-            if not isinstance(format[sg.CONF_FORMAT_FILTRE], list) and all(isinstance(filtre, str) for filtre in format[sg.CONF_FORMAT_FILTRE]):
-                delattr(format, sg.CONF_FORMAT_FILTRE)
-            # Abreviations check
-            if sg.CONF_FORMAT_ABREVIATIONS not in format:
-                format[sg.CONF_FORMAT_ABREVIATIONS] = {}
-            if not isinstance(format[sg.CONF_FORMAT_ABREVIATIONS], dict):
-                delattr(format, sg.CONF_FORMAT_ABREVIATIONS)
-            # Formats check
-            self.format = Hook.ui2format(sg.format, format)
-            # Format
-            return sg.db.upsert(self)
-        except Exception:
-            return None
 
     # Use the hook to get specific treasures
     def get_treasures_for(self, treasures_id):
@@ -318,7 +271,7 @@ class Hook(sg.sqlalchemybase):
         res = []
         for event in events:
             r = {'time': sg.format_time(event.time),
-                 'message': sg.no.stringify(event, self.format),
+                 'message': sg.no.stringify(event, sg.no.format_for(self.type)),
                  'owner_id': event.owner_id,
                  'owner_nom': event.owner_nom,
                  'icon': event.icon(),
@@ -365,7 +318,7 @@ class Hook(sg.sqlalchemybase):
         for event in events:
             max_id = max(event.id, max_id)
             if event.owner_id in users_id_withHookPropagation:
-                res.append({'id': event.id, 'message': sg.no.stringify(event, self.format)})
+                res.append({'id': event.id, 'message': sg.no.stringify(event, sg.no.format_for(self.type))})
         # Update the hook
         if max_id > 0 and self.last_event_id is not None and max_id > self.last_event_id:
             self.last_event_id = max_id

@@ -58,6 +58,13 @@ class Notifier:
             setattr(o, key, builded)
         return o
 
+    # Format des notifications d'un type d'intégration : le format commun, dont les sections listées
+    # sous « Intégrations: <type> » dans sciz_format.yaml remplacent les sections de même nom
+    @staticmethod
+    def format_for(hook_type):
+        over = (sg.format or {}).get(sg.CONF_FORMAT_INTEGRATIONS, {}).get(hook_type) or {}
+        return {**sg.format, **over} if over else sg.format
+
     # STRINGIFY (Do not change the naming of the 'o' parameter without changing it accordingly in the formats...)
     def stringify(self, o, json=None, filters=None, stringifyTrollCapa=True):
         notification = ''
@@ -72,10 +79,6 @@ class Notifier:
             if base.__name__ != 'Base':
                 sections.insert(0, base.__name__)
         for section in sections:
-            # Section absente du format d'un hook (type d'événement ajouté après sa création) : format par défaut
-            if section not in json and sg.format is not None and section in sg.format:
-                json = dict(json)
-                json[section] = sg.format[section]
             # Evaluate attributes
             attrs = json[section][sg.CONF_FORMAT_ATTRS]
             o = self.eval_attrs(o, attrs)

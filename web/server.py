@@ -610,38 +610,6 @@ def get_hook_mushrooms_for():
         return jsonify(mushrooms=hook.get_mushrooms_for(data.get('ids'))), 200
     return jsonify(message='Autorisation requise'), 401
 
-# HOOK FORMAT
-@webapp.route('/api/hook/format/<int:hook_id>', endpoint='get_hook_format', methods=('GET',))
-@user_jwt_check
-def get_hook_format(hook_id):
-    hook = sg.db.session.query(Hook).get(hook_id)
-    if hook is not None and hook.coterie.has_partage(get_jwt_identity(), True):
-        format = Hook.format2ui(hook.format) if hook.format is not None else Hook.format2ui(sg.format)
-        return jsonify(format=json.dumps(format)), 200
-    return jsonify(message='Autorisation requise'), 401
-
-@webapp.route('/api/hook/format/<int:hook_id>', endpoint='set_hook_format', methods=('POST',))
-@user_jwt_check
-def set_hook_format(hook_id):
-    hook = sg.db.session.query(Hook).get(hook_id)
-    if hook is not None and hook.coterie.has_partage(get_jwt_identity(), True):
-        data = request.get_json()
-        hook = hook.update_format(**data)
-        if hook is None:
-            return jsonify(message='Une erreur est survenue...'), 400
-        return jsonify(message='Format sauvegardé !'), 200
-    return jsonify(message='Autorisation requise'), 401
-
-@webapp.route('/api/hook/format/<int:hook_id>', endpoint='reset_hook_format', methods=('DELETE',))
-@user_jwt_check
-def reset_hook_format(hook_id):
-    hook = sg.db.session.query(Hook).get(hook_id)
-    if hook is not None and hook.coterie.has_partage(get_jwt_identity(), True):
-        hook.format = sg.format
-        sg.db.upsert(hook)
-        return jsonify(message='Configuration réinitialisée'), 200
-    return jsonify(message='Autorisation requise'), 401
-
 # MH CALL
 @webapp.route('/api/mh_sp_call/<string:script>', endpoint='mh_sp_call', methods=('POST',))
 @user_jwt_check

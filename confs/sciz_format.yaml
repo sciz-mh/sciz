@@ -1269,3 +1269,11 @@ followerEvent:
       Préfixe: '| N = '
       Attribut: '{o.pos_n}'
       Suffixe: ''
+
+# Formats par type d'intégration (Discord, Mountyzilla, Miaou, Hangouts).
+# Chaque section indiquée ici (ex. battleEvent) remplace la section de même nom ci-dessus, pour ce type seulement.
+Intégrations:
+  Discord: {}
+  Mountyzilla: {}
+  Miaou: {}
+  Hangouts: {}

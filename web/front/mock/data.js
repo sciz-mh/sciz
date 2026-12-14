@@ -1,9 +1,4 @@
 // Données de démonstration INVENTÉES pour le développement (aucune donnée réelle de joueur).
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
-import { dirname, join } from 'node:path'
-
-const here = dirname(fileURLToPath(import.meta.url))
 // Capacités spéciales, telles que stockées par SCIZ (effets séparés par |, espaces finaux compris)
 const CAPAS = [
   { capa_desc: 'Venin', capa_effet: 'PV  ', capa_tour: 2, capa_portee: 'Automatique' },
@@ -13,7 +8,6 @@ const CAPAS = [
   { capa_desc: 'Maladie', capa_effet: 'Dégâts | Régénération  ', capa_tour: 6, capa_portee: 'Au toucher' },
 ]
 
-export const formatUi = JSON.parse(readFileSync(join(here, 'format_ui.json'), 'utf8'))
 
 // Générateur pseudo-aléatoire déterministe
 let seed = 42
@@ -77,7 +71,6 @@ export const db = {
     4: [{ user_id: 104022, admin: true }, { user_id: ME.id, pending: true }],
   },
   hooks: { 1: hooksFor(1), 2: hooksFor(2), 3: hooksFor(3), 4: hooksFor(4, false) },
-  formats: {},
   profil: { sciz_mail: '104001.k3x9q2ab@sciz.fr', user_mail: 'grumf@example.org', session: 8, pwd_mh: '', max_sp_dyn: 4, max_sp_sta: 2, count_sp_dyn: 3, count_sp_sta: 0 },
   events: [],
 }
