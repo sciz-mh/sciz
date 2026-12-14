@@ -53,12 +53,15 @@
     </div>
 
     <!-- Filtres par type -->
-    <v-chip-group v-model="prefs.eventFilters" multiple :column="desktop" class="filters" selected-class="filter-on">
-      <v-chip v-for="t in EVENT_TYPES" :key="t.key" :value="t.key" variant="outlined" size="small" filter :color="t.color">
-        {{ t.label }}
-      </v-chip>
-      <v-chip v-if="prefs.eventFilters.length" size="small" variant="text" :prepend-icon="mdiClose" @click="prefs.eventFilters = []">Tout afficher</v-chip>
-    </v-chip-group>
+    <div class="filters-row">
+      <v-chip-group v-model="prefs.eventFilters" multiple :column="desktop" class="filters" selected-class="filter-on">
+        <v-chip v-for="t in EVENT_TYPES" :key="t.key" :value="t.key" variant="outlined" size="small" filter :color="t.color">
+          {{ t.label }}
+        </v-chip>
+      </v-chip-group>
+      <!-- Hors du groupe : sinon le groupe le sélectionne comme un filtre de plus -->
+      <v-chip v-if="prefs.eventFilters.length" size="small" variant="text" :prepend-icon="mdiClose" class="show-all" @click="prefs.eventFilters = []">Tout afficher</v-chip>
+    </div>
 
     <!-- Nouveaux événements -->
     <v-slide-y-transition>
@@ -465,4 +468,7 @@ onBeforeUnmount(() => {
   .filters { margin-left: -12px; margin-right: -12px; padding: 0 8px; }
   .day-list { margin: 0 -4px; }
 }
+.filters-row { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 4px; }
+.filters-row .filters { flex: 0 1 auto; min-width: 0; }
+.show-all { margin-top: 4px; flex: 0 0 auto; }
 </style>
