@@ -1,7 +1,7 @@
 # Bot Discord pour SCIZ
 
 Envoie dans un canal Discord les événements d'une coterie SCIZ (toutes les 5 secondes)
-et répond aux requêtes `!sciz ...`.
+et répond aux commandes `/sciz ...`.
 
 Le bot lit directement la base SCIZ et réutilise le code de SCIZ (`/sciz/modules`, `/sciz/classes`).
 
@@ -26,7 +26,23 @@ PYTHONPATH=/sciz python3 sciz_bot_discord.py
 
 # Commandes
 
-- `!sciz ping` : test.
-- `!sciz register <jeton>` : associe au canal le hook Discord dont c'est le jeton (page Hooks de SCIZ).
-- `!sciz unregister` : dissocie tous les hooks associés au canal.
-- `!sciz <requête>` : requête SCIZ pour chaque coterie associée au canal.
+Commandes `/` (synchronisées avec Discord au démarrage du bot ; la première fois,
+elles peuvent mettre jusqu'à une heure à apparaître sur tous les serveurs) :
+
+- `/sciz register jeton:` : associe au salon le hook Discord dont c'est le jeton
+  (sciz.fr > Coteries > Intégrations). Réponse visible seulement par l'auteur.
+- `/sciz unregister` : dissocie tous les hooks associés au salon. Réservé aux membres
+  qui ont la permission « Gérer les salons ».
+- `/sciz requete texte:` : requête SCIZ (`help` pour la syntaxe) pour chaque coterie associée au salon.
+- `/sciz ping` : test.
+
+Le lien d'invitation doit inclure le scope `applications.commands` :
+`https://discord.com/oauth2/authorize?client_id=531898253210550281&scope=bot+applications.commands&permissions=3072`.
+Un serveur qui ne voit pas les commandes `/` doit réinviter le bot avec ce lien
+(sans le retirer : les salons associés sont conservés).
+
+Anciennes commandes, gardées pendant la transition : `!sciz ping`, `!sciz register <jeton>`,
+`!sciz unregister`, `!sciz <requête>`. Elles affichent une fois par salon un message invitant
+à passer aux commandes `/`. Quand elles seront retirées, l'intention privilégiée
+« Message Content » ne sera plus nécessaire (`intents.message_content` dans le code,
+et le réglage correspondant dans le portail développeur Discord).

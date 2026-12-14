@@ -251,14 +251,16 @@ const props = defineProps({
 })
 const emit = defineEmits(['changed', 'gone', 'create'])
 
-// Bot Discord : envoyer des messages (2048) + voir les salons (1024)
-const DISCORD_INVITE = 'https://discord.com/oauth2/authorize?client_id=531898253210550281&scope=bot&permissions=3072'
+// Bot Discord : voir les salons (1024) + envoyer des messages (2048), et ses commandes /
+const DISCORD_INVITE = 'https://discord.com/oauth2/authorize?client_id=531898253210550281&scope=bot+applications.commands&permissions=3072'
 const HOOKS = {
   Discord: {
-    desc: 'Les notifications de la coterie arrivent dans un salon Discord, et la commande !sciz permet d\'interroger SCIZ.',
-    steps: ['Invitez le bot SCIZ sur votre serveur.', 'Copiez la commande d\'enregistrement.', 'Collez-la dans le salon choisi.'],
-    copyLabel: 'Copier la commande',
-    copy: (jwt) => '!sciz register ' + jwt,
+    desc: 'Les notifications de la coterie arrivent dans un salon Discord, et la commande /sciz permet d\'interroger SCIZ.',
+    // On copie le jeton seul : une commande « /sciz register … » collée d'un bloc partirait
+    // comme un message ordinaire, visible de tout le salon.
+    steps: ['Invitez le bot SCIZ sur votre serveur.', 'Copiez le jeton.', 'Dans le salon choisi, tapez /sciz register et collez le jeton dans le champ « jeton ».'],
+    copyLabel: 'Copier le jeton',
+    copy: (jwt) => jwt,
   },
   Miaou: {
     desc: 'Les notifications de la coterie arrivent dans un salon Miaou.',

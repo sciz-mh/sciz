@@ -18,7 +18,7 @@ import jwt
 import sys, os, asyncio, codecs, datetime, traceback, concurrent.futures
 import yaml
 import discord
-from discord import Game, Intents
+from discord import Game, Intents, app_commands
 from discord.ext import commands
 
 # CONSTS
@@ -26,7 +26,7 @@ DEFAULT_CHARSET = 'utf-8'
 SCIZ_INTERVAL = 5                   # secondes entre deux tournées de notifications
 EVENTS_MAX_AGE = datetime.timedelta(hours=24)
 DISCORD_MAX_LEN = 2000              # limite Discord par message
-REQUEST_MAX_MESSAGES = 10           # nombre max de messages pour une réponse à !sciz <requête>
+REQUEST_MAX_MESSAGES = 10           # nombre max de messages pour une réponse à une requête
 CONF_FILE = 'sciz_discord.yaml'
 CONF_SCIZ = '../../confs/sciz_main.yaml'
 CONF_DISCORD_SECTION = 'discord'
@@ -129,7 +129,10 @@ def db_register(hook_id, token, channel_id):
         sql.text("update hook set channel_id=:c where id=:h and type=:t and jwt=:j"),
         {'c': str(channel_id), 'h': hook_id, 't': HOOK_TYPE, 'j': token})
     sg.db.session.commit()
-    return res.rowcount
+    if res.rowcount == 0:
+        return 0, None
+    hook = sg.db.session.get(Hook, hook_id)
+    return res.rowcount, (hook.coterie.nom if hook is not None and hook.coterie is not None else None)
 
 def db_unregister(channel_id):
     res = sg.db.session.execute(
@@ -269,8 +272,140 @@ def _on_fetch_task_done(task):
     os._exit(1)
 
 
+# COMMANDES
+# Logique commune aux commandes / (recommandées) et aux anciennes commandes ! (transition).
+
+MSG_REGISTER_BAD = "Échec à l'enregistrement : jeton non reconnu. Copiez le jeton Discord depuis sciz.fr > Coteries > Intégrations."
+MSG_REGISTER_ERR = "Erreur à l'enregistrement du Hook, réessayez plus tard."
+MSG_NO_HOOK = "Aucune coterie n'est associée à ce salon. Utilisez /sciz register avec le jeton Discord de la coterie."
+LEGACY_HINT = "Les commandes ! vont disparaître : utilisez désormais /sciz (tapez / pour voir les commandes)."
+
+async def do_register(channel_id, token):
+    """Renvoie (succès, message, nom de la coterie)."""
+    token = (token or '').strip()
+    try:
+        payload = jwt.decode(token, sg.conf[sg.CONF_WEB_SECTION][sg.CONF_WEB_SECRET],
+                             algorithms=['HS256'], options={'verify_sub': False})
+        hook_id = int(payload['identity'])
+    except (jwt.InvalidTokenError, KeyError, TypeError, ValueError):
+        log('register : code invalide, canal ' + str(channel_id))
+        return False, MSG_REGISTER_BAD, None
+    try:
+        n, coterie_nom = await run_db(db_register, hook_id, token, channel_id)
+    except Exception:
+        log('exception sur register, canal ' + str(channel_id), err=True)
+        traceback.print_exc()
+        return False, MSG_REGISTER_ERR, None
+    if n == 0:
+        log("échec à l'enregistrement du hook (jeton non reconnu), canal " + str(channel_id))
+        return False, MSG_REGISTER_BAD, None
+    log('Hook enregistré pour le canal ' + str(channel_id) + ', hook.id=' + str(hook_id))
+    return True, 'Hook enregistré pour le canal', coterie_nom
+
+async def do_unregister(channel_id):
+    try:
+        n = await run_db(db_unregister, channel_id)
+    except Exception:
+        log('exception sur unregister, canal ' + str(channel_id), err=True)
+        traceback.print_exc()
+        return 'Erreur à la suppression du Hook'
+    if n > 0:
+        log('suppression channel ' + str(channel_id))
+        return 'Hook supprimé pour ce canal' if n == 1 else str(n) + ' hooks supprimés pour ce canal'
+    log('échec à la suppression du hook (aucun hook), canal ' + str(channel_id))
+    return 'Échec à la suppression du Hook (inexistant ?)'
+
+async def do_request(channel_id, args):
+    """Renvoie la liste des messages à envoyer."""
+    try:
+        results = await run_db(db_request, channel_id, args)
+    except Exception:
+        log('exception dans la requête "' + args + '", canal ' + str(channel_id), err=True)
+        traceback.print_exc()
+        return ['Erreur au traitement de la commande ' + args]
+    if results is None:
+        log('pas de hook enregistré pour canal ' + str(channel_id) + ', cmde=' + args)
+        return [MSG_NO_HOOK]
+    messages = []
+    for coterie_id, text in results:
+        log('cmde ' + args + ' (coterie ' + str(coterie_id) + ') => ' + str(len(text)) + ' caractères')
+        chunks = split_message(text) or ['(réponse vide)']
+        if len(chunks) > REQUEST_MAX_MESSAGES:
+            chunks = chunks[:REQUEST_MAX_MESSAGES]
+            chunks.append('(réponse tronquée : affinez la requête)')
+        messages.extend(chunks)
+    return messages
+
+
+# COMMANDES /
+sciz_group = app_commands.Group(name='sciz', description='SCIZ : notifications et requêtes MountyHall', guild_only=True)
+
+@sciz_group.command(name='register', description='Associer ce salon à une coterie SCIZ')
+@app_commands.describe(jeton='Jeton Discord de la coterie (sciz.fr > Coteries > Intégrations)')
+async def slash_register(interaction: discord.Interaction, jeton: str):
+    # Réponse visible seulement par l'auteur : le jeton n'apparaît jamais dans le salon
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    ok, message, coterie_nom = await do_register(interaction.channel_id, jeton)
+    if not ok:
+        await interaction.followup.send(message, ephemeral=True)
+        return
+    nom = coterie_nom or 'la coterie'
+    # Message public : annonce au salon, et vérifie que le bot peut y écrire
+    try:
+        await interaction.channel.send('Ce salon reçoit maintenant les notifications de **' + nom + '**.')
+    except discord.HTTPException:
+        await interaction.followup.send('Hook enregistré pour **' + nom + "**, mais SCIZ n'a pas le droit d'écrire dans ce salon : "
+                                        "donnez-lui les permissions « Voir le salon » et « Envoyer des messages ».", ephemeral=True)
+        return
+    await interaction.followup.send('Hook enregistré pour **' + nom + '**.', ephemeral=True)
+
+@sciz_group.command(name='unregister', description='Ne plus recevoir les notifications SCIZ dans ce salon')
+@app_commands.checks.has_permissions(manage_channels=True)
+async def slash_unregister(interaction: discord.Interaction):
+    await interaction.response.defer(thinking=True)
+    await interaction.followup.send(await do_unregister(interaction.channel_id))
+
+@sciz_group.command(name='requete', description='Interroger SCIZ (tapez « help » pour la syntaxe)')
+@app_commands.describe(texte='Par exemple : %troll:Nom, %mob:Gobelin, %bestiaire:Gobelin, help')
+async def slash_requete(interaction: discord.Interaction, texte: str):
+    await interaction.response.defer(thinking=True)
+    messages = await do_request(interaction.channel_id, texte.strip())
+    try:
+        for message in messages:
+            await interaction.followup.send(message)
+    except discord.HTTPException as e:
+        log("échec d'envoi de la réponse (" + str(e) + '), canal ' + str(interaction.channel_id), err=True)
+
+@sciz_group.command(name='ping', description='Vérifier que SCIZ répond')
+async def slash_ping(interaction: discord.Interaction):
+    log('command PROCESSED from discord /sciz ping')
+    await interaction.response.send_message('pong', ephemeral=True)
+
+@sciz_group.error
+async def sciz_group_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
+    if isinstance(error, app_commands.MissingPermissions):
+        text = 'Réservé aux membres qui peuvent gérer les salons.'
+    else:
+        log('erreur de commande / : ' + repr(error), err=True)
+        text = 'Erreur au traitement de la commande.'
+    try:
+        if interaction.response.is_done():
+            await interaction.followup.send(text, ephemeral=True)
+        else:
+            await interaction.response.send_message(text, ephemeral=True)
+    except discord.HTTPException:
+        pass
+
+
 class ScizBot(commands.Bot):
     async def setup_hook(self):
+        self.tree.add_command(sciz_group)
+        try:
+            synced = await self.tree.sync()
+            log('commandes / synchronisées : ' + ', '.join(c.name for c in synced))
+        except Exception:
+            log('échec de synchronisation des commandes /', err=True)
+            traceback.print_exc()
         self.sciz_task = asyncio.create_task(sciz_fetch_events(SCIZ_INTERVAL))
         self.sciz_task.add_done_callback(_on_fetch_task_done)
 
@@ -291,14 +426,16 @@ if __name__ == '__main__':
     sg.db = SqlHelper('botDiscord')
 
     # Bot
+    # message_content ne sert qu'aux anciennes commandes ! : à retirer avec elles
     intents = Intents.default()
     intents.message_content = True
     bot = ScizBot(command_prefix=conf_discord[CONF_DISCORD_PREFIX], intents=intents)
+    legacy_hinted = set()   # salons déjà prévenus de la fin des commandes !
 
     @bot.event
     async def on_ready():
         await bot.change_presence(activity=Game(name='Mountyhall'))
-        log('Logged in as ' + bot.user.name)
+        log('Logged in as ' + bot.user.name + ' (' + str(len(bot.guilds)) + ' serveurs)')
 
     @bot.event
     async def on_command_error(ctx, error):
@@ -306,83 +443,37 @@ if __name__ == '__main__':
             return  # préfixe partagé avec d'autres bots
         log('erreur de commande : ' + repr(error), err=True)
 
+    # Anciennes commandes ! (transition)
     @bot.command(name='sciz')
     async def sciz_command(ctx, *args):
         args = ' '.join(args).strip()
         channel_id = ctx.message.channel.id
+        hint = None
+        if channel_id not in legacy_hinted:
+            legacy_hinted.add(channel_id)
+            hint = LEGACY_HINT
 
-        # ping
         if args == 'ping':
             log('command PROCESSED from discord ' + args)
-            await ctx.send('pong')
-            return
+            messages = ['pong']
+        elif args == 'unregister':
+            messages = [await do_unregister(channel_id)]
+        elif args.startswith('register '):
+            ok, message, coterie_nom = await do_register(channel_id, args[len('register '):])
+            messages = [message]
+            if ok:
+                hint = ('Astuce : avec /sciz register, le jeton n\'apparaît plus dans le salon. '
+                        'Pensez à supprimer votre message ci-dessus, qui le contient.')
+        else:
+            messages = await do_request(channel_id, args)
 
-        # unregister (dissocie tous les hooks du canal, comme avant)
-        if args == 'unregister':
-            try:
-                n = await run_db(db_unregister, channel_id)
-            except Exception:
-                log('exception sur unregister, canal ' + str(channel_id), err=True)
-                traceback.print_exc()
-                await ctx.send('Erreur à la suppression du Hook')
-                return
-            if n > 0:
-                await ctx.send('Hook supprimé pour ce canal')
-                log('suppression channel ' + str(channel_id))
-            else:
-                await ctx.send('Échec à la suppression du Hook (inexistant ?)')
-                log('échec à la suppression du hook (aucun hook), canal ' + str(channel_id))
-            return
-
-        # register <jwt>
-        if args.startswith('register '):
-            token = args[len('register '):].strip()
-            try:
-                payload = jwt.decode(token, sg.conf[sg.CONF_WEB_SECTION][sg.CONF_WEB_SECRET],
-                                     algorithms=['HS256'], options={'verify_sub': False})
-                hook_id = int(payload['identity'])
-            except (jwt.InvalidTokenError, KeyError, TypeError, ValueError):
-                log('register : code invalide, canal ' + str(channel_id))
-                await ctx.send("Échec à l'enregistrement du Hook (mauvais code ?)")
-                return
-            try:
-                n = await run_db(db_register, hook_id, token, channel_id)
-            except Exception:
-                log('exception sur register, canal ' + str(channel_id), err=True)
-                traceback.print_exc()
-                await ctx.send("Erreur à l'enregistrement du Hook")
-                return
-            if n > 0:
-                await ctx.send('Hook enregistré pour le canal')
-                log('Hook enregistré pour le canal ' + str(channel_id) + ', hook.id=' + str(hook_id))
-            else:
-                await ctx.send("Échec à l'enregistrement du Hook (mauvais code ?)")
-                log("échec à l'enregistrement du hook (jeton non reconnu), canal " + str(channel_id))
-            return
-
-        # requête
+        if hint:
+            messages.append('_' + hint + '_')
         try:
-            results = await run_db(db_request, channel_id, args)
-        except Exception:
-            log('exception dans la requête "' + args + '", canal ' + str(channel_id), err=True)
-            traceback.print_exc()
-            await ctx.send('Erreur au traitement de la commande ' + args)
-            return
-        if results is None:
-            log('pas de hook enregistré pour canal ' + str(channel_id) + ', cmde=' + args)
-            await ctx.send('Pas de hook enregistré pour ce canal')
-            return
-        for coterie_id, text in results:
-            log('cmde ' + args + ' (coterie ' + str(coterie_id) + ') => ' + str(len(text)) + ' caractères')
-            chunks = split_message(text) or ['(réponse vide)']
-            if len(chunks) > REQUEST_MAX_MESSAGES:
-                chunks = chunks[:REQUEST_MAX_MESSAGES]
-                chunks.append('(réponse tronquée : affinez la requête)')
-            try:
-                for chunk in chunks:
-                    await ctx.send(chunk)
-            except discord.HTTPException as e:
-                log('échec d\'envoi de la réponse (' + str(e) + '), canal ' + str(channel_id), err=True)
+            for message in messages:
+                await ctx.send(message)
+        except discord.HTTPException as e:
+            log('échec d\'envoi de la réponse (' + str(e) + '), canal ' + str(channel_id), err=True)
 
     # Lancement
     try:
