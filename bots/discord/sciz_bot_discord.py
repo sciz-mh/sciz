@@ -689,7 +689,7 @@ def coterie_line(r, now):
     if now or nxt:
         line += '\n  ↳ BM : ' + (fmt(now) or 'aucun')
         if nxt != now:
-            line += '\n  ↳ À la prochaine DLA : ' + (fmt(nxt) or 'aucun')
+            line += '\n  ↳ Prochain tour : ' + (fmt(nxt) or 'aucun')
     return line
 
 def _group_bms(bms):
