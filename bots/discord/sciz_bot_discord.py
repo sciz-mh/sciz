@@ -683,8 +683,6 @@ def coterie_line(r, now):
         parts.append('Conc. ' + str(r['concentration']) + ' %')
     if r['states']:
         parts.append(', '.join(r['states']))
-    if r['sp4'] is not None and now - r['sp4'] > datetime.timedelta(days=1):
-        parts.append('profil du ' + _day(r['sp4'], now))
     line = ' · '.join(parts)
     for key, label in (('en_cours', 'BM en cours'), ('a_venir', 'BM à venir')):
         bms = (r.get('bms') or {}).get(key) or []
