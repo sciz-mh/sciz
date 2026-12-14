@@ -1,6 +1,12 @@
 ---
 ### Format configuration for SCIZ ###
 
+# Réécritures appliquées après les abréviations : [expression régulière, remplacement], dans l'ordre
+Réécritures:
+  - ['X\s*=\s*(-?\d+)\s*\|?\s*Y\s*=\s*(-?\d+)\s*\|?\s*N\s*=\s*(-?\d+)', '\1/\2/\3']   # position X/Y/N
+  - ['\b(\d+)\s+tours?\b', '\1 t.']                                                    # « 2 tours » → « 2 t. »
+  - ['(\w)\(e\)', '\1e']                                                               # « esquivé(e) » → « esquivée »
+
 Abréviations:
   # Abréviations de la Mountypedia (Mountyhall/Abreviations), appliquées aux notifications et à la Volière.
   # Insensible à la casse, aux accents de É/E et à l'apostrophe ; expression entière seulement.

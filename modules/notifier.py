@@ -129,6 +129,8 @@ class Notifier:
             notification = re.sub(r'\n$', '', notification) # Delete last lineseparator
             # Apply abbreviations
             notification = self.abbreviate(notification, json.get(sg.CONF_FORMAT_ABREVIATIONS) or {})
+            for pattern, repl in json.get('Réécritures') or []:
+                notification = re.sub(pattern, repl, notification)
         # If we are stringifying a Troll, then stringify its capas
         if isinstance(o, TrollPrivate) and stringifyTrollCapa:
             for capa in o.troll_privates_capas:
