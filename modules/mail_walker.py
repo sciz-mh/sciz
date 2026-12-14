@@ -52,6 +52,16 @@ class MailWalker:
         if (n > 0):
             sg.logger.info('deleted %d mail(s) dans %s pour %s (%d)', n, subdir, user.nom, user.id)
 
+    # Heure MH d'un mail, pour le tri : une heure illisible ne doit pas bloquer toute la boîte du joueur
+    @staticmethod
+    def mh_time(match):
+        if match:
+            try:
+                return datetime.datetime.strptime(match.groupdict()['time'], '%d/%m/%Y %H:%M:%S')
+            except ValueError:
+                sg.logger.warning('Heure illisible dans un mail : %s' % match.groupdict()['time'][:60])
+        return datetime.datetime.now()
+
     # Walker routine
     def walk(self):
         try:
@@ -76,7 +86,7 @@ class MailWalker:
             parsed_mails = [(file_path, self.mp.parse_mail(mail)) for (file_path, mail) in actual_mails]
             # Then re-sort by MH date, then by remaining life points (multiple events at same time)
             parsed_mails_with_attrs = [(n, s, b, f, h, self.re_time.search(b) if b else None, self.re_vie.search(b) if b else None) for (n, (s, b, f, h)) in parsed_mails]
-            parsed_mails_with_attrs = [(n, s, b, f, h, datetime.datetime.strptime(t.groupdict()['time'], '%d/%m/%Y %H:%M:%S') if t else datetime.datetime.now(), int(v.groupdict()['vie']) if v else 0) for (n, s, b, f, h, t, v) in parsed_mails_with_attrs]
+            parsed_mails_with_attrs = [(n, s, b, f, h, self.mh_time(t), int(v.groupdict()['vie']) if v else 0) for (n, s, b, f, h, t, v) in parsed_mails_with_attrs]
             sorted_mails = sorted(parsed_mails_with_attrs, key=itemgetter(5, 6))
             sg.logger.info('%s mails parsed for user %s !' % (len(sorted_mails), sg.user.mail,))
             # Finally walk over the mails
