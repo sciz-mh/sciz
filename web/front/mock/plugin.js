@@ -1,0 +1,235 @@
+// Fausse API SCIZ pour le développement : `npm run dev:mock`.
+// Reproduit les routes et les formats de web/server.py avec les données inventées de mock/data.js.
+import { db, ME, TROLLS, MAISONNEE, OTHERS, troll, activeMembers, MOB_LIST, bestiaire, CALLS, httpDate, parisWall, maybeNewEvent } from './data.js'
+
+const b64url = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')
+function fakeJwt (t) {
+  const now = Math.floor(Date.now() / 1000)
+  return [b64url({ alg: 'HS256', typ: 'JWT' }), b64url({ identity: t.id, nom: t.nom, blason_uri: t.blason_uri, hook_type: 'USER', iat: now, exp: now + db.profil.session * 3600 }), 'mock-signature'].join('.')
+}
+let currentUser = ME
+
+const coterieOut = (c, withHooks) => {
+  const o = { ...c, mp_link: `https://games.mountyhall.com/mountyhall/Messagerie/MH_Messagerie.php?cat=3&dest=${activeMembers(c.id).join(',')}`, px_link: null }
+  if (withHooks) o.hooks = db.hooks[c.id] || []
+  return o
+}
+const partagesOf = (cid) => db.partages[cid] || []
+const myPartage = (cid) => partagesOf(cid).find((p) => p.user_id === currentUser.id && !p.end)
+const isAdmin = (cid) => !!(myPartage(cid) && myPartage(cid).admin && !myPartage(cid).pending)
+const entry = (p) => ({ partage: { ...p }, nom: troll(p.user_id)?.nom || '?', blason_uri: troll(p.user_id)?.blason_uri || null })
+
+const routes = [
+  ['GET', /^\/login$/, (req, res) => {
+    currentUser = ME
+    res.setHeader('Set-Cookie', `sciz_session=${fakeJwt(ME)}; Path=/; SameSite=Lax`)
+    res.statusCode = 302
+    res.setHeader('Location', '/voliere')
+    res.end()
+  }, { public: true, raw: true }],
+  ['POST', /^\/login_as\/(\d+)$/, (req, res, [id]) => {
+    const t = [ME, ...MAISONNEE].find((x) => x.id === +id)
+    if (!t) return [401, { message: 'Autorisation requise' }]
+    currentUser = t
+    res.setHeader('Set-Cookie', `sciz_session=${fakeJwt(t)}; Path=/; SameSite=Lax`)
+    return [200, {}]
+  }],
+  ['GET', /^\/maisonnee$/, () => [200, { maisonnee: [ME, ...MAISONNEE].filter((t) => t.id !== currentUser.id) }]],
+
+  // Coteries
+  ['GET', /^\/groups(\/.*)?$/, (req, res, [path = '']) => {
+    const mine = db.coteries.filter((c) => myPartage(c.id))
+    const perso = mine.find((c) => !c.grouped) || db.coteries[0]
+    const actifs = mine.filter((c) => c.grouped && !myPartage(c.id).pending)
+    const invites = path.includes('withinvites') ? mine.filter((c) => c.grouped && myPartage(c.id).pending) : []
+    const wh = path.includes('withhooks')
+    return [200, { coterie_perso: coterieOut(perso, wh), coteries: actifs.map((c) => coterieOut(c, wh)), invitations: invites.map((c) => coterieOut(c, wh)) }]
+  }],
+  ['GET', /^\/shares\/(\d+)$/, (req, res, [id]) => {
+    const list = partagesOf(+id).filter((p) => !p.end)
+    if (!myPartage(+id)) return [401, { message: 'Autorisation requise' }]
+    return [200, {
+      admins: list.filter((p) => p.admin && !p.pending).map(entry),
+      users: list.filter((p) => !p.admin && !p.pending).map(entry),
+      pending: list.filter((p) => p.pending).map(entry),
+    }]
+  }],
+  ['GET', /^\/users\/(\d+)$/, (req, res, [id]) => {
+    const inside = new Set(partagesOf(+id).filter((p) => !p.end).map((p) => p.user_id))
+    return [200, [...TROLLS, ...OTHERS].filter((t) => t.id !== currentUser.id && !inside.has(t.id))]
+  }],
+  ['POST', /^\/group\/create$/, (req, res, m, body) => {
+    const id = Math.max(...db.coteries.map((c) => c.id)) + 1
+    db.coteries.push({ id, nom: body.nom, desc: body.desc, blason_uri: body.blason_uri, grouped: true })
+    db.partages[id] = [{ id: Date.now(), coterie_id: id, user_id: currentUser.id, admin: true, pending: false, end: null, start: httpDate(parisWall()), sharingEvents: true, sharingProfile: true, sharingView: true, hookPropagation: true }]
+    db.hooks[id] = ['Discord', 'Miaou', 'Mountyzilla', 'Hangouts'].map((type, i) => ({ id: id * 10 + i, coterie_id: id, type, jwt: null, last_event_id: 0, format: null, channel_id: null }))
+    return [200, { message: 'Coterie créée' }]
+  }],
+  ['POST', /^\/group\/(\d+)$/, (req, res, [id], body) => {
+    const c = db.coteries.find((x) => x.id === +id)
+    const admin = isAdmin(+id)
+    if (admin) for (const k of ['nom', 'desc', 'blason_uri']) if (body[k] != null) c[k] = body[k]
+    if (body.partages && c.grouped) {
+      const P = body.partages
+      if (admin) {
+        for (const uid of P.pendingToAdd || []) {
+          if (!partagesOf(+id).some((p) => p.user_id === uid && !p.end)) {
+            db.partages[id].push({ id: Date.now() + uid, coterie_id: +id, user_id: uid, admin: false, pending: true, end: null, start: null, sharingEvents: true, sharingProfile: true, sharingView: true, hookPropagation: true })
+          }
+        }
+        // Comme le serveur réel : seuls les partages actifs (non « pending ») peuvent être expirés
+        for (const uid of P.toExpire || []) {
+          const p = partagesOf(+id).find((x) => x.user_id === uid && !x.end)
+          if (p) p.end = httpDate(parisWall())
+        }
+      }
+      for (const u of [...(P.admins || []), ...(P.users || [])]) {
+        const p = partagesOf(+id).find((x) => x.user_id === u.partage.user_id && !x.pending && !x.end)
+        if (!p) continue
+        if (admin) {
+          const admins = partagesOf(+id).filter((x) => x.admin && !x.pending && !x.end)
+          if (!(p.admin && admins.length <= 1)) p.admin = u.partage.admin
+          p.hookPropagation = u.partage.hookPropagation
+        }
+        if (p.user_id === currentUser.id) Object.assign(p, { sharingEvents: u.partage.sharingEvents, sharingProfile: u.partage.sharingProfile, sharingView: u.partage.sharingView, hookPropagation: u.partage.hookPropagation })
+      }
+    }
+    return [200, { message: 'Coterie mise à jour' }]
+  }],
+  ['DELETE', /^\/group\/(\d+)$/, (req, res, [id]) => {
+    if (!isAdmin(+id)) return [401, { message: 'Autorisation requise' }]
+    db.coteries = db.coteries.filter((c) => c.id !== +id)
+    return [200, { message: 'Coterie supprimée !' }]
+  }],
+  ['POST', /^\/share\/invite\/(\d+)$/, (req, res, [id], body) => {
+    const p = myPartage(+id)
+    if (!p || !p.pending) return [401, { message: 'Autorisation requise' }]
+    Object.assign(p, { pending: false, start: httpDate(parisWall()), sharingEvents: body.sharingEvents, sharingProfile: body.sharingProfile, sharingView: body.sharingView })
+    return [200, { message: 'Invitation acceptée' }]
+  }],
+  ['DELETE', /^\/share\/invite\/(\d+)$/, (req, res, [id]) => {
+    const p = myPartage(+id)
+    if (!p || !p.pending) return [401, { message: 'Autorisation requise' }]
+    p.end = httpDate(parisWall())
+    return [200, { message: 'Invitation déclinée' }]
+  }],
+  ['DELETE', /^\/shares\/(\d+)$/, (req, res, [id]) => {
+    const p = myPartage(+id)
+    const admins = partagesOf(+id).filter((x) => x.admin && !x.pending && !x.end)
+    if (!p || (p.admin && admins.length <= 1)) return [400, { message: 'Partage non supprimé' }]
+    p.end = httpDate(parisWall())
+    return [200, { message: 'Partage supprimé' }]
+  }],
+
+  // Hooks
+  ['POST', /^\/hook\/renew\/(\d+)$/, (req, res, [id]) => {
+    for (const list of Object.values(db.hooks)) {
+      const h = list.find((x) => x.id === +id)
+      if (h) { h.jwt = `eyJmb2NrIjoibW9jayJ9.${h.type.toLowerCase()}${h.coterie_id}r${Date.now() % 10000}.signature`; return [200, { message: 'Hook renouvelé' }] }
+    }
+    return [401, { message: 'Autorisation requise' }]
+  }],
+
+  // Profil
+  ['GET', /^\/profil$/, () => [200, db.profil]],
+  ['POST', /^\/profil$/, (req, res, m, body) => {
+    const s = parseInt(body.session, 10)
+    if (!(s >= 1 && s <= 24) || typeof body.user_mail !== 'string' || typeof body.pwd_mh !== 'string') return [400, { message: 'Une erreur est survenue...' }]
+    Object.assign(db.profil, { user_mail: body.user_mail.trim(), session: s, pwd_mh: body.pwd_mh.trim(), max_sp_dyn: Math.max(0, Math.min(16, parseInt(body.max_sp_dyn, 10))) })
+    return [200, { message: 'Profil sauvegardé !' }]
+  }],
+  ['DELETE', /^\/profil$/, () => [200, { message: 'Profil supprimé !' }]],
+  ['GET', /^\/calls\/(\d+)$/, (req, res, [page]) => [200, { total: CALLS.length, calls: CALLS.slice((page - 1) * 10, page * 10) }]],
+  ['POST', /^\/mh_sp_call\/(\w+)$/, (req, res, [script]) => {
+    if (!['profil4', 'vue2'].includes(script)) return [400, { message: 'Une erreur est survenue...' }]
+    if (db.profil.count_sp_dyn >= 24) return [401, { message: 'Maximum de 24 appels aux scripts dynamiques par jour atteint...' }]
+    db.profil.count_sp_dyn++
+    CALLS.unshift({ user_id: ME.id, nom: script === 'vue2' ? 'Vue2' : 'Profil4', type: 'Dynamique', time: httpDate(parisWall()), status: 0, manual: true })
+    return [200, { message: `Appel a ${script} effectué !` }]
+  }],
+
+  // Bestiaire
+  ['POST', /^\/mobs$/, (req, res, m, body) => {
+    const q = (body.search || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+    return [200, MOB_LIST.filter((x) => x.nom.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').includes(q))]
+  }],
+  ['GET', /^\/nbCDM$/, () => [200, 48213]],
+  ['POST', /^\/bestiaire$/, (req, res, m, body) => [200, { bestiaire: bestiaire(body.name, body.age) }]],
+
+  // Événements
+  ['GET', /^\/events\/(\d+)\/(\d+)\/(\d+)\/(\d+)(\/revert)?$/, (req, res, [cid, limit, offset, last, revert]) => {
+    if (!myPartage(+cid) || myPartage(+cid).pending) return [401, { message: 'Autorisation requise' }]
+    maybeNewEvent()
+    const members = new Set(partagesOf(+cid).filter((p) => !p.pending && !p.end && p.sharingEvents).map((p) => p.user_id))
+    let list = db.events.filter((e) => members.has(e.event.owner_id))
+    const types = new URL(req.url, 'http://x').searchParams.get('types')
+    if (types) list = list.filter((e) => types.split(',').includes(e.event.sciz_type))
+    const lastTime = +last
+    if (lastTime) {
+      const wall = parisWall(lastTime) // = datetime.fromtimestamp() côté serveur (heure de Paris)
+      list = list.filter((e) => (revert ? Date.parse(e.event.time) <= wall : Date.parse(e.event.time) > wall))
+    }
+    list.sort((a, b) => Date.parse(b.event.time) - Date.parse(a.event.time) || b.event.id - a.event.id)
+    return [200, { events: list.slice(+offset, +offset + Math.min(+limit, 100)) }]
+  }],
+  ['DELETE', /^\/events\/(\d+)$/, (req, res, [id]) => {
+    const e = db.events.find((x) => x.event.id === +id)
+    if (!e || e.event.owner_id !== currentUser.id) return [401, { message: 'Autorisation requise' }]
+    db.events = db.events.filter((x) => x !== e)
+    return [200, { message: 'Événement supprimé !' }]
+  }],
+]
+
+function authOk (req) {
+  const h = req.headers.authorization
+  if (!h) return false
+  try {
+    const p = JSON.parse(Buffer.from(h.split('.')[1], 'base64url').toString())
+    return p.exp * 1000 > Date.now()
+  } catch { return false }
+}
+
+function readBody (req) {
+  return new Promise((resolve) => {
+    let s = ''
+    req.on('data', (c) => { s += c })
+    req.on('end', () => { try { resolve(s ? JSON.parse(s) : {}) } catch { resolve({}) } })
+  })
+}
+
+function middleware () {
+  return async (req, res, next) => {
+    const url = new URL(req.url, 'http://x')
+    if (!url.pathname.startsWith('/api/')) return next()
+    const path = url.pathname.slice(4)
+    for (const [method, re, handler, opts = {}] of routes) {
+      const m = path.match(re)
+      if (!m || req.method !== method) continue
+      if (!opts.public && !authOk(req)) {
+        res.statusCode = 401
+        res.setHeader('Content-Type', 'application/json')
+        return res.end(JSON.stringify({ msg: 'Token has expired' }))
+      }
+      const body = ['POST', 'DELETE'].includes(method) ? await readBody(req) : {}
+      await new Promise((r) => setTimeout(r, 120 + Math.random() * 250))
+      const out = handler(req, res, m.slice(1), body)
+      if (opts.raw) return
+      const [status, data] = out
+      res.statusCode = status
+      res.setHeader('Content-Type', 'application/json')
+      return res.end(JSON.stringify(data))
+    }
+    if (url.pathname === '/api/login/callback') return next()
+    res.statusCode = 404
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ message: 'Route inconnue (mock)' }))
+  }
+}
+
+export default function mockApi () {
+  return {
+    name: 'sciz-mock-api',
+    configureServer (server) { server.middlewares.use(middleware()) },
+    configurePreviewServer (server) { server.middlewares.use(middleware()) },
+  }
+}

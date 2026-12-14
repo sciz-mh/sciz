@@ -1,0 +1,31 @@
+// Préférences locales (navigateur) : thème et dernière coterie consultée.
+import { reactive, watch } from 'vue'
+
+function read (key, fallback) {
+  try {
+    const v = localStorage.getItem(key)
+    return v === null ? fallback : JSON.parse(v)
+  } catch {
+    return fallback
+  }
+}
+
+// Compatibilité avec l'ancienne interface : 'mode' valait 'light' ou 'dark' (chaîne brute)
+function readMode () {
+  const raw = localStorage.getItem('mode')
+  if (raw === 'light' || raw === 'dark' || raw === 'system') return raw
+  if (raw === '"light"' || raw === '"dark"' || raw === '"system"') return JSON.parse(raw)
+  return 'system'
+}
+
+export const prefs = reactive({
+  mode: readMode(), // 'system' | 'light' | 'dark'
+  coterieId: read('coterieID', -1),
+  eventFilters: read('sciz.eventFilters', []),
+  compact: read('sciz.compact', false),
+})
+
+watch(() => prefs.mode, (v) => localStorage.setItem('mode', v))
+watch(() => prefs.coterieId, (v) => localStorage.setItem('coterieID', JSON.stringify(v)))
+watch(() => prefs.eventFilters, (v) => localStorage.setItem('sciz.eventFilters', JSON.stringify(v)), { deep: true })
+watch(() => prefs.compact, (v) => localStorage.setItem('sciz.compact', JSON.stringify(v)))

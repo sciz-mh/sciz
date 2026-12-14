@@ -11,6 +11,7 @@ from classes.being import Being
 from classes.being_troll import Troll
 from classes.being_troll_private import TrollPrivate
 from classes.being_mob import Mob
+from classes.being_mob_meta import MetaMob
 from classes.being_mob_private import MobPrivate
 from classes.tresor import Tresor
 from classes.tresor_private import TresorPrivate
@@ -23,27 +24,20 @@ from classes.event_cdm import cdmEvent
 from modules.mh_caller import MhCaller
 from modules.sql_helper import unaccent
 from functools import wraps
-from flask import Flask, url_for, render_template, jsonify, request, make_response, redirect
-from flask_cors import CORS
-from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt, get_jwt_identity
-from flask_jwt_extended.view_decorators import _decode_jwt_from_request
+from flask import Flask, render_template, jsonify, request, make_response, redirect, session
+from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt_identity, get_jwt
 from flask_jwt_extended.exceptions import NoAuthorizationError
-from sqlalchemy import func, or_, and_, asc, desc
-from authlib.integrations.flask_client import OAuth
-from authlib.integrations.base_client.errors import OAuthError
+from sqlalchemy import func, or_, and_, desc
 from oauthlib.oauth2 import WebApplicationClient
-import datetime, dateutil.relativedelta, json, math, re, sys, logging, urllib.parse
+import datetime, re, sys, logging
 import modules.globals as sg
 import traceback
 import requests
-import base64
+import secrets
 
 # WEBAPP DEFINITION
 webapp = Flask('SCIZ', static_folder='./web/dist-public/static', template_folder='./web/dist-public/template')
-#if webapp.debug or webapp.testing or webapp.env != 'production':
-#    cors = CORS(webapp, resources={r"/api/*": {"origins": "*"}})
 jwt = JWTManager()
-oauth = OAuth()
 
 # WEBAPP CONFIG
 #@webapp.before_first_request   # deprecated
@@ -75,24 +69,18 @@ with webapp.app_context():
         webapp.config['JWT_HEADER_TYPE'] = ''
         webapp.config['JWT_IDENTITY_CLAIM'] = 'identity'
         webapp.config['JWT_VERIFY_SUB'] = False
-        webapp.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
         webapp.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
         webapp.config['SESSION_COOKIE_NAME'] = 'session'
         webapp.config['SESSION_COOKIE_SECURE'] = True
         jwt.init_app(webapp)
-        oauth.init_app(webapp)
-        oauth.register(
-            name = 'mh',
-            server_metadata_url = sg.conf[sg.CONF_MH_SECTION][sg.CONF_OAUTH_SERVER_METADATA_URL],
-            client_id = sg.conf[sg.CONF_MH_SECTION][sg.CONF_OAUTH_CLIENT_ID],
-            client_secret = sg.conf[sg.CONF_MH_SECTION][sg.CONF_OAUTH_CLIENT_SECRET],
-            client_kwargs = {'scope': sg.conf[sg.CONF_MH_SECTION][sg.CONF_OAUTH_CLIENT_SCOPE]}
-        )
 
 @webapp.errorhandler(500)
 def internal_error(error):
     sg.db.session.rollback()
-    return render_template('index.html')
+    # Une route d'API qui plante doit le dire (500 en JSON), pas renvoyer la page du site en « 200 OK »
+    if request.path.startswith('/api/'):
+        return jsonify(message='Une erreur est survenue...'), 500
+    return render_template('index.html'), 500
 
 # SESSION RENEWER
 @webapp.before_request
@@ -111,7 +99,6 @@ def user_identity_lookup(user):
 
 @jwt.additional_claims_loader
 def add_claims_to_access_token(identity):
-    now = datetime.datetime.now()
     if isinstance(identity, User):
         return {
             'hook_type': 'USER',
@@ -134,7 +121,7 @@ def user_jwt_check(view_function):
     @wraps(view_function)
     @jwt_required()
     def wrapper(*args, **kwargs):
-        jwt_data = _decode_jwt_from_request(locations='headers', fresh=False)[0]
+        jwt_data = get_jwt()
         authorized = jwt_data['hook_type'] == 'USER'
         if not authorized: raise NoAuthorizationError('Non autorisé')
         return view_function(*args, **kwargs)
@@ -144,11 +131,9 @@ def hook_jwt_check(view_function):
     @wraps(view_function)
     @jwt_required()
     def wrapper(*args, **kwargs):
-        jwt_data = _decode_jwt_from_request(locations='headers', fresh=False)[0]
-        #print('hook_jwt_check.wrapper lg jwt=' + str(len(str(jwt_data))))
+        jwt_data = get_jwt()
         try:
             authorized = jwt_data['hook_type'] == 'HOOK'
-            #print('essai1 hook_type=' + jwt_data['hook_type'])
         except:
             # Backward compatibility with OLD SCIZ version
             authorized = jwt_data['user_claims']['hook_type'] == 'HOOK'
@@ -162,22 +147,21 @@ def hook_jwt_check(view_function):
 # ROUTES DEFINITION
 
 # AUTHENTIFICATION
-@webapp.route('/api/login_old')
-def login_old():
-    redirect_uri = url_for('authorize', _external=True)
-    sg.logger.info('LOGIN, redirect to %s' % redirect_uri)
-    return oauth.mh.authorize_redirect(redirect_uri)
-
 @webapp.route('/api/login')
 def login():
     client = WebApplicationClient(sg.conf[sg.CONF_MH_SECTION][sg.CONF_OAUTH_CLIENT_ID])
     authorization_url = 'https://games.mountyhall.com/mountyhall/libs/oauth2/authorize.php'
+    # Le retour de MountyHall arrive sur www.sciz.fr : le state doit être gardé dans la session de ce même hôte.
+    # Derrière Passenger, request.host ne donne pas l'hôte public : on passe donc toujours une fois par www.sciz.fr.
+    if request.args.get('w') is None:
+        return redirect('https://www.sciz.fr/api/login?w=1')
+    session['oauth_state'] = secrets.token_urlsafe(32)
     url = client.prepare_request_uri(
         authorization_url,
         redirect_uri = 'https://www.sciz.fr/api/login/callback',
         scope = ['openid', 'profile'],
-        state = 's1',
-        nonce = 'xxx'
+        state = session['oauth_state'],
+        nonce = secrets.token_urlsafe(16)
     )
     return redirect(url)
 
@@ -185,16 +169,12 @@ def login():
 def authorize():
     try:
         client = WebApplicationClient(sg.conf[sg.CONF_MH_SECTION][sg.CONF_OAUTH_CLIENT_ID])
-        client.parse_request_uri_response(request.url, 's1')
-        #print("parse_request_uri_response ok")
+        # Refuse un retour dont le state n'est pas celui généré pour ce navigateur (falsification de connexion)
+        client.parse_request_uri_response(request.url, session.pop('oauth_state', None) or secrets.token_urlsafe(32))
         data = client.prepare_request_body(
-            #code = '',
-            #scope = ''
             redirect_uri = 'https://www.sciz.fr/api/login/callback',
             client_secret = sg.conf[sg.CONF_MH_SECTION][sg.CONF_OAUTH_CLIENT_SECRET],
         )
-        #print("prepare_request_body ok2")
-        #print(data)
         token_url = 'https://games.mountyhall.com/mountyhall/libs/oauth2/token.php'
         headers = {
             'cache-control': 'no-cache',
@@ -202,74 +182,29 @@ def authorize():
             'accept': '*',
             'accept-encoding': 'gzip, deflate',
         }
-        response = requests.post(token_url, data=data, headers=headers)
-        #print('call token ok')
-        #print(response.text)
-        oResponse = json.loads(response.text)
-        # print('oResponse')
-        # print(oResponse)
-        # if oResponse['id_token'] is None:
-        #     print('Pas de id_token')
-        #     return redirect('/?error=2')
-        # t = oResponse['id_token'].split('.')
-        # print('t')
-        # print(t)
-        # payload = t[1]
-        # print('payload')
-        # print(payload)
-        # jsonToken = base64.b64decode(payload + '==')
-        # print('jsonToken')
-        # print(jsonToken)
-        # arrayToken = json.loads(jsonToken)
-        # print('arrayToken')
-        # print(arrayToken)
-        # if arrayToken['sub'] is None:
-        #     print('Pas de ID de troll')
-        #     return redirect('/?error=2')
-        # id_troll = arrayToken['sub']
+        oResponse = requests.post(token_url, data=data, headers=headers).json()
         userinfo_url = 'https://games.mountyhall.com/mountyhall/libs/oauth2/userinfo.php'
-        headers = {
-            'cache-control': 'no-cache',
-            'content-type': 'application/x-www-form-urlencoded',
-            'accept': '*',
-            'accept-encoding': 'gzip, deflate',
-            'Authorization': 'Bearer ' + oResponse['access_token'],
-        }
-        response = requests.get(userinfo_url, headers=headers)
-        #print('userinfo brut')
-        #print(response.text)
-        
-    except OAuthError as o:
-        sg.logger.exception(o)
-        return redirect('/?error=1')
+        response = requests.get(userinfo_url, headers={**headers, 'Authorization': 'Bearer ' + oResponse['access_token']})
+
     except Exception as e:
         sg.logger.exception(e)
         return redirect('/?error=2')
-    #if token is None:
-    #    sg.logger.info("after authorize_access_token, token is none")
-    #    return redirect('/?error=3')
-    # userinfo = oauth.mh.userinfo()
-    # if userinfo is None:
-    #     sg.logger.error('Missing info from MH for logging user: ' + userinfo)
-    #     return redirect('/?error=4')
-    # sg.logger.info("after authorize_access_token, ok")
     # Create all the user in the maisonnee
-    userinfo = json.loads(response.text)
+    userinfo = response.json()
     ids = list(dict.fromkeys(userinfo['ids'] + [userinfo['sub']]))
-    # ids = [id_troll]
-    maisonnee_id = sg.db.session.query(Troll.maisonnee_id).filter(Troll.id.in_(ids)).first()[0]
+    maisonnee_id = sg.db.session.query(Troll.maisonnee_id).filter(Troll.id.in_(ids), Troll.maisonnee_id.isnot(None)).limit(1).scalar()
     if maisonnee_id is None:
         maisonnee_id = sg.db.upsert(Maisonnee()).id
     for _id in ids:
-        user = sg.db.session.query(User).get(_id)
+        user = sg.db.session.get(User, _id)
         if user is None:
             user = User(id = _id)
         user.troll = Troll(id = _id, maisonnee_id = maisonnee_id)
         user = sg.db.upsert(user)
-    # Update the current user
-    user = sg.db.session.query(User).get(_id)
+    # Update the current user (celui qui vient de se connecter, pas le dernier de la liste)
+    _id = int(userinfo['sub'])
+    user = sg.db.session.get(User, _id)
     user.troll.nom = userinfo['nom']
-    print('oAuth2 ok for ' + user.troll.nom + ' ' + str(_id))
     user.troll.niv = userinfo['niveau']
     user.troll.race = userinfo['race']
     if userinfo['blason'].startswith('/MH_Blasons/'):
@@ -290,7 +225,7 @@ def login_as(troll_id):
         return jsonify(message='Autorisation requise'), 401
     if sg.db.session.query(Troll).filter(and_(Troll.id == troll_id, Troll.maisonnee_id == maisonnee_id)).count() < 1:
         return jsonify(message='Autorisation requise'), 401
-    user = sg.db.session.query(User).get(troll_id)
+    user = sg.db.session.get(User, troll_id)
     jwt = create_access_token(identity=user, expires_delta=datetime.timedelta(minutes=user.web_session_duration))
     res = make_response()
     res.set_cookie('sciz_session', jwt, secure=True)
@@ -303,14 +238,20 @@ def get_mobs_list():
     data = request.get_json()
     if 'search' not in data:
         return jsonify(message='Une erreur est survenue...'), 400
-    v = sg.flatten(data.get('search'))
-    f = or_(unaccent(cdmEvent.mob_nom).ilike('%' + v + '%'), unaccent(cdmEvent.mob_age).ilike('%' + v + '%'))
-    cdms = sg.db.session.query(cdmEvent).distinct(cdmEvent.mob_nom, cdmEvent.mob_age).filter(f).group_by(Event.id, cdmEvent.id, cdmEvent.mob_nom, cdmEvent.mob_age).all()
-    l = []
-    for cdm in cdms:
-        l.append({'nom': cdm.mob_nom + ' [' + cdm.mob_age + ']', 'blason_uri': cdm.mob.blason_uri})
-    res = jsonify(l)
-    return res, 200
+    # Chaque mot doit apparaître dans le nom ou l'âge (« Gobelin Magique », « gobelin jeune »)
+    words = [w for w in (sg.flatten(p) for p in re.split(r'\W+', data.get('search') or '')) if w]
+    if not words:
+        return jsonify([]), 200
+    # Une ligne par (nom, âge), en ne lisant que event_cdm : charger les CdM complètes
+    # avec leur événement prenait 15 à 40 s quand elles n'étaient pas en cache
+    query = sg.db.session.query(cdmEvent.mob_nom, cdmEvent.mob_age, func.min(cdmEvent.mob_id))
+    for w in words:
+        query = query.filter(or_(unaccent(cdmEvent.mob_nom).ilike('%' + w + '%'), unaccent(cdmEvent.mob_age).ilike('%' + w + '%')))
+    rows = query.group_by(cdmEvent.mob_nom, cdmEvent.mob_age).order_by(cdmEvent.mob_nom, cdmEvent.mob_age).all()
+    # Blasons en une seule requête
+    mob_ids = {r[2] for r in rows if r[2] is not None}
+    blasons = dict(sg.db.session.query(Mob.id, MetaMob.blason_uri).join(MetaMob, Mob.metamob_id == MetaMob.id).filter(Mob.id.in_(mob_ids)).all()) if mob_ids else {}
+    return jsonify([{'nom': nom + ' [' + age + ']', 'blason_uri': blasons.get(mob_id)} for nom, age, mob_id in rows]), 200
 
 @webapp.route('/api/nbCDM', endpoint='get_nb_cdm', methods=('GET',))
 @user_jwt_check
@@ -322,19 +263,16 @@ def get_nb_cdm():
 @webapp.route('/api/users/<int:id>', endpoint='get_users_list', methods=('GET',))
 @user_jwt_check
 def get_users_list(id):
-    coterie = sg.db.session.query(Coterie).get(id)
-    users = sg.db.session.query(User).all()
-    l = []
-    for u in users:
-        if u.id != get_jwt_identity() and not coterie.has_partage(u.id, False):
-            l.append({'id': u.id, 'nom': u.nom, 'blason_uri': u.blason_uri})
-    res = jsonify(l)
-    return res, 200
+    coterie = sg.db.session.get(Coterie, id)
+    # Inscrits hors de la coterie : une requête (le trõll de chaque inscrit est joint, pas chargé un par un)
+    exclus = {p.user_id for p in coterie.partages_actifs} | {get_jwt_identity()}
+    rows = sg.db.session.query(User.id, Troll.nom, Troll.blason_uri).outerjoin(Troll, Troll.id == User.id).all()
+    return jsonify([{'id': i, 'nom': nom, 'blason_uri': blason} for i, nom, blason in rows if i not in exclus]), 200
 
 @webapp.route('/api/profil', endpoint='get_profil', methods=('GET',))
 @user_jwt_check
 def get_profil():
-    user = sg.db.session.query(User).get(get_jwt_identity())
+    user = sg.db.session.get(User, get_jwt_identity())
     res = jsonify(sciz_mail=user.mail, user_mail=user.user_mail,
                   session=user.web_session_duration // 60, pwd_mh=user.mh_api_key,
                   max_sp_dyn=user.max_mh_sp_dynamic, max_sp_sta=user.max_mh_sp_static,
@@ -344,7 +282,7 @@ def get_profil():
 @webapp.route('/api/maisonnee', endpoint='get_maisonnee', methods=('GET',))
 @user_jwt_check
 def get_maisonnee():
-    user = sg.db.session.query(User).get(get_jwt_identity())
+    user = sg.db.session.get(User, get_jwt_identity())
     maisonnee = sg.db.session.query(Troll).filter(and_(Troll.maisonnee_id == user.troll.maisonnee_id, Troll.id != user.id)).all()
     trolls = []
     for troll in maisonnee:
@@ -356,7 +294,7 @@ def get_maisonnee():
 @user_jwt_check
 def set_profil():
     data = request.get_json()
-    user = sg.db.session.query(User).get(get_jwt_identity())
+    user = sg.db.session.get(User, get_jwt_identity())
     user = user.update(**data)
     if user is None:
         return jsonify(message='Une erreur est survenue...'), 400
@@ -365,7 +303,7 @@ def set_profil():
 @webapp.route('/api/profil', endpoint='delete_profil', methods=('DELETE',))
 @user_jwt_check
 def delete_profil():
-    user = sg.db.session.query(User).get(get_jwt_identity())
+    user = sg.db.session.get(User, get_jwt_identity())
     # If the only admin of a group delete its account then everybody becomes admin
     # If there is nobody with an active share, then the group is deleted
     for partage in user.partages:
@@ -390,7 +328,7 @@ def get_mh_calls(page):
 @webapp.route('/api/groups', endpoint='get_coteries', defaults={'path': ''}, methods=('GET',))
 @user_jwt_check
 def get_coteries(path):
-    user = sg.db.session.query(User).get(get_jwt_identity())
+    user = sg.db.session.get(User, get_jwt_identity())
     # Shares
     partage_perso = user.partage_perso
     partages_actifs = user.partages_actifs
@@ -411,28 +349,26 @@ def get_coteries(path):
 @webapp.route('/api/group/<int:id>', endpoint='get_coterie', methods=('GET',))
 @user_jwt_check
 def get_coterie(id):
-    coterie = sg.db.session.query(Coterie).get(id)
+    coterie = sg.db.session.get(Coterie, id)
     c = sg.row2dict(coterie)
     c['px_link'] = coterie.px_link
     c['mp_link'] = coterie.mp_link
     if coterie.has_partage(get_jwt_identity(), False):
         return jsonify(coterie=c), 200
-    elif coterie.has_partage(get_jwt_identity(), True):
-        return jsonify(coterie=c, hooks=sg.row2dict(coterie.hooks)), 200
     return jsonify(message='Autorisation requise'), 401
 
 @webapp.route('/api/group/<int:id>', endpoint='set_coterie', methods=('POST',))
 @user_jwt_check
 def set_coterie(id):
     data = request.get_json()
-    coterie = sg.db.session.query(Coterie).get(id)
+    coterie = sg.db.session.get(Coterie, id)
     coterie.update(get_jwt_identity(), **data) # Admin check is done in routine
     return jsonify(message='Coterie mise à jour'), 200
 
 @webapp.route('/api/group/<int:id>', endpoint='delete_coterie', methods=('DELETE',))
 @user_jwt_check
 def delete_coterie(id):
-    coterie = sg.db.session.query(Coterie).get(id)
+    coterie = sg.db.session.get(Coterie, id)
     if coterie.has_partage(get_jwt_identity(), True):
         sg.db.delete(coterie)
         return jsonify(message='Coterie supprimée !'), 200
@@ -441,8 +377,8 @@ def delete_coterie(id):
 @webapp.route('/api/share/invite/<int:id>', endpoint='accept_or_refuse_invite', methods=('DELETE', 'POST'))
 @user_jwt_check
 def accept_or_refuse_invite(id):
-    data = request.get_json()
-    coterie = sg.db.session.query(Coterie).get(id)
+    data = request.get_json(silent=True) or {}  # DELETE (refuse) has no body
+    coterie = sg.db.session.get(Coterie, id)
     if coterie.has_pending_partage(get_jwt_identity()):
         now = datetime.datetime.now()
         partage = sg.db.session.query(Partage).filter(Partage.coterie_id==id, Partage.user_id==get_jwt_identity()).order_by(desc(Partage.id)).first()
@@ -470,7 +406,7 @@ def create_coterie():
 @webapp.route('/api/shares/<int:id>', endpoint='get_partages', methods=('GET',))
 @user_jwt_check
 def get_partages(id):
-    coterie = sg.db.session.query(Coterie).get(id)
+    coterie = sg.db.session.get(Coterie, id)
     if coterie.has_partage(get_jwt_identity()) or coterie.has_pending_partage(get_jwt_identity()):
         return jsonify(admins=[{'partage': sg.row2dict(p), 'nom': p.user.nom, 'blason_uri': p.user.blason_uri} for p in coterie.partages_admins],
                        users=[{'partage': sg.row2dict(p), 'nom': p.user.nom, 'blason_uri': p.user.blason_uri} for p in coterie.partages_utilisateurs],
@@ -480,7 +416,7 @@ def get_partages(id):
 @webapp.route('/api/shares/<int:id>', endpoint='delete_partage', methods=('DELETE',))
 @user_jwt_check
 def delete_partage(id):
-    coterie = sg.db.session.query(Coterie).get(id)
+    coterie = sg.db.session.get(Coterie, id)
     if coterie.has_partage(get_jwt_identity(), False) and not (coterie.has_partage(get_jwt_identity(), True) and len(coterie.partages_admins) <= 1):
         now = datetime.datetime.now()
         partage = sg.db.session.query(Partage).filter(Partage.coterie_id==id, Partage.user_id==get_jwt_identity()).order_by(desc(Partage.id)).first()
@@ -490,25 +426,30 @@ def delete_partage(id):
     return jsonify(message='Partage non supprimé'), 400
 
 # EVENTS
+EVENT_TYPES_FILTERABLE = ('Combat', 'Connaissance des Monstres', 'Analyse Anatomique', 'Trésor', 'Champignon',
+                          'Téléportation', 'Construire un Piège', 'Suivant', 'Utilisateur', 'Déplacement')
+
 @webapp.route('/api/events/<int:coterie_id>/<int:limit>/<int:offset>/<int:last_time>', endpoint='get_user_events', methods=('GET',))
 @webapp.route('/api/events/<int:coterie_id>/<int:limit>/<int:offset>/<int:last_time>/revert', endpoint='get_user_events', methods=('GET',))
 @user_jwt_check
 def get_user_events(coterie_id, limit, offset, last_time):
-    coterie = sg.db.session.query(Coterie).get(coterie_id)
+    coterie = sg.db.session.get(Coterie, coterie_id)
     if coterie is not None and coterie.has_partage(get_jwt_identity(), False):
-        return jsonify(events=coterie.get_events(min(limit, 100), offset, abs(last_time), 'revert' in request.url_rule.rule)), 200
+        # Optional filter on event types: ?types=Combat,Analyse Anatomique
+        types = [t for t in request.args.get('types', '').split(',') if t in EVENT_TYPES_FILTERABLE] or None
+        return jsonify(events=coterie.get_events(min(limit, 100), offset, abs(last_time), 'revert' in request.url_rule.rule, types)), 200
     return jsonify(message='Autorisation requise'), 401
 
 @webapp.route('/api/events/<int:event_id>', endpoint='delete_user_event', methods=('DELETE',))
 @user_jwt_check
 def delete_user_event(event_id):
-    event = sg.db.new_session().query(Event).get(event_id)
-    user = sg.db.session.query(User).get(get_jwt_identity())
+    event = sg.db.new_session().get(Event, event_id)
+    user = sg.db.session.get(User, get_jwt_identity())
     if event is not None and user is not None and event.owner_id == user.id:
         for p in user.partages:
             for h in p.coterie.hooks:
                 if h.last_event_id == event.id:
-                    h.last_event_id = sg.db.session.query(Event.id).filter(Event.id < h.last_event_id).order_by(Event.id.desc()).first()
+                    h.last_event_id = sg.db.session.query(Event.id).filter(Event.id < h.last_event_id).order_by(Event.id.desc()).limit(1).scalar()
                     sg.db.upsert(h)
         sg.db.delete(event)
         return jsonify(message='Événement supprimé !'), 200
@@ -518,41 +459,20 @@ def delete_user_event(event_id):
 @webapp.route('/api/hook/renew/<int:id>', endpoint='renew', methods=('POST',))
 @user_jwt_check
 def renew(id):
-    hook = sg.db.session.query(Hook).get(id)
+    hook = sg.db.session.get(Hook, id)
+    if hook is None:
+        return jsonify(message='Intégration introuvable'), 404
     if hook.coterie.has_partage(get_jwt_identity(), True) or hook.jwt is None:
         hook.jwt = create_access_token(identity=hook, expires_delta=False)
         sg.db.upsert(hook)
         return jsonify(message='Hook renouvelé'), 200
     return jsonify(message='Autorisation requise'), 401
 
-# HOOK REQUESTER (TO BE DELETED WITH THE REQUESTER)
-@webapp.route('/api/hook/request', endpoint='make_hook_request', methods=('POST',))
-@hook_jwt_check
-def make_hook_request():
-    hook = sg.db.session.query(Hook).get(get_jwt_identity())
-    if hook is not None:
-        data = request.get_json()
-        if 'req' not in data:
-            return jsonify(message='Une erreur est survenue...'), 400
-        res = sg.req.request(hook.coterie, data.get('req'))
-        return jsonify(message=res), 200
-    return jsonify(message='Autorisation requise'), 401
-
-@webapp.route('/api/user/request', endpoint='make_user_request', methods=('POST',))
-@user_jwt_check
-def make_user_request():
-    user = sg.db.session.query(User).get(get_jwt_identity())
-    data = request.get_json()
-    if 'req' not in data:
-        return jsonify(message='Une erreur est survenue...'), 400
-    res = sg.req.request(user, data.get('req'))
-    return jsonify(message=res), 200
-
 # HOOKS DATA
 @webapp.route('/api/hook/events', endpoint='get_hook_events', methods=('GET',))
 @hook_jwt_check
 def get_hook_events():
-    hook = sg.db.session.query(Hook).get(get_jwt_identity())
+    hook = sg.db.session.get(Hook, get_jwt_identity())
     if hook is not None:
         return jsonify(events=hook.trigger()), 200
     return jsonify(message='Autorisation requise'), 401
@@ -560,7 +480,7 @@ def get_hook_events():
 @webapp.route('/api/hook/events/<int:being_id>/<int:start_time>/<int:end_time>', endpoint='get_hook_events_for', methods=('GET',))
 @hook_jwt_check
 def get_hook_events_for(being_id, start_time, end_time):
-    hook = sg.db.session.query(Hook).get(get_jwt_identity())
+    hook = sg.db.session.get(Hook, get_jwt_identity())
     if hook is not None:
         return jsonify(events=hook.get_events_for(being_id, start_time, end_time)), 200
     return jsonify(message='Autorisation requise'), 401
@@ -568,7 +488,7 @@ def get_hook_events_for(being_id, start_time, end_time):
 @webapp.route('/api/hook/treasures', endpoint='get_hook_treasures_for', methods=('POST',))
 @hook_jwt_check
 def get_hook_treasures_for():
-    hook = sg.db.session.query(Hook).get(get_jwt_identity())
+    hook = sg.db.session.get(Hook, get_jwt_identity())
     if hook is not None:
         data = request.get_json()
         if 'ids' not in data or not all(isinstance(i, int) or i.isdigit() for i in data.get('ids')):
@@ -579,7 +499,7 @@ def get_hook_treasures_for():
 @webapp.route('/api/hook/trolls', endpoint='get_hook_trolls_for', methods=('POST',))
 @hook_jwt_check
 def get_hook_trolls_for():
-    hook = sg.db.session.query(Hook).get(get_jwt_identity())
+    hook = sg.db.session.get(Hook, get_jwt_identity())
     if hook is not None:
         return jsonify(trolls=hook.get_trolls_for()), 200
     return jsonify(message='Autorisation requise'), 401
@@ -604,7 +524,7 @@ def bestiaire_check():
 @webapp.route('/api/hook/traps', endpoint='get_hook_traps', methods=('POST',))
 @hook_jwt_check
 def get_hook_traps():
-    hook = sg.db.session.query(Hook).get(get_jwt_identity())
+    hook = sg.db.session.get(Hook, get_jwt_identity())
     if hook is not None:
         data = request.get_json()
         if any(a not in data for a in ['pos_x', 'pos_y', 'pos_n', 'view_h', 'view_v']):
@@ -615,7 +535,7 @@ def get_hook_traps():
 @webapp.route('/api/hook/portals', endpoint='get_hook_portals', methods=('POST',))
 @hook_jwt_check
 def get_hook_portals():
-    hook = sg.db.session.query(Hook).get(get_jwt_identity())
+    hook = sg.db.session.get(Hook, get_jwt_identity())
     if hook is not None:
         data = request.get_json()
         if 'ids' not in data or not all(i.isdigit() for i in data.get('ids')):
@@ -626,7 +546,7 @@ def get_hook_portals():
 @webapp.route('/api/hook/mushrooms', methods=('POST',))
 @hook_jwt_check
 def get_hook_mushrooms_for():
-    hook = sg.db.session.query(Hook).get(get_jwt_identity())
+    hook = sg.db.session.get(Hook, get_jwt_identity())
     if hook is not None:
         data = request.get_json()
         if 'ids' not in data:
@@ -634,53 +554,18 @@ def get_hook_mushrooms_for():
         return jsonify(mushrooms=hook.get_mushrooms_for(data.get('ids'))), 200
     return jsonify(message='Autorisation requise'), 401
 
-# HOOK FORMAT
-@webapp.route('/api/hook/format/<int:hook_id>', endpoint='get_hook_format', methods=('GET',))
-@user_jwt_check
-def get_hook_format(hook_id):
-    hook = sg.db.session.query(Hook).get(hook_id)
-    if hook is not None and hook.coterie.has_partage(get_jwt_identity(), True):
-        format = Hook.format2ui(hook.format) if hook.format is not None else Hook.format2ui(sg.format)
-        return jsonify(format=json.dumps(format)), 200
-    return jsonify(message='Autorisation requise'), 401
-
-@webapp.route('/api/hook/format/<int:hook_id>', endpoint='set_hook_format', methods=('POST',))
-@user_jwt_check
-def set_hook_format(hook_id):
-    hook = sg.db.session.query(Hook).get(hook_id)
-    if hook is not None and hook.coterie.has_partage(get_jwt_identity(), True):
-        data = request.get_json()
-        hook = hook.update_format(**data)
-        if hook is None:
-            return jsonify(message='Une erreur est survenue...'), 400
-        return jsonify(message='Format sauvegardé !'), 200
-    return jsonify(message='Autorisation requise'), 401
-
-@webapp.route('/api/hook/format/<int:hook_id>', endpoint='reset_hook_format', methods=('DELETE',))
-@user_jwt_check
-def reset_hook_format(hook_id):
-    hook = sg.db.session.query(Hook).get(hook_id)
-    if hook is not None and hook.coterie.has_partage(get_jwt_identity(), True):
-        hook.format = sg.format
-        sg.db.upsert(hook)
-        return jsonify(message='Configuration réinitialisée'), 200
-    return jsonify(message='Autorisation requise'), 401
-
 # MH CALL
 @webapp.route('/api/mh_sp_call/<string:script>', endpoint='mh_sp_call', methods=('POST',))
 @user_jwt_check
 def mh_sp_call(script):
     # Sanity check
-    user = sg.db.session.query(User).get(get_jwt_identity())
+    user = sg.db.session.get(User, get_jwt_identity())
     type = 'Dynamique' if script in ['profil4', 'vue2'] else None
-    #type = 'Statique' if script in [''] else type
     if user is None or type is None:
         return jsonify(message='Une erreur est survenue...'), 400
     # Limits check
     if type == 'Dynamique' and user.nb_calls_today('Dynamique') >= 24:
         return jsonify(message='Maximum de 24 appels aux scripts dynamiques par jour atteint...'), 401
-    if type == 'Statique' and user.nb_calls_today('Statique') >= 12:
-        return jsonify(message='Maximum de 12 appels aux scripts statiques par jour atteint...'), 401
     # Actual call
     if sg.mc.call(user, [script], False, True):
         return jsonify(message='Appel a %s effectué !' % (script,)), 200

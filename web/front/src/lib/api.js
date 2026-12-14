@@ -1,0 +1,107 @@
+// Accès à l'API Flask de SCIZ (mêmes routes et mêmes contrats que l'ancienne interface).
+import { session } from './session'
+
+export const API_URL = '/api'
+
+export class ApiError extends Error {
+  constructor (message, status, data) {
+    super(message)
+    this.status = status
+    this.data = data
+  }
+}
+
+// Appelé quand le serveur refuse la session (jeton expiré ou révoqué)
+let onUnauthorized = () => {}
+export function setUnauthorizedHandler (fn) { onUnauthorized = fn }
+
+async function request (method, path, body) {
+  const headers = { Accept: 'application/json' }
+  if (session.jwt) headers.Authorization = session.jwt
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  let res
+  try {
+    res = await fetch(API_URL + path, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      credentials: 'same-origin',
+    })
+  } catch (e) {
+    throw new ApiError('Le serveur SCIZ est injoignable. Vérifiez votre connexion.', 0)
+  }
+  let data = null
+  const text = await res.text()
+  if (text) {
+    try { data = JSON.parse(text) } catch { data = text }
+  }
+  if (!res.ok) {
+    // Les refus de flask-jwt-extended (jeton expiré, invalide) répondent { msg } en 401/422 ;
+    // les refus métier de SCIZ répondent { message: 'Autorisation requise' } et ne déconnectent pas.
+    const jwtRefused = (res.status === 401 || res.status === 422) && data && typeof data === 'object' && 'msg' in data
+    if (jwtRefused && session.jwt) {
+      onUnauthorized()
+      throw new ApiError('Votre session a expiré, reconnectez-vous.', res.status, data)
+    }
+    const msg = (data && typeof data === 'object' && data.message) || defaultMessage(res.status)
+    throw new ApiError(msg, res.status, data)
+  }
+  return data
+}
+
+function defaultMessage (status) {
+  if (status === 401) return 'Session expirée, reconnectez-vous.'
+  if (status === 403) return 'Accès refusé.'
+  if (status === 404) return 'Ressource introuvable.'
+  if (status >= 500) return 'Erreur du serveur SCIZ, réessayez plus tard.'
+  return 'Une erreur est survenue.'
+}
+
+const get = (p) => request('GET', p)
+const post = (p, b = {}) => request('POST', p, b)
+const del = (p, b) => request('DELETE', p, b)
+
+// MONSTRES / BESTIAIRE
+export const searchMobs = (search) => post('/mobs', { search })
+export const getCdmCount = () => get('/nbCDM')
+export const getBestiaire = (name, age) => post('/bestiaire', { name, age })
+
+// PROFIL
+export const getProfil = () => get('/profil')
+export const saveProfil = (data) => post('/profil', data)
+export const deleteProfil = () => del('/profil')
+export const getMhCalls = (page) => get('/calls/' + page)
+export const doMhCall = (script) => post('/mh_sp_call/' + script)
+
+// MAISONNÉE
+export const getMaisonnee = () => get('/maisonnee')
+export const loginAs = (id) => post('/login_as/' + id)
+
+// COTERIES
+export function getGroups ({ invites = false, hooks = false } = {}) {
+  let url = '/groups'
+  if (invites) url += '/withinvites'
+  if (hooks) url += '/withhooks'
+  return get(url)
+}
+export const setGroup = (id, data) => post('/group/' + id, data)
+export const createGroup = (data) => post('/group/create', data)
+export const deleteGroup = (id) => del('/group/' + id)
+export const getPartages = (id) => get('/shares/' + id)
+export const deleteOwnShare = (id) => del('/shares/' + id)
+export const acceptInvite = (id, partage) => post('/share/invite/' + id, partage)
+export const declineInvite = (id) => del('/share/invite/' + id)
+export const getInvitableUsers = (coterieId) => get('/users/' + coterieId)
+
+// HOOKS
+export const renewHook = (id) => post('/hook/renew/' + id)
+
+// ÉVÉNEMENTS
+// lastTime : horodatage (ms epoch) ; revert = événements antérieurs à lastTime, sinon postérieurs
+export function getEvents (coterieId, { limit = 30, offset = 0, lastTime = 0, revert = false, types = [] } = {}) {
+  let url = `/events/${coterieId}/${limit}/${offset}/${Math.max(0, Math.round(lastTime))}`
+  if (revert) url += '/revert'
+  if (types && types.length) url += '?types=' + encodeURIComponent(types.join(','))
+  return get(url)
+}
+export const deleteEvent = (id) => del('/events/' + id)

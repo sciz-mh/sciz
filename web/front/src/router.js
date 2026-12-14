@@ -1,0 +1,61 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import { isAuthenticated, loadSession, setExpireHandler } from './lib/session'
+import { setUnauthorizedHandler } from './lib/api'
+import { clearSession } from './lib/session'
+
+const routes = [
+  { path: '/', name: 'accueil', component: () => import('./views/LandingView.vue'), meta: { public: true, title: 'Accueil' } },
+  { path: '/voliere', name: 'voliere', component: () => import('./views/VoliereView.vue'), meta: { title: 'Volière' } },
+  { path: '/bestiaire', name: 'bestiaire', component: () => import('./views/BestiaireView.vue'), meta: { title: 'Bestiaire' } },
+  { path: '/coteries/:id?', name: 'coteries', component: () => import('./views/CoteriesView.vue'), meta: { title: 'Coteries' } },
+  { path: '/profil', name: 'profil', component: () => import('./views/ProfilView.vue'), meta: { title: 'Profil' } },
+  // Anciennes adresses (favoris, liens partagés)
+  { path: '/conditions', name: 'conditions', component: () => import('./views/LegalView.vue'), meta: { public: true, title: 'Conditions et confidentialité' } },
+  { path: '/home', redirect: '/' },
+  { path: '/event', redirect: '/voliere' },
+  { path: '/bestiary', redirect: '/bestiaire' },
+  { path: '/share', redirect: '/coteries' },
+  // Retour de l'authentification MountyHall : le serveur rend la page à cette adresse
+  { path: '/api/login/callback', redirect: '/voliere' },
+  { path: '/:pathMatch(.*)*', name: 'introuvable', component: () => import('./views/NotFoundView.vue'), meta: { public: true, title: 'Page introuvable' } },
+]
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes,
+  scrollBehavior (to, from, saved) {
+    if (saved) return saved
+    // Lien vers une section (/conditions#confidentialite) : on attend le rendu de la page
+    if (to.hash) return new Promise((resolve) => setTimeout(() => resolve({ el: to.hash, top: 8 }), 60))
+    if (to.path === from.path) return false
+    return { top: 0 }
+  },
+})
+
+router.beforeEach((to) => {
+  if (!isAuthenticated()) loadSession()
+  const auth = isAuthenticated()
+  if (!to.meta.public && !auth) {
+    return { name: 'accueil', query: to.fullPath !== '/' ? { next: to.fullPath } : {} }
+  }
+  if (to.name === 'accueil' && auth && !to.query.error) {
+    const next = typeof to.query.next === 'string' && to.query.next.startsWith('/') ? to.query.next : '/voliere'
+    return next
+  }
+})
+
+router.afterEach((to) => {
+  document.title = to.meta.title && to.name !== 'accueil' ? `${to.meta.title} · SCIZ` : 'SCIZ'
+})
+
+function backToLogin () {
+  clearSession()
+  const current = router.currentRoute.value
+  if (!current.meta.public) {
+    router.replace({ name: 'accueil', query: { expired: '1', next: current.fullPath } })
+  }
+}
+setUnauthorizedHandler(backToLogin)
+setExpireHandler(backToLogin)
+
+export default router
