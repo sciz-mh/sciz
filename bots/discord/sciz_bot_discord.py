@@ -19,6 +19,7 @@ from classes.being_mob_meta import MetaMob
 from sqlalchemy import sql, asc, func, or_
 import jwt
 
+import unicodedata
 import sys, os, re, asyncio, codecs, datetime, traceback, concurrent.futures
 import yaml
 import discord
@@ -377,6 +378,56 @@ async def slash_unregister(interaction: discord.Interaction):
     await interaction.response.defer(thinking=True)
     await interaction.followup.send(await do_unregister(interaction.channel_id))
 
+
+# BLOCS ALIGNÉS (chasse fixe) ---------------------------------------------------------------------------
+def _w(text):
+    """Largeur affichée : caractères combinants nuls, caractères larges doubles."""
+    return sum(0 if unicodedata.combining(c) else 2 if unicodedata.east_asian_width(c) in 'WF' else 1 for c in text)
+
+def _pad(text, width, right=False):
+    fill = ' ' * max(0, width - _w(text))
+    return fill + text if right else text + fill
+
+def _cut(text, width):
+    """Tronque à la largeur donnée, avec « … »."""
+    if _w(text) <= width:
+        return text
+    while text and _w(text) > width - 1:
+        text = text[:-1]
+    return text.rstrip() + '…'
+
+def kv_lines(rows, maxw=44):
+    """Libellés alignés à gauche, valeurs alignées à droite ; si c'est trop large pour un
+    téléphone, valeurs alignées à gauche juste après la colonne des libellés.
+    rows : (libellé, valeur) ou (libellé, valeur, [lignes de détail indentées])."""
+    if not rows:
+        return []
+    lw = max(_w(r[0]) for r in rows)
+    vw = max(_w(r[1]) for r in rows)
+    right = lw + 2 + vw <= maxw
+    out = []
+    for r in rows:
+        out.append((_pad(r[0], lw) + '  ' + (_pad(r[1], vw, True) if right else r[1])).rstrip())
+        out += ['  ' + d for d in (r[2] if len(r) > 2 else [])]
+    return out
+
+FENCE = '`' * 3
+
+def code_blocks(lines, limit=1024):
+    """Lignes -> blocs de code de limit caractères au plus (une ligne n'est jamais coupée en deux blocs)."""
+    out, cur = [], []
+    size = 8
+    for l in lines:
+        l = l.replace(FENCE, "'" * 3)[:limit - 8]
+        if cur and size + len(l) + 1 > limit:
+            out.append(FENCE + '\n' + '\n'.join(cur) + '\n' + FENCE)
+            cur, size = [], 8
+        cur.append(l)
+        size += len(l) + 1
+    if cur:
+        out.append(FENCE + '\n' + '\n'.join(cur) + '\n' + FENCE)
+    return out
+
 def parse_mob(value):
     """« Nom [Âge] » -> (nom, âge), sinon None."""
     m = re.match(r'^\s*(.+?)\s*\[([^\]]+)\]\s*$', value or '')
@@ -415,10 +466,11 @@ def format_capacite(text):
     return '\n'.join(lines)
 
 def bestiaire_embed(text):
-    """Met en forme la fiche texte du bestiaire (une ligne « Libellé : valeur » par caractéristique)."""
+    """Met en forme la fiche texte du bestiaire : caractéristiques alignées, capacité spéciale à part."""
     lines = [l.strip() for l in text.split('\n') if l.strip()]
     title = lines.pop(0) if lines else 'Bestiaire'
     embed = discord.Embed(title=title[:256], colour=0x8c2f39)
+    rows, capa = [], None
     for line in lines:
         if line.startswith('Basé sur'):
             embed.set_footer(text=line)
@@ -429,14 +481,16 @@ def bestiaire_embed(text):
         elif ' : ' in line:
             label, value = line.split(' : ', 1)
             if label.lower().startswith('capacit'):
-                embed.add_field(name=label[:256], value=format_capacite(value)[:1024] or '-', inline=False)
-            else:
-                embed.add_field(name=label[:256], value=value[:1024] or '-', inline=len(value) < 40)
+                capa = format_capacite(value)
+            elif value.strip():
+                rows.append((label.strip(), value.strip()))
         else:
-            parts = line.split(' ', 1)   # « Niveau 21-23 »
-            embed.add_field(name=parts[0][:256], value=(parts[1] if len(parts) > 1 else '-')[:1024], inline=True)
-        if len(embed.fields) >= 25:
-            break
+            label, _, value = line.partition(' ')   # « Niveau 21-23 »
+            rows.append((label, value.strip() or '-'))
+    for i, block in enumerate(code_blocks(kv_lines(rows))):
+        embed.add_field(name='Caractéristiques' if i == 0 else 'Caractéristiques (suite)', value=block, inline=False)
+    if capa:
+        embed.add_field(name='Capacité spéciale', value=capa[:1024], inline=False)
     return embed
 
 async def autocomplete_monstre(interaction: discord.Interaction, current: str):
@@ -511,39 +565,31 @@ def _label(line):
     head, _, rest = line.partition(' ')
     return head, rest
 
-def _chunks(lines, limit=1024):
-    out, cur = [], ''
-    for l in lines:
-        l = l[:limit]
-        if cur and len(cur) + len(l) + 1 > limit:
-            out.append(cur)
-            cur = ''
-        cur += ('\n' if cur else '') + l
-    if cur:
-        out.append(cur)
-    return out
-
-def capa_lines(capas):
-    """Une ligne par capacité, ses niveaux regroupés :
-    « Pistage : 90 % (portée H 116, portée V 58) », « Insultes : niv. 1 90 %, niv. 2 82 % »."""
+def capa_rows(capas):
+    """Compétences et sortilèges -> {type: [(nom, maîtrise, [détail])]} ; niveaux regroupés :
+    « 90 % », « niv. 1-5 90 % » (tous égaux), « niv. 1-2 89/52 % »."""
     grouped = []
     for c in capas:
         if grouped and grouped[-1]['nom'] == c['nom']:
             grouped[-1]['levels'].append(c)
         else:
             grouped.append({'nom': c['nom'], 'type': c['type'], 'levels': [c]})
-    lines = {'Compétence': [], 'Sortilège': []}
+    rows = {'Compétence': [], 'Sortilège': []}
     for g in grouped:
-        pct = lambda c: (str(c['percent']) + ' %') if c['percent'] is not None else '?'
-        if len(g['levels']) == 1:
-            txt = g['nom'] + ' : ' + pct(g['levels'][0])
+        pcts = [str(c['percent']) if c['percent'] is not None else '?' for c in g['levels']]
+        if len(pcts) == 1:
+            pct = pcts[0] + ' %'
         else:
-            txt = g['nom'] + ' : ' + ', '.join('niv. ' + str(c['niv']) + ' ' + pct(c) for c in g['levels'])
+            nivs = 'niv. ' + str(g['levels'][0]['niv']) + '-' + str(g['levels'][-1]['niv'])
+            pct = nivs + ' ' + (pcts[0] if len(set(pcts)) == 1 else '/'.join(pcts)) + ' %'
         values = next((c['values'] for c in reversed(g['levels']) if c['values']), None)
-        if values:
-            txt += ' (' + re.sub(r'\s*;\s*', ', ', values).strip() + ')'
-        lines['Sortilège' if g['type'] == 'Sortilège' else 'Compétence'].append(txt)
-    return lines
+        detail = [re.sub(r'\s*;\s*', ' · ', values).strip()] if values else []
+        rows['Sortilège' if g['type'] == 'Sortilège' else 'Compétence'].append((g['nom'], pct, detail))
+    return rows
+
+HEAD_LABELS = {'Points de vie': 'PV', 'PA': 'PA', 'DLA': 'DLA', 'Fatigue': 'Fatigue',
+               'Concentration': 'Concentration', 'Position': 'Position'}
+TOUR_ORDER = ('Durée normale', 'Bonus/malus', 'Blessures', 'Équipement', 'Prochain tour')
 
 def troll_embed(text, blason, link, capas, sources):
     lines = [l.strip() for l in text.split('\n') if l.strip()]
@@ -553,10 +599,8 @@ def troll_embed(text, blason, link, capas, sources):
         embed.set_thumbnail(url=blason)
     head, caracs, tour, desc = [], [], [], []
     for line in lines:
-        if SKILL_LINE_RE.match(line):
-            continue  # compétences et sortilèges : lus dans les données
-        if line.startswith(TROLL_DATES):
-            continue
+        if SKILL_LINE_RE.match(line) or line.startswith(TROLL_DATES):
+            continue  # compétences : lues dans les données ; dates : remplacées par les sources
         label, value = _label(line)
         value = value.strip()
         if not value:
@@ -566,36 +610,36 @@ def troll_embed(text, blason, link, capas, sources):
         elif label == 'Niveau':
             desc.append('niveau ' + value)
         elif label in TROLL_HEAD:
+            if label == 'DLA':
+                dla, _, nxt = value.partition(' | ~')
+                head.append(('DLA', dla.strip()))
+                if nxt:
+                    head.append(('DLA suivante', '~' + nxt.strip()))
+                continue
             if label == 'Position':
-                value = value.replace(' | ', ' · ')
-            elif label == 'DLA':
-                value = value.replace(' | ~', '\nsuivante ~')
+                value = value.replace(' | ', ' · ').replace(' = ', ' ')
             elif label == 'Concentration':
-                value = value.split(' ')[0]
-            head.append((label, value))
+                value = value.split(' ')[0].replace('%', ' %')
+            head.append((HEAD_LABELS[label], value))
         elif label in TROLL_CARACS:
-            if label in sources.get('from_aa', ()):
-                value += ' (AA)'
-            caracs.append((label, value))
+            caracs.append((label, value + (' (AA)' if label in sources.get('from_aa', ()) else '')))
         elif label in TROLL_TOUR:
-            tour.append(TROLL_TOUR[label] + ' : ' + value)
-        # le reste (bonus orphelins « +0/+0 »…) est ignoré
+            tour.append((TROLL_TOUR[label], value[:-1] if re.match(r'^-?\d+h\d+m$', value) else value))
     if desc:
         embed.description = ' · '.join(desc)
-    for label, value in head + caracs:
-        embed.add_field(name=label, value=value[:1024], inline=True)
-    if tour:
-        embed.add_field(name='Durée du tour', value='\n'.join(tour)[:1024], inline=False)
+    tour.sort(key=lambda t: TOUR_ORDER.index(t[0]) if t[0] in TOUR_ORDER else 99)
+    capa = capa_rows(capas)
+    sections = [('État', kv_lines(head)), ('Caractéristiques', kv_lines(caracs)), ('Durée du tour', kv_lines(tour)),
+                ('Compétences', kv_lines(capa['Compétence'], maxw=50)), ('Sortilèges', kv_lines(capa['Sortilège'], maxw=50))]
     dates = sources_footer(sources)
     budget = 5800 - len(embed) - sum(len(d) + 1 for d in dates)
-    for kind, title_ in (('Compétence', 'Compétences'), ('Sortilège', 'Sortilèges')):
-        parts = _chunks(capa_lines(capas)[kind])
-        for i, part in enumerate(parts):
-            name = title_ if i == 0 else title_ + ' (suite)'
-            if len(embed.fields) >= 25 or len(part) + len(name) > budget:
+    for name, block_lines in sections:
+        for i, block in enumerate(code_blocks(block_lines)):
+            fname = name if i == 0 else name + ' (suite)'
+            if len(embed.fields) >= 25 or len(block) + len(fname) > budget:
                 break
-            embed.add_field(name=name, value=part, inline=False)
-            budget -= len(part) + len(name)
+            embed.add_field(name=fname, value=block, inline=False)
+            budget -= len(block) + len(fname)
     if dates:
         embed.set_footer(text='\n'.join(dates)[:2048])
     return embed
@@ -668,29 +712,40 @@ def _pv_mark(pdv, pdv_max):
         return '🟠'
     return '🔴'
 
-def coterie_line(r, now):
-    parts = [_pv_mark(r['pdv'], r['pdv_max']) + ' ' + r['nom'] + ' (' + str(r['id']) + ')']
-    if r['dla_passed']:
-        parts.append('DLA à activer (depuis ' + _hm(r['dla'], now) + ')')
-    else:
-        parts.append(str(r['pa'] if r['pa'] is not None else '?') + ' PA')
-        parts.append('DLA ' + _hm(r['dla'], now) + (' → ~' + _hm(r['dla_next'], now) if r['dla_next'] else ''))
-    if r['pdv'] is not None:
-        parts.append('PV ' + str(r['pdv']) + '/' + (str(r['pdv_max']) if r['pdv_max'] else '?'))
-    if r['fatigue']:
-        parts.append('Fatigue ' + str(r['fatigue']))
-    if r['concentration']:
-        parts.append('Conc. ' + str(r['concentration']) + ' %')
-    if r['states']:
-        parts.append(', '.join(r['states']))
-    line = ' · '.join(parts)
-    now, nxt = troll_lookup.bm_totals(r)
-    fmt = lambda items: ' · '.join(label + ' ' + value for label, value in items)
-    if now or nxt:
-        line += '\n  ↳ BM : ' + (fmt(now) or 'aucun')
-        if nxt != now:
-            line += '\n  ↳ Prochain tour : ' + (fmt(nxt) or 'aucun')
-    return line
+NAME_W = 16   # largeur maximale du nom dans le tableau de la coterie
+
+def coterie_table(rows, now):
+    """Tableau aligné : Trõll, n°, PA, DLA, suivante, PV (+ pastille) ; puis, indentés,
+    fatigue, concentration, états, BM actuels et du prochain tour."""
+    cells = []
+    for r in rows:
+        dla = 'à activer' if r['dla_passed'] else _hm(r['dla'], now)
+        nxt = ('~' + _hm(r['dla_next'], now)) if r['dla_next'] else ''
+        pv = (str(r['pdv']) + '/' + (str(r['pdv_max']) if r['pdv_max'] else '?')) if r['pdv'] is not None else '?'
+        pa = str(r['pa']) if r['pa'] is not None else '?'
+        cells.append([_cut(r['nom'], NAME_W), str(r['id']), pa, dla, nxt, pv])
+    head = ['Trõll', 'N°', 'PA', 'DLA', 'Suivante', 'PV']
+    widths = [max(_w(c[i]) for c in cells + [head]) for i in range(len(head))]
+    right = (False, True, True, False, False, True)
+    fmt = lambda c: '  '.join(_pad(v, widths[i], right[i]) for i, v in enumerate(c))
+    fmt_bm = lambda items: ' · '.join(label + ' ' + value for label, value in items) or 'aucun'
+    lines = [fmt(head).rstrip()]
+    for r, c in zip(rows, cells):
+        lines.append(fmt(c) + ' ' + _pv_mark(r['pdv'], r['pdv_max']))
+        extra = []
+        if r['fatigue']:
+            extra.append('Fatigue ' + str(r['fatigue']))
+        if r['concentration']:
+            extra.append('Conc. ' + str(r['concentration']) + ' %')
+        extra += r['states'] or []
+        if extra:
+            lines.append('  ' + ' · '.join(extra))
+        cur, nxt_bm = troll_lookup.bm_totals(r)
+        if cur or nxt_bm:
+            lines.append('  BM            ' + fmt_bm(cur))
+            if nxt_bm != cur:
+                lines.append('  Prochain tour ' + fmt_bm(nxt_bm))
+    return lines
 
 def _group_bms(bms):
     """Regroupe les BM identiques (« Aiguillon Empoisonné ×8 ») en gardant l'ordre."""
@@ -710,38 +765,30 @@ def _day(d, now):
     return d.strftime('%d/%m') if d.year == now.year else d.strftime('%d/%m/%Y')
 
 def coterie_embeds(nom, rows, hidden):
-    """Encarts de l'état de la coterie (découpés pour rester dans les limites de Discord)."""
+    """Encarts de l'état de la coterie : un tableau aligné par rubrique, découpé pour rester
+    dans les limites de Discord (4 096 caractères par description)."""
     now = datetime.datetime.now()
-    lines = []
-    now_rows = [r for r in rows if r['can_play']]
-    later_rows = [r for r in rows if not r['can_play'] and not r['stale']]
-    stale_rows = [r for r in rows if r['stale']]
-    if now_rows:
-        lines.append('**Peuvent jouer maintenant**')
-        lines += [coterie_line(r, now) for r in now_rows]
-    if later_rows:
-        if lines:
-            lines.append('')
-        lines.append('**Prochaines DLA**')
-        lines += [coterie_line(r, now) for r in later_rows]
-    if stale_rows:
-        if lines:
-            lines.append('')
-        lines.append('**Profil trop ancien**')
-        lines.append(', '.join(r['nom'] + ' (' + (_day(r['sp4'], now) if r['sp4'] else '?') + ')' for r in stale_rows))
-    if not lines:
-        lines.append('Aucun membre ne partage son profil dans cette coterie.')
+    parts = []   # (titre en gras, bloc de code)
+    for title, sel in (('Peuvent jouer maintenant', [r for r in rows if r['can_play']]),
+                       ('Prochaines DLA', [r for r in rows if not r['can_play'] and not r['stale']])):
+        if sel:
+            blocks = code_blocks(coterie_table(sel, now), limit=3800)
+            parts += [('**' + title + '**' + (' (suite)' if i else ''), blk) for i, blk in enumerate(blocks)]
+    stale = [r for r in rows if r['stale']]
+    if stale:
+        parts.append(('**Profil trop ancien** : ' + ', '.join(
+            r['nom'] + ' (' + (_day(r['sp4'], now) if r['sp4'] else '?') + ')' for r in stale), ''))
+    if not parts:
+        parts.append(('Aucun membre ne partage son profil dans cette coterie.', ''))
     chunks, cur = [], ''
-    for l in lines:
-        if cur and len(cur) + len(l) + 1 > 3900:
+    for title, blk in parts:
+        piece = title + ('\n' + blk if blk else '')
+        if cur and len(cur) + len(piece) + 1 > 4000:
             chunks.append(cur)
             cur = ''
-        cur += l[:3900] + '\n'
+        cur += ('\n' if cur else '') + piece[:4000]
     chunks.append(cur)
-    embeds = []
-    for i, c in enumerate(chunks):
-        e = discord.Embed(title=nom + (' (suite)' if i else ''), description=c.strip(), color=0x8b5a2b)
-        embeds.append(e)
+    embeds = [discord.Embed(title=nom + (' (suite)' if i else ''), description=c, color=0x8b5a2b) for i, c in enumerate(chunks)]
     if hidden:
         embeds[-1].set_footer(text=('Profil non partagé : ' + ', '.join(h['nom'] for h in hidden))[:2048])
     return embeds
