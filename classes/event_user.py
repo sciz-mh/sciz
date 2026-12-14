@@ -67,6 +67,9 @@ class userEvent(Event):
             self.type = 'DLA décalée'
             if getattr(self, 'next_dla', None) is not None:
                 self.next_dla = datetime.datetime.strptime(self.next_dla, '%d/%m/%Y %H:%M:%S')
+        elif 'relever' in self.type.lower():
+            # « Se Relever » : le trõll n'est plus à terre, et a dépensé des PA
+            self.type = 'Relevé'
         elif 'depassée' in self.type.lower():
             self.type = 'DLA dépassée'
         else:
@@ -114,6 +117,17 @@ def upsert_troll_private(mapper, connection, target):
         if target.next_dla is None or (troll_private.next_dla is not None and target.next_dla <= troll_private.next_dla):
             return
         troll_private.next_dla = target.next_dla
+        troll_private.last_event_update_at = target.time
+        troll_private.last_event_update_by = target.owner_id
+        sg.db.upsert(troll_private)
+        return
+    if target.type == 'Relevé':
+        # Un mail plus ancien que la dernière mise à jour de la fiche (une activation par exemple) ne change rien
+        if troll_private.last_event_update_at is not None and target.time < troll_private.last_event_update_at:
+            return
+        troll_private.terre = False
+        if getattr(target, 'pa_cout', None) is not None and troll_private.pa is not None:
+            troll_private.pa = max(0, troll_private.pa - int(target.pa_cout))
         troll_private.last_event_update_at = target.time
         troll_private.last_event_update_by = target.owner_id
         sg.db.upsert(troll_private)
