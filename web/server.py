@@ -24,7 +24,7 @@ from classes.event_cdm import cdmEvent
 from modules.mh_caller import MhCaller
 from modules.sql_helper import unaccent
 from functools import wraps
-from flask import Flask, url_for, render_template, jsonify, request, make_response, redirect
+from flask import Flask, url_for, render_template, jsonify, request, make_response, redirect, session
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt, get_jwt_identity
 from flask_jwt_extended.view_decorators import _decode_jwt_from_request
@@ -38,6 +38,7 @@ import modules.globals as sg
 import traceback
 import requests
 import base64
+import secrets
 
 # WEBAPP DEFINITION
 webapp = Flask('SCIZ', static_folder='./web/dist-public/static', template_folder='./web/dist-public/template')
@@ -173,12 +174,16 @@ def login_old():
 def login():
     client = WebApplicationClient(sg.conf[sg.CONF_MH_SECTION][sg.CONF_OAUTH_CLIENT_ID])
     authorization_url = 'https://games.mountyhall.com/mountyhall/libs/oauth2/authorize.php'
+    # Le retour de MountyHall arrive sur www.sciz.fr : le state doit être gardé dans la session de ce même hôte
+    if request.host != 'www.sciz.fr':
+        return redirect('https://www.sciz.fr/api/login')
+    session['oauth_state'] = secrets.token_urlsafe(32)
     url = client.prepare_request_uri(
         authorization_url,
         redirect_uri = 'https://www.sciz.fr/api/login/callback',
         scope = ['openid', 'profile'],
-        state = 's1',
-        nonce = 'xxx'
+        state = session['oauth_state'],
+        nonce = secrets.token_urlsafe(16)
     )
     return redirect(url)
 
@@ -186,7 +191,8 @@ def login():
 def authorize():
     try:
         client = WebApplicationClient(sg.conf[sg.CONF_MH_SECTION][sg.CONF_OAUTH_CLIENT_ID])
-        client.parse_request_uri_response(request.url, 's1')
+        # Refuse un retour dont le state n'est pas celui généré pour ce navigateur (falsification de connexion)
+        client.parse_request_uri_response(request.url, session.pop('oauth_state', None) or secrets.token_urlsafe(32))
         #print("parse_request_uri_response ok")
         data = client.prepare_request_body(
             #code = '',
@@ -258,7 +264,7 @@ def authorize():
     userinfo = json.loads(response.text)
     ids = list(dict.fromkeys(userinfo['ids'] + [userinfo['sub']]))
     # ids = [id_troll]
-    maisonnee_id = sg.db.session.query(Troll.maisonnee_id).filter(Troll.id.in_(ids)).first()[0]
+    maisonnee_id = sg.db.session.query(Troll.maisonnee_id).filter(Troll.id.in_(ids), Troll.maisonnee_id.isnot(None)).limit(1).scalar()
     if maisonnee_id is None:
         maisonnee_id = sg.db.upsert(Maisonnee()).id
     for _id in ids:
@@ -267,7 +273,8 @@ def authorize():
             user = User(id = _id)
         user.troll = Troll(id = _id, maisonnee_id = maisonnee_id)
         user = sg.db.upsert(user)
-    # Update the current user
+    # Update the current user (celui qui vient de se connecter, pas le dernier de la liste)
+    _id = int(userinfo['sub'])
     user = sg.db.session.query(User).get(_id)
     user.troll.nom = userinfo['nom']
     print('oAuth2 ok for ' + user.troll.nom + ' ' + str(_id))
@@ -520,7 +527,7 @@ def delete_user_event(event_id):
         for p in user.partages:
             for h in p.coterie.hooks:
                 if h.last_event_id == event.id:
-                    h.last_event_id = sg.db.session.query(Event.id).filter(Event.id < h.last_event_id).order_by(Event.id.desc()).first()
+                    h.last_event_id = sg.db.session.query(Event.id).filter(Event.id < h.last_event_id).order_by(Event.id.desc()).limit(1).scalar()
                     sg.db.upsert(h)
         sg.db.delete(event)
         return jsonify(message='Événement supprimé !'), 200
@@ -536,29 +543,6 @@ def renew(id):
         sg.db.upsert(hook)
         return jsonify(message='Hook renouvelé'), 200
     return jsonify(message='Autorisation requise'), 401
-
-# HOOK REQUESTER (TO BE DELETED WITH THE REQUESTER)
-@webapp.route('/api/hook/request', endpoint='make_hook_request', methods=('POST',))
-@hook_jwt_check
-def make_hook_request():
-    hook = sg.db.session.query(Hook).get(get_jwt_identity())
-    if hook is not None:
-        data = request.get_json()
-        if 'req' not in data:
-            return jsonify(message='Une erreur est survenue...'), 400
-        res = sg.req.request(hook.coterie, data.get('req'))
-        return jsonify(message=res), 200
-    return jsonify(message='Autorisation requise'), 401
-
-@webapp.route('/api/user/request', endpoint='make_user_request', methods=('POST',))
-@user_jwt_check
-def make_user_request():
-    user = sg.db.session.query(User).get(get_jwt_identity())
-    data = request.get_json()
-    if 'req' not in data:
-        return jsonify(message='Une erreur est survenue...'), 400
-    res = sg.req.request(user, data.get('req'))
-    return jsonify(message=res), 200
 
 # HOOKS DATA
 @webapp.route('/api/hook/events', endpoint='get_hook_events', methods=('GET',))
