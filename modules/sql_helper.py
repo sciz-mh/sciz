@@ -30,6 +30,7 @@ from classes.user_mh_call import MhCall
 from classes.user_partage import Partage
 from classes.coterie import Coterie
 from classes.coterie_hook import Hook
+import json
 from sqlalchemy import create_engine, orm
 from sqlalchemy_utils import database_exists, create_database
 from sqlalchemy.sql.functions import ReturnTypeFromArgs
@@ -73,7 +74,9 @@ class SqlHelper:
     # Connect to the DB (create it if missing)
     def connect(self, applicationName='scizpy'):
         db_url = 'postgresql+psycopg2://%s:%s@%s:%s/%s' % (self.db_user, self.db_pass, self.db_host, self.db_port, self.db_name)
-        self.engine = create_engine(db_url, client_encoding=sg.DEFAULT_CHARSET, pool_size=10, max_overflow=5, executemany_mode=self.executemany_mode, connect_args={"application_name":applicationName})
+        # La base est en SQL_ASCII : un JSON avec des échappements « \u00e9 » y est refusé ; on envoie le texte tel quel
+        self.engine = create_engine(db_url, client_encoding=sg.DEFAULT_CHARSET, pool_size=10, max_overflow=5, executemany_mode=self.executemany_mode, connect_args={"application_name":applicationName},
+                                    json_serializer=lambda o: json.dumps(o, ensure_ascii=False))
         if self.db_name is not None and not database_exists(self.engine.url):
             create_database(self.engine.url)
         # Create the session for main querying
