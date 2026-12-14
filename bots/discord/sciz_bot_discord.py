@@ -670,11 +670,8 @@ def _pv_mark(pdv, pdv_max):
 
 def coterie_line(r, now):
     parts = [_pv_mark(r['pdv'], r['pdv_max']) + ' ' + r['nom'] + ' (' + str(r['id']) + ')']
-    if r['dla_passed']:
-        parts.append('DLA à activer (depuis ' + _hm(r['dla'], now) + ')')
-    else:
-        parts.append(str(r['pa'] if r['pa'] is not None else '?') + ' PA')
-        parts.append('DLA ' + _hm(r['dla'], now) + (' → ~' + _hm(r['dla_next'], now) if r['dla_next'] else ''))
+    parts.append(str(r['pa'] if r['pa'] is not None else '?') + ' PA')
+    parts.append(_hm(r['dla'], now) + (' → ~' + _hm(r['dla_next'], now) if r['dla_next'] else ''))
     if r['pdv'] is not None:
         parts.append('PV ' + str(r['pdv']) + '/' + (str(r['pdv_max']) if r['pdv_max'] else '?'))
     if r['fatigue']:
@@ -684,12 +681,13 @@ def coterie_line(r, now):
     if r['states']:
         parts.append(', '.join(r['states']))
     line = ' · '.join(parts)
-    now, nxt = troll_lookup.bm_totals(r, malus_only=True)
-    fmt = lambda items: ' · '.join(label + ' ' + value for label, value in items)
-    if now or nxt:
-        line += '\n  ↳ Malus : ' + (fmt(now) or 'aucun')
-        if nxt != now:
-            line += '\n  ↳ Prochain tour : ' + (fmt(nxt) or 'aucun')
+    cur, nxt = troll_lookup.bm_totals(r, malus_only=True)
+    fmt = lambda items: ', '.join(label + ' ' + value for label, value in items)
+    if cur or nxt:
+        malus = fmt(cur) or 'aucun'
+        if nxt != cur:
+            malus += ' ; prochain tour : ' + (fmt(nxt) or 'aucun')
+        line += ' (' + malus + ')'
     return line
 
 def _group_bms(bms):
