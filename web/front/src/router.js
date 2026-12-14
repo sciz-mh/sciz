@@ -10,6 +10,7 @@ const routes = [
   { path: '/coteries/:id?', name: 'coteries', component: () => import('./views/CoteriesView.vue'), meta: { title: 'Coteries' } },
   { path: '/profil', name: 'profil', component: () => import('./views/ProfilView.vue'), meta: { title: 'Profil' } },
   // Anciennes adresses (favoris, liens partagés)
+  { path: '/conditions', name: 'conditions', component: () => import('./views/LegalView.vue'), meta: { public: true, title: 'Conditions et confidentialité' } },
   { path: '/home', redirect: '/' },
   { path: '/event', redirect: '/voliere' },
   { path: '/bestiary', redirect: '/bestiaire' },
@@ -24,6 +25,8 @@ const router = createRouter({
   routes,
   scrollBehavior (to, from, saved) {
     if (saved) return saved
+    // Lien vers une section (/conditions#confidentialite) : on attend le rendu de la page
+    if (to.hash) return new Promise((resolve) => setTimeout(() => resolve({ el: to.hash, top: 8 }), 60))
     if (to.path === from.path) return false
     return { top: 0 }
   },

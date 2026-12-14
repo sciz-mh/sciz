@@ -54,7 +54,10 @@
           <v-icon :icon="l.icon" size="16" class="mr-1" />{{ l.label }}
         </a>
       </div>
-      <div class="text-body-small text-medium-emphasis mt-3">2019–{{ year }} © SCIZ · Fait avec amour par Põm³ et la communauté</div>
+      <div class="text-body-small text-medium-emphasis mt-3">
+        2019–{{ year }} © SCIZ · Fait avec amour par Põm³ et la communauté ·
+        <router-link to="/conditions" class="footer-legal">Conditions d'utilisation et confidentialité</router-link>
+      </div>
     </footer>
   </div>
 </template>
@@ -172,5 +175,6 @@ const cycleTheme = () => { prefs.mode = ORDER[(ORDER.indexOf(prefs.mode) + 1) % 
   padding: 48px 24px 28px;
   text-align: center;
 }
+.footer-legal { color: inherit; }
 .footer-link { font-size: 0.9rem; text-decoration: none; display: inline-flex; align-items: center; }
 </style>
