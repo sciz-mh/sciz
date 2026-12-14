@@ -25,7 +25,10 @@
     <dl v-if="d && d.facts.length" class="facts mb-3">
       <template v-for="f in d.facts" :key="f.label">
         <dt>{{ f.label }}</dt>
-        <dd>{{ f.value }}</dd>
+        <dd>
+          <CapaciteSpeciale v-if="f.value && typeof f.value === 'object'" :capacite="f.value" />
+          <template v-else>{{ f.value }}</template>
+        </dd>
       </template>
     </dl>
 
@@ -41,6 +44,7 @@
 </template>
 
 <script setup>
+import CapaciteSpeciale from './CapaciteSpeciale.vue'
 import { computed } from 'vue'
 import { mdiContentCopy } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'

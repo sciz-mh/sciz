@@ -4,6 +4,15 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
 const here = dirname(fileURLToPath(import.meta.url))
+// Capacités spéciales, telles que stockées par SCIZ (effets séparés par |, espaces finaux compris)
+const CAPAS = [
+  { capa_desc: 'Venin', capa_effet: 'PV  ', capa_tour: 2, capa_portee: 'Automatique' },
+  { capa_desc: 'Spores', capa_effet: 'Esquive | Dégâts | Régénération | Vue  ', capa_tour: 2, capa_portee: 'De zone' },
+  { capa_desc: 'Aura de Feu', capa_effet: 'PV ', capa_tour: null, capa_portee: 'De zone' },
+  { capa_desc: 'Absorption de Pouvoir', capa_effet: 'MM | RM  ', capa_tour: 2, capa_portee: null },
+  { capa_desc: 'Maladie', capa_effet: 'Dégâts | Régénération  ', capa_tour: 6, capa_portee: 'Au toucher' },
+]
+
 export const formatUi = JSON.parse(readFileSync(join(here, 'format_ui.json'), 'utf8'))
 
 // Générateur pseudo-aléatoire déterministe
@@ -140,7 +149,7 @@ function makeEvent (id, owner, wall) {
       deg_min: n, deg_max: n + 2, reg_min: 1, reg_max: 3, arm_min: 1, arm_max: 3, arm_phy_min: n, arm_phy_max: n + 2, arm_mag_min: null, arm_mag_max: null,
       vue_min: 2, vue_max: 4, mm_min: 200, mm_max: 500, rm_min: 100, rm_max: 400, nb_att_tour: 1, vit_dep: pick(['Lente', 'Normale', 'Rapide']),
       vlc: rnd() < 0.2, vole: rnd() < 0.2, att_dist: rnd() < 0.3, att_mag: rnd() < 0.3, dla: null, sang_froid: null, tour_min: 12, tour_max: 14,
-      chargement: null, bonus_malus: null, capa_desc: rnd() < 0.3 ? 'Souffle de feu' : null, capa_effet: null, capa_tour: null, capa_portee: null }
+      chargement: null, bonus_malus: null, ...(rnd() < 0.45 ? pick(CAPAS) : { capa_desc: null, capa_effet: null, capa_tour: null, capa_portee: null }) }
     const text = `${stamp} Connaissance des monstres (${e.cdm_niv}) de ${ownerStr} sur ${nom} [${age}] (${mobId}) : ${e.blessure}% \n${race} \nNiv ${e.niv_min}-${e.niv_max}\nPV ${e.pdv_min}-${e.pdv_max}\nATT ${e.att_min}-${e.att_max}D6\nESQ ${e.esq_min}-${e.esq_max}D6\nDEG ${e.deg_min}-${e.deg_max}D3\nREG ${e.reg_min}-${e.reg_max}D3\nARM ${e.arm_min}-${e.arm_max}D3\nVUE 2-4 cases\nMM 200-500\nRM 100-400\nTour : 12-14h\nVitesse : ${e.vit_dep} `
     return { event: e, repr: text, icon: 'monster-map-icon.svg' }
   }
@@ -203,7 +212,7 @@ export function maybeNewEvent () {
 export const MOB_LIST = MOBS.map(([n, a]) => ({ nom: `${n} [${a}]`, blason_uri: null }))
 export function bestiaire (name, age) {
   // Même forme que sg.req.bestiaire() : une chaîne multiligne
-  return `${name} [${age}] \nNiveau 3-5\nPdV : 40-60\nAttaque : 3-5D6\nEsquive : 2-4D6\nDégâts : 4-6D3\nRégénération : 1-2D3\nArmure Physique : 2-4\nArmure Magique : <2\nVue : 3-5 cases\nMaitrise Magique : 200-500\nRésistance Magique : 300-600\nNombre d'attaque par tour : 1\nVitesse : Normale\nVoit le caché : Non\nAttaque à distance : Oui\nAttaque magique : Non\nBasé sur 17 CDM de 9 monstres`
+  return `${name} [${age}] \nNiveau 3-5\nPdV : 40-60\nAttaque : 3-5D6\nEsquive : 2-4D6\nDégâts : 4-6D3\nRégénération : 1-2D3\nArmure Physique : 2-4\nArmure Magique : <2\nVue : 3-5 cases\nMaitrise Magique : 200-500\nRésistance Magique : 300-600\nCapacité spéciale : Spores ; Esquive | Dégâts | Régénération | Vue ; 2T ; De zone\nNombre d'attaque par tour : 1\nVitesse : Normale\nVoit le caché : Non\nAttaque à distance : Oui\nAttaque magique : Non\nBasé sur 17 CDM de 9 monstres`
 }
 
 export const CALLS = Array.from({ length: 23 }, (_, i) => ({

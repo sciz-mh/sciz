@@ -1,3 +1,4 @@
+import { capaciteFromFields } from './capacite'
 // Types d'événements SCIZ (valeur de sciz_type côté serveur) et présentation associée.
 import { image } from './images'
 import { wallMs } from './time'
@@ -85,7 +86,7 @@ const SPECS = {
       ['DLA', val(e.dla)],
       ['Sang-froid', val(e.sang_froid)],
       ['Chargement', val(e.chargement)],
-      ['Capacité', [e.capa_desc, e.capa_effet, isNum(e.capa_tour) && `${e.capa_tour} tour(s)`, e.capa_portee].filter(Boolean).join(' · ') || null],
+      ['Capacité spéciale', capaciteFromFields(e.capa_desc, e.capa_effet, e.capa_tour, e.capa_portee)],
       ['Bonus / malus', val(e.bonus_malus)],
     ],
   }),
@@ -127,7 +128,7 @@ const SPECS = {
     facts: [
       ['Autre cible', e.autre_nom ? `${e.autre_nom}${e.autre_id ? ' (' + e.autre_id + ')' : ''}` : null],
       ['Trésor', val(e.tresor_nom)],
-      ['Capacité', [e.capa_desc, e.capa_effet, isNum(e.capa_tour) && `${e.capa_tour} tour(s)`].filter(Boolean).join(' · ') || null],
+      ['Capacité spéciale', capaciteFromFields(e.capa_desc, e.capa_effet, e.capa_tour, null)],
       ['Résisté', e.flag_resist ? 'Oui' : null],
       ['Massacre', e.massacre ? 'Oui' : null],
       ['Position', pos(e.pos_x, e.pos_y, e.pos_n)],

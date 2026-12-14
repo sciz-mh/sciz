@@ -65,8 +65,9 @@
       <dl v-if="result.facts.length" class="facts">
         <template v-for="f in result.facts" :key="f.label">
           <dt>{{ f.label }}</dt>
-          <dd>
-            <v-chip v-if="f.value === 'Oui' || f.value === 'Non'" size="small" variant="tonal" :color="f.value === 'Oui' ? 'warning' : undefined">{{ f.value }}</v-chip>
+          <dd :class="{ 'capa-dd': typeof f.value === 'object' }">
+            <CapaciteSpeciale v-if="f.value && typeof f.value === 'object'" :capacite="f.value" />
+            <v-chip v-else-if="f.value === 'Oui' || f.value === 'Non'" size="small" variant="tonal" :color="f.value === 'Oui' ? 'warning' : undefined">{{ f.value }}</v-chip>
             <span v-else>{{ f.value }}</span>
           </dd>
         </template>
@@ -88,6 +89,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { mdiMagnify, mdiContentCopy, mdiBookOpenPageVariantOutline } from '@mdi/js'
 import TrollAvatar from '../components/TrollAvatar.vue'
 import { searchMobs, getCdmCount, getBestiaire } from '../lib/api'
+import { parseCapacite } from '../lib/capacite'
+import CapaciteSpeciale from '../components/CapaciteSpeciale.vue'
 import { copyText, notify } from '../lib/notify'
 
 const query = ref('')
@@ -160,7 +163,8 @@ const result = computed(() => {
       label = j > 0 ? line.slice(0, j) : line
       value = j > 0 ? line.slice(j + 1) : ''
     }
-    if (/\d/.test(value) && value.length <= 14) out.stats.push({ label, value })
+    if (/^capacit/i.test(label)) out.facts.push({ label, value: parseCapacite(value) || value })
+    else if (/\d/.test(value) && value.length <= 14) out.stats.push({ label, value })
     else out.facts.push({ label, value })
   }
   return out
@@ -214,6 +218,7 @@ onMounted(async () => {
 .placeholder { padding-top: 32px; }
 @media (max-width: 599px) {
   .facts { grid-template-columns: 1fr auto; }
+  .facts dd.capa-dd { grid-column: 1 / -1; margin-bottom: 4px; }
   .stats { grid-template-columns: repeat(2, 1fr); }
 }
 </style>

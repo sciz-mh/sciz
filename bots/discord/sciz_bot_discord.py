@@ -347,6 +347,28 @@ def parse_mob(value):
     m = re.match(r'^\s*(.+?)\s*\[([^\]]+)\]\s*$', value or '')
     return (m.group(1), m.group(2)) if m else None
 
+def format_capacite(text):
+    """« Spores ; Esquive | Dégâts | Vue ; 2T ; De zone » -> texte lisible sur plusieurs lignes.
+    La durée et la portée sont facultatives (« Aura de Feu ; PV ; De zone »)."""
+    parts = [p.strip() for p in text.split(';')]
+    if not parts or not parts[0]:
+        return text
+    lines = ['**' + parts[0] + '**']
+    effets = [e.strip() for e in parts[1].split('|') if e.strip()] if len(parts) > 1 else []
+    if effets:
+        lines.append('Affecte : ' + ', '.join(effets))
+    meta = []
+    for p in parts[2:]:
+        m = re.match(r'^(\d+)\s*T$', p, re.IGNORECASE)
+        if m:
+            n = int(m.group(1))
+            meta.append('Durée : ' + str(n) + (' tours' if n > 1 else ' tour'))
+        elif p:
+            meta.append('Portée : ' + p)
+    if meta:
+        lines.append(' · '.join(meta))
+    return '\n'.join(lines)
+
 def bestiaire_embed(text):
     """Met en forme la fiche texte du bestiaire (une ligne « Libellé : valeur » par caractéristique)."""
     lines = [l.strip() for l in text.split('\n') if l.strip()]
@@ -361,7 +383,10 @@ def bestiaire_embed(text):
                 embed.set_thumbnail(url=url)
         elif ' : ' in line:
             label, value = line.split(' : ', 1)
-            embed.add_field(name=label[:256], value=value[:1024] or '-', inline=len(value) < 40)
+            if label.lower().startswith('capacit'):
+                embed.add_field(name=label[:256], value=format_capacite(value)[:1024] or '-', inline=False)
+            else:
+                embed.add_field(name=label[:256], value=value[:1024] or '-', inline=len(value) < 40)
         else:
             parts = line.split(' ', 1)   # « Niveau 21-23 »
             embed.add_field(name=parts[0][:256], value=(parts[1] if len(parts) > 1 else '-')[:1024], inline=True)
