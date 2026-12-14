@@ -310,6 +310,8 @@ def coterie_status(coterie, now=None):
 # l'inférieur, minimum 1.
 DECUMUL = {2: 0.33, 3: 0.60, 4: 0.75, 5: 0.85}
 RECUS_DAYS = 3
+# Caractéristique avec une valeur seule, sans « \\ » : dans un sort ou une potion, c'est un bonus magique
+_MAGIQUE = re.compile(r'\b((?:ATT|ESQ|DEG|REG|ARM|Armure|VUE)\s*:\s*)([+-]\d+)(?![\d\\%])')
 DECUMUL_MAX = 0.90
 _NUM = re.compile(r'([+-])(\d+)')
 
@@ -365,6 +367,7 @@ def _add_received_bms(session, rows, owners):
         effet = re.sub(r'\s*\|\s*(Effet de zone|Durée\s*:[^|]*)', '', f.capa_effet).strip(' |')
         rang = 1
         if f.att_id is not None and not Being.is_mob(f.att_id):
+            effet = _MAGIQUE.sub(lambda m: m.group(1) + '+0\\' + m.group(2), effet)
             bms = r.get('bms') or {}
             same = [b for b in (bms.get('en_cours') or []) + (bms.get('a_venir') or []) if _bm_key(b.get('nom')) == _bm_key(nom)]
             rang = 1 + len(same) + sum(1 for x in r['recus'] if _bm_key(x['nom']) == _bm_key(nom))
@@ -384,7 +387,8 @@ _BM_VAL = re.compile(r'^(?P<a>[+-]?\d+)(?:\\(?P<b>[+-]?\d+))?\s*(?P<u>%|min)?$')
 
 def bm_sum(bms):
     """Total des effets d'une liste de BM, par caractéristique : [(libellé, texte)].
-    « ATT : +0\\-5 » (physique\\magique) compte pour -5 ; les effets sans valeur sont ignorés."""
+    « ATT : +0\\-5 » est physique \\ magique : les deux parts sont gardées et affichées
+    (« ATT +0\\-5 ») ; une valeur seule (« REG : +3 ») est une valeur sans distinction."""
     totals = {}
     for b in bms:
         for item in (b.get('effets') or '').split('|'):
@@ -395,16 +399,27 @@ def bm_sum(bms):
             v = _BM_VAL.match(m.group('v').replace(' ', ''))
             if label is None or not v:
                 continue
-            key = (label, v.group('u') or '')
-            totals[key] = totals.get(key, 0) + int(v.group('a')) + int(v.group('b') or 0)
+            t = totals.setdefault((label, v.group('u') or ''), {'phy': 0, 'mag': 0, 'seul': 0, 'split': False})
+            if v.group('b') is not None:
+                t['phy'] += int(v.group('a'))
+                t['mag'] += int(v.group('b'))
+                t['split'] = True
+            else:
+                t['seul'] += int(v.group('a'))
     res = []
-    for (label, unit), v in sorted(totals.items(), key=lambda kv: BM_ORDER.index(kv[0][0]) if kv[0][0] in BM_ORDER else 99):
-        if v == 0:
-            continue
+    for (label, unit), t in sorted(totals.items(), key=lambda kv: BM_ORDER.index(kv[0][0]) if kv[0][0] in BM_ORDER else 99):
         if unit == 'min':
-            res.append((label, ('-' if v < 0 else '+') + '%dh%02d' % (abs(v) // 60, abs(v) % 60)))
-        else:
-            res.append((label, '%+d' % v + (' ' + unit if unit else '')))
+            v = t['phy'] + t['mag'] + t['seul']
+            if v:
+                res.append((label, ('-' if v < 0 else '+') + '%dh%02d' % (abs(v) // 60, abs(v) % 60)))
+            continue
+        parts = []
+        if t['split'] and (t['phy'] or t['mag']):
+            parts.append('%+d\\%+d' % (t['phy'], t['mag']))
+        if t['seul']:
+            parts.append('%+d' % t['seul'])
+        if parts:
+            res.append((label, ' '.join(parts) + (' ' + unit if unit else '')))
     return res
 
 

@@ -727,7 +727,7 @@ def coterie_embeds(nom, rows, hidden):
     if stale_rows:
         if lines:
             lines.append('')
-        lines.append('**Profil trop ancien pour savoir**')
+        lines.append('**Profil trop ancien**')
         lines.append(', '.join(r['nom'] + ' (' + (_day(r['sp4'], now) if r['sp4'] else '?') + ')' for r in stale_rows))
     if not lines:
         lines.append('Aucun membre ne partage son profil dans cette coterie.')
