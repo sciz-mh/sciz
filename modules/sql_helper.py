@@ -94,7 +94,6 @@ class SqlHelper:
         #sg.logger.debug('Rebinding %s...' % obj)
         if given_session is None:
             session = object_session(obj) or self.new_session()
-            obj = session.merge(obj)
         else:
             session = given_session
         obj = session.merge(obj)

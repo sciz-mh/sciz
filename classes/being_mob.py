@@ -3,7 +3,7 @@
 
 # IMPORTS
 from classes.being import Being
-from sqlalchemy import event, inspect, Column, Integer, String, Boolean, ForeignKey
+from sqlalchemy import event, Column, Integer, String, Boolean, ForeignKey
 from sqlalchemy.orm import relationship
 from sqlalchemy.ext.hybrid import hybrid_property
 from classes.being_mob_meta import MetaMob
@@ -77,8 +77,6 @@ class Mob(Being):
 @event.listens_for(Mob, 'before_insert')
 @event.listens_for(Mob, 'before_update')
 def link_metamob(mapper, connection, target):
-    state = inspect(target)
-    hist = state.get_history('metamob_id', True)
-    if hist.deleted is not None and target.metamob_id is None:
-      target = Mob.link_metamob(target)
+    if target.metamob_id is None:
+        Mob.link_metamob(target)
 

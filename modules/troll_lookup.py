@@ -20,6 +20,7 @@ from classes.being_troll_private import TrollPrivate
 from classes.event_aa import aaEvent
 from classes.being import Being
 from modules.sql_helper import unaccent
+from modules import dla_mail
 from sqlalchemy import cast, String, func
 from sqlalchemy import text as sql_text
 import datetime, re
@@ -348,8 +349,6 @@ BM_LABELS = {'att': 'ATT', 'attaque': 'ATT', 'esq': 'ESQ', 'esquive': 'ESQ', 'de
              'deatt': 'Dé ATT', 'deesq': 'Dé ESQ', 'dedeg': 'Dé DEG'}
 BM_ORDER = ['ATT', 'Dé ATT', 'ESQ', 'Dé ESQ', 'DEG', 'Dé DEG', 'REG', 'ARM', 'VUE', 'PVMAX', 'PV', 'RM', 'MM', 'TOUR',
             'Fatigue', 'Concentration']
-_BM_ITEM = re.compile(r'^\s*(?P<l>[^:]+?)\s*:\s*(?P<v>.+?)\s*$')
-_BM_VAL = re.compile(r'^(?P<a>[+-]?\d+)(?:\\(?P<b>[+-]?\d+))?\s*(?P<u>%|min)?$')
 
 
 # Caractéristiques où une hausse est un malus (tour plus long, fatigue)
@@ -363,11 +362,11 @@ def bm_sum(bms, malus_only=False):
     totals = {}
     for b in bms:
         for item in (b.get('effets') or '').split('|'):
-            m = _BM_ITEM.match(item)
+            m = dla_mail._re('bm_item').match(item)
             if not m:
                 continue
             label = BM_LABELS.get(re.sub(r'[^a-z]', '', sg.flatten(m.group('l')).lower()))
-            v = _BM_VAL.match(m.group('v').replace(' ', ''))
+            v = dla_mail._re('bm_valeur').match(m.group('v').replace(' ', ''))
             if label is None or not v:
                 continue
             t = totals.setdefault((label, v.group('u') or ''), {'phy': 0, 'mag': 0, 'seul': 0, 'split': False})

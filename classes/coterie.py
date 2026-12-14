@@ -52,17 +52,11 @@ class Coterie(sg.sqlalchemybase):
 
     @hybrid_property
     def mp_link(self):
-        users_id = ''
-        for partage in self.partages_actifs:
-            users_id += str(partage.user_id) if users_id == '' else ',' + str(partage.user_id)
-        return sg.conf[sg.CONF_MH_SECTION][sg.CONF_LINK_MP] + users_id
+        return sg.conf[sg.CONF_MH_SECTION][sg.CONF_LINK_MP] + ','.join(str(p.user_id) for p in self.partages_actifs)
 
     @hybrid_property
     def px_link(self):
-        users_id = ''
-        for partage in self.partages_actifs:
-            users_id += str(partage.user_id) if users_id == '' else ',' + str(partage.user_id)
-        return sg.conf[sg.CONF_MH_SECTION][sg.CONF_LINK_PX] + users_id
+        return sg.conf[sg.CONF_MH_SECTION][sg.CONF_LINK_PX] + ','.join(str(p.user_id) for p in self.partages_actifs)
 
     def members_list_sharing(self, view=None, profil=None, events=None, checkProp=None):
         users_id = []

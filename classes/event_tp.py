@@ -50,9 +50,6 @@ class tpEvent(Event):
     }
 
     # Additional build logics
-    def build(self):
-        super().build()
-
     def icon(self):
         return 'portal.png'
 
@@ -76,21 +73,7 @@ def upsert_lieu_portail(mapper, connection, target):
 
 @event.listens_for(tpEvent, 'after_insert')
 def upsert_troll_private(mapper, connection, target):
-    # Get or create the TrollPrivate
-    troll_private = sg.db.session.get(TrollPrivate, (target.owner_id, target.owner_id))
-    if troll_private is None: troll_private = TrollPrivate(troll_id=target.owner_id, viewer_id=target.owner_id)
-    # Update it from the tpEvent
-    troll_private.pos_x = target.pos_x
-    troll_private.pos_y = target.pos_y
-    troll_private.pos_n = target.pos_n
-    troll_private.last_seen_at = target.time
-    troll_private.last_seen_by = target.owner_id
-    troll_private.last_seen_with = 'TP'
-    troll_private.last_event_update_at = target.time
-    troll_private.last_event_update_by = target.owner_id
-    # troll_private.last_event_update_id = target.id # FIXME : as it is an autoincrement this is not set already...
-    # Upsert it
-    sg.db.upsert(troll_private)
+    TrollPrivate.seen_at(target, 'TP')
 
 
 @event.listens_for(tpEvent, 'before_insert', propagate=True)

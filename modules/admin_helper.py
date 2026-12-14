@@ -109,7 +109,6 @@ class AdminHelper:
         while True:
             now = datetime.datetime.now()
             if sg.time_in_between(now.time(), datetime.time(4), datetime.time(5)):
-                # MH is down between 4am and 5am
                 time.sleep(60)
                 continue
             if last_ftp_call is None or (now - last_ftp_call).total_seconds() >= self.ftpRefresh * 60:

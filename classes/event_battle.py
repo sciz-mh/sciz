@@ -13,7 +13,6 @@ from classes.event import Event
 from classes.lieu_piege import Piege
 from classes.capa_meta import MetaCapa
 from sqlalchemy import event, and_, Column, Integer, String, Boolean, ForeignKey
-from sqlalchemy.orm.exc import NoResultFound
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
 import re, math, datetime
@@ -532,19 +531,16 @@ def upsert_targetted_beings(mapper, connection, target):
 
 @event.listens_for(battleEvent, 'before_insert')
 def mark_old_piege_destroyed_and_link(mapper, connection, target):
-    try:
-        # If a battle event is of trap type its a trigger (a creation is a cp event)
-        if ('piège' in target.type.lower() or 'piege' in target.type.lower()):
-            # FIXME: don't destroy the trap if levitating?
-            pieges = sg.db.session.query(Piege).filter(and_(Piege.pos_x == target.pos_x,
-                                                           Piege.pos_y == target.pos_y,
-                                                           Piege.pos_n == target.pos_n)).all()
-            for piege in pieges:
-                target.lieu_id = piege.id
-                piege.destroyed = True
-                sg.db.upsert(piege)
-    except (NoResultFound):
-        pass
+    # If a battle event is of trap type its a trigger (a creation is a cp event)
+    if ('piège' in target.type.lower() or 'piege' in target.type.lower()):
+        # FIXME: don't destroy the trap if levitating?
+        pieges = sg.db.session.query(Piege).filter(and_(Piege.pos_x == target.pos_x,
+                                                       Piege.pos_y == target.pos_y,
+                                                       Piege.pos_n == target.pos_n)).all()
+        for piege in pieges:
+            target.lieu_id = piege.id
+            piege.destroyed = True
+            sg.db.upsert(piege)
 
 
 @event.listens_for(battleEvent, 'before_insert')

@@ -340,6 +340,26 @@ class TrollPrivate(sg.sqlalchemybase):
         finally:
             session.close()
 
+    # Décompte les PA dépensés par une action du trõll (sans fiche : rien à décompter)
+    @staticmethod
+    def spend_pa(troll_id, n):
+        t = sg.db.session.get(TrollPrivate, (troll_id, troll_id))
+        if t is None:
+            return
+        t.pa = max(0, int(t.pa or 0) - n)
+        sg.db.upsert(t)
+
+    # Position du trõll connue par une de ses actions (portail, piège…) : la fiche est créée si besoin
+    @staticmethod
+    def seen_at(target, with_):
+        troll_private = sg.db.session.get(TrollPrivate, (target.owner_id, target.owner_id))
+        if troll_private is None: troll_private = TrollPrivate(troll_id=target.owner_id, viewer_id=target.owner_id)
+        troll_private.pos_x, troll_private.pos_y, troll_private.pos_n = target.pos_x, target.pos_y, target.pos_n
+        troll_private.last_seen_at = troll_private.last_event_update_at = target.time
+        troll_private.last_seen_by = troll_private.last_event_update_by = target.owner_id
+        troll_private.last_seen_with = with_
+        sg.db.upsert(troll_private)
+
     def reconciliate(self, given_session=None):
         from classes.user import User
         user = sg.db.session.get(User, self.viewer_id)

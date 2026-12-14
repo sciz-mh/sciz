@@ -25,12 +25,11 @@ from modules.mh_caller import MhCaller
 from modules.sql_helper import unaccent
 from functools import wraps
 from flask import Flask, render_template, jsonify, request, make_response, redirect, session
-from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt_identity
-from flask_jwt_extended.view_decorators import _decode_jwt_from_request
+from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt_identity, get_jwt
 from flask_jwt_extended.exceptions import NoAuthorizationError
 from sqlalchemy import func, or_, and_, desc
 from oauthlib.oauth2 import WebApplicationClient
-import datetime, json, re, sys, logging
+import datetime, re, sys, logging
 import modules.globals as sg
 import traceback
 import requests
@@ -122,7 +121,7 @@ def user_jwt_check(view_function):
     @wraps(view_function)
     @jwt_required()
     def wrapper(*args, **kwargs):
-        jwt_data = _decode_jwt_from_request(locations='headers', fresh=False)[0]
+        jwt_data = get_jwt()
         authorized = jwt_data['hook_type'] == 'USER'
         if not authorized: raise NoAuthorizationError('Non autorisé')
         return view_function(*args, **kwargs)
@@ -132,7 +131,7 @@ def hook_jwt_check(view_function):
     @wraps(view_function)
     @jwt_required()
     def wrapper(*args, **kwargs):
-        jwt_data = _decode_jwt_from_request(locations='headers', fresh=False)[0]
+        jwt_data = get_jwt()
         try:
             authorized = jwt_data['hook_type'] == 'HOOK'
         except:
@@ -183,23 +182,15 @@ def authorize():
             'accept': '*',
             'accept-encoding': 'gzip, deflate',
         }
-        response = requests.post(token_url, data=data, headers=headers)
-        oResponse = json.loads(response.text)
+        oResponse = requests.post(token_url, data=data, headers=headers).json()
         userinfo_url = 'https://games.mountyhall.com/mountyhall/libs/oauth2/userinfo.php'
-        headers = {
-            'cache-control': 'no-cache',
-            'content-type': 'application/x-www-form-urlencoded',
-            'accept': '*',
-            'accept-encoding': 'gzip, deflate',
-            'Authorization': 'Bearer ' + oResponse['access_token'],
-        }
-        response = requests.get(userinfo_url, headers=headers)
+        response = requests.get(userinfo_url, headers={**headers, 'Authorization': 'Bearer ' + oResponse['access_token']})
 
     except Exception as e:
         sg.logger.exception(e)
         return redirect('/?error=2')
     # Create all the user in the maisonnee
-    userinfo = json.loads(response.text)
+    userinfo = response.json()
     ids = list(dict.fromkeys(userinfo['ids'] + [userinfo['sub']]))
     maisonnee_id = sg.db.session.query(Troll.maisonnee_id).filter(Troll.id.in_(ids), Troll.maisonnee_id.isnot(None)).limit(1).scalar()
     if maisonnee_id is None:
@@ -273,13 +264,10 @@ def get_nb_cdm():
 @user_jwt_check
 def get_users_list(id):
     coterie = sg.db.session.get(Coterie, id)
-    users = sg.db.session.query(User).all()
-    l = []
-    for u in users:
-        if u.id != get_jwt_identity() and not coterie.has_partage(u.id, False):
-            l.append({'id': u.id, 'nom': u.nom, 'blason_uri': u.blason_uri})
-    res = jsonify(l)
-    return res, 200
+    # Inscrits hors de la coterie : une requête (le trõll de chaque inscrit est joint, pas chargé un par un)
+    exclus = {p.user_id for p in coterie.partages_actifs} | {get_jwt_identity()}
+    rows = sg.db.session.query(User.id, Troll.nom, Troll.blason_uri).outerjoin(Troll, Troll.id == User.id).all()
+    return jsonify([{'id': i, 'nom': nom, 'blason_uri': blason} for i, nom, blason in rows if i not in exclus]), 200
 
 @webapp.route('/api/profil', endpoint='get_profil', methods=('GET',))
 @user_jwt_check

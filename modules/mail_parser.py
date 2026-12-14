@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-#coding: utf-8
 
 # IMPORTS
 from classes.event_user import userEvent
@@ -118,7 +117,6 @@ class MailParser:
             return None
         subject = str(subject).replace(r'\r', '').replace(r'\n', ' ')
         # Dictionary of dictionaries with the results of the regexp matching
-        # The first item has all the regexps matching at least one time
         # The following items are for occurences of regexps matching several times
         # At the end all the regexps of the first item not in the others are copied
         res = {0: {}}
@@ -148,27 +146,7 @@ class MailParser:
         # key that previously matched or at least the class name with all the
         # associated regexps to match in the mail
 
-        #if hasattr(self, 'debug'):
-        #    #sg.logger.info('_class=%s, nb regex=%d' % (_class, len(self.sections_regexps[_class])))
-        #    matchs = []
-        #    for (k, r) in self.sections_regexps[_class]:
-        #        m  = r.finditer(body)
-        #        matchs.append((k, m))
-        #        mLog = []
-        #        for m2 in m:
-        #            mLog.append(m2)
-        #        sg.logger.info('k=%s, r=%s' % (k, r))
-        #        sg.logger.info(mLog)
-        #else:
         matchs = [(k, r.finditer(body)) for (k, r) in self.sections_regexps[_class]]
-        #for (key, matchall) in matchs:
-        #    print('key=%s, nb=%d' % (key, len(matchall)))
-        #    print('key=%s' % key)
-        #    if matchall is not None:
-        #        for xxxx in matchall:
-        #            pass
-        #        if match is not None:
-        #            print(match)
         # We build a base event with the regexps that matched only once (first entry in res dictionnary)
         # And a list of events with the regexps that matched several time in the following entries of res dictionnary
         FLAG_EXCLUDE = 'FLAG_EXCLUDE'
@@ -183,10 +161,8 @@ class MailParser:
             for match in matchall:
                 if match is not None:
                     if hasattr(self, 'debug'):
-                        #print(key, match)
                         sg.logger.info('match key=' + str(key) + ', match=' + str(match))
                         for kgr in match.groupdict():
-                            #print('--', kgr, match[kgr])
                             sg.logger.info('--kgr=' + str(kgr) + ', v=' + str(match[kgr]))
                     if FLAG_EXCLUDE in match.groupdict(): # If an exclude is flagged, add it for next iterations (following regexp matchs at this position won't be processed)
                         excludes.append((match.start(), match.end()))

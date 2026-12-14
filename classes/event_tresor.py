@@ -126,8 +126,4 @@ def upsert_tresor_private(mapper, connection, target):
 
 @event.listens_for(tresorEvent, 'before_insert', propagate=True)
 def play(mapper, connection, target):
-    t = sg.db.session.get(TrollPrivate, (target.owner_id, target.owner_id))
-    if t.pa is None:
-        t.pa = 0
-    t.pa = max(0, int(t.pa) - 1)
-    sg.db.upsert(t)
+    TrollPrivate.spend_pa(target.owner_id, 1)
