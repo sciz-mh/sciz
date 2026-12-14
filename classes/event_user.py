@@ -75,6 +75,9 @@ class userEvent(Event):
                 self.fatigue = 0
             if hasattr(self, 'concentration') and self.concentration is not None:
                 self.concentration = int(self.concentration) * 5
+            # « Vous commencez donc ce tour avec tous vos Points de Vie (223) » : PV au maximum
+            if getattr(self, 'pdv', None) is not None and getattr(self, 'pv_max', None) is None:
+                self.pv_max = self.pdv
 
     def icon(self):
         return 'troll-map-icon.svg'
@@ -100,6 +103,10 @@ def upsert_troll_private(mapper, connection, target):
         # FIXME: several DLA of concentration
         troll_private.base_concentration = target.concentration
         troll_private.pdv = target.pdv
+        # Total de PV donné par le mail de DLA : source fiable, conservée
+        if target.pv_max is not None:
+            troll_private.pv_max = int(target.pv_max)
+            troll_private.pv_max_at = target.time
         troll_private.next_dla = target.next_dla
         troll_private.nb_att_sub = 0
     troll_private.last_event_update_at = target.time

@@ -660,11 +660,11 @@ def _pv_mark(pdv, pdv_max):
     if pdv is None or not pdv_max:
         return '⚪'
     ratio = pdv / pdv_max
-    if ratio >= 1:
+    if ratio >= 0.75:
         return '🟢'
     if ratio >= 0.5:
         return '🟡'
-    if ratio >= 0.3:
+    if ratio >= 0.25:
         return '🟠'
     return '🔴'
 
@@ -681,13 +681,22 @@ def coterie_line(r, now):
         parts.append('Fatigue ' + str(r['fatigue']))
     if r['concentration']:
         parts.append('Conc. ' + str(r['concentration']) + ' %')
-    if r['bm_tour']:
-        parts.append('BM tour ' + _minutes(r['bm_tour']))
     if r['states']:
         parts.append(', '.join(r['states']))
     if r['sp4'] is not None and now - r['sp4'] > datetime.timedelta(days=1):
         parts.append('profil du ' + _day(r['sp4'], now))
-    return ' · '.join(parts)
+    line = ' · '.join(parts)
+    if r['effects']:
+        totals, other = troll_lookup.effects_total(r['effects'])
+        grouped = {}
+        for e in r['effects']:
+            g = grouped.setdefault(e['nom'], [0, 0])
+            g[0] += 1
+            g[1] = max(g[1], e['tours'])
+        names = ', '.join(nom + (' ×' + str(n) if n > 1 else '') + ' ' + str(t) + ' t.' for nom, (n, t) in grouped.items())
+        bits = [label + ' ' + value for label, value in totals] + other
+        line += '\n  ↳ Effets en cours : ' + (' · '.join(bits) if bits else 'aucun malus chiffré') + ' (' + names + ')'
+    return line
 
 def _day(d, now):
     return d.strftime('%d/%m') if d.year == now.year else d.strftime('%d/%m/%Y')
@@ -725,7 +734,8 @@ def coterie_embeds(nom, rows, hidden):
     for i, c in enumerate(chunks):
         e = discord.Embed(title=nom + (' (suite)' if i else ''), description=c.strip(), color=0x8b5a2b)
         embeds.append(e)
-    foot = ['🟢 PV au maximum · 🟡 blessé · 🟠 moins de 50 % · 🔴 moins de 30 %']
+    foot = ['PV : 🟢 75 % et plus · 🟡 moins de 75 % · 🟠 moins de 50 % · 🔴 moins de 25 %',
+            'Effets en cours : vus par les membres qui partagent leurs événements ; t. = tours restants']
     if hidden:
         foot.append('Profil non partagé : ' + ', '.join(h['nom'] for h in hidden))
     embeds[-1].set_footer(text='\n'.join(foot)[:2048])

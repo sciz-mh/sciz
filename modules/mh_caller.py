@@ -357,6 +357,8 @@ class MhCaller:
         troll_private.bonus_pdv_phy = data['caracs']['pvMax']['BMP']
         troll_private.bonus_pdv_mag = data['caracs']['pvMax']['BMM']
         troll_private.pdv = data['caracs']['pvActuels']['CAR']
+        troll_private.pv_max = data['caracs']['pvMax']['CAR'] + data['caracs']['pvMax']['BMP'] + data['caracs']['pvMax']['BMM']
+        troll_private.pv_max_at = now
         # data['caracs']['pvActuels']['BMP']
         # data['caracs']['pvActuels']['BMM']
         troll_private.base_vue_min = troll_private.base_vue_max = data['caracs']['vue']['CAR']
