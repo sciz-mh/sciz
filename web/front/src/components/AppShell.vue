@@ -4,6 +4,8 @@
     <div class="d-flex align-center ga-3 px-5 pt-5 pb-4">
       <img :src="logo" alt="" class="brand-logo">
       <div class="brand-name">SCIZ</div>
+      <v-spacer />
+      <ThemeToggle size="small" />
     </div>
 
     <v-list nav density="comfortable" class="px-3" color="primary">
@@ -27,9 +29,9 @@
           <template #activator="{ props: menuProps }">
             <v-list-item v-bind="menuProps" rounded="lg" class="user-chip" lines="two">
               <template #prepend>
-                <TrollAvatar :src="session.user?.blason_uri" :name="session.user?.nom" :seed="session.user?.id" :size="38" class="mr-3" />
+                <TrollAvatar :src="session.user?.blason_uri" :name="session.user?.nom" :seed="session.user?.id" :size="34" />
               </template>
-              <v-list-item-title class="font-weight-medium user-name">{{ session.user?.nom }}</v-list-item-title>
+              <v-list-item-title class="font-weight-medium user-name" :title="session.user?.nom">{{ session.user?.nom }}</v-list-item-title>
               <v-list-item-subtitle>n° {{ session.user?.id }}</v-list-item-subtitle>
               <template #append>
                 <v-icon :icon="mdiUnfoldMoreHorizontal" size="small" />
@@ -48,6 +50,7 @@
     </template>
     <v-app-bar-title class="font-weight-bold">{{ route.meta.title }}</v-app-bar-title>
     <template #append>
+      <ThemeToggle />
       <UserMenu location="bottom end">
         <template #activator="{ props: menuProps }">
           <v-btn v-bind="menuProps" icon variant="text" :aria-label="'Compte de ' + (session.user?.nom || '')">
@@ -59,7 +62,10 @@
   </v-app-bar>
 
   <v-main class="shell-main">
-    <slot />
+    <div class="shell-page">
+      <div class="shell-content"><slot /></div>
+      <AppFooter compact />
+    </div>
   </v-main>
 
   <v-bottom-navigation v-if="!desktop" grow color="primary" class="shell-bottom" :elevation="0">
@@ -80,6 +86,8 @@ import { useDisplay } from 'vuetify'
 import { mdiBat, mdiBookOpenPageVariantOutline, mdiAccountGroupOutline, mdiAccountCircleOutline, mdiUnfoldMoreHorizontal } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
 import UserMenu from './UserMenu.vue'
+import ThemeToggle from './ThemeToggle.vue'
+import AppFooter from './AppFooter.vue'
 import { session } from '../lib/session'
 import { groups, loadGroups } from '../lib/coteries'
 import { image } from '../lib/images'
@@ -106,7 +114,11 @@ onMounted(() => { loadGroups().catch(() => {}) })
 }
 .brand-logo { width: 44px; height: auto; display: block; }
 .brand-name { font-weight: 800; font-size: 1.3rem; letter-spacing: 0.08em; line-height: 1.1; }
-.user-name { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; }
+.user-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.95rem; }
+.user-chip { padding-inline: 10px !important; }
+.user-chip :deep(.v-list-item__prepend > .v-list-item__spacer) { width: 10px; }
+.user-chip :deep(.v-list-item__append) { margin-inline-start: 4px; }
+.user-chip :deep(.v-list-item__append > .v-icon) { margin-inline-start: 0; }
 .user-chip { border: thin solid rgba(var(--v-border-color), var(--v-border-opacity)); }
 .shell-appbar {
   background: rgb(var(--v-theme-surface)) !important;
@@ -117,4 +129,6 @@ onMounted(() => { loadGroups().catch(() => {}) })
   padding-bottom: env(safe-area-inset-bottom);
 }
 .shell-main { min-height: 100vh; }
+.shell-page { display: flex; flex-direction: column; min-height: 100%; }
+.shell-content { flex: 1 0 auto; }
 </style>

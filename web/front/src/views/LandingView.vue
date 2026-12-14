@@ -5,7 +5,7 @@
         <img :src="logo" alt="" class="top-logo">
         <span class="top-name">SCIZ</span>
       </div>
-      <v-btn variant="text" :icon="themeIcon" :aria-label="'Thème : ' + themeLabel" @click="cycleTheme" />
+      <ThemeToggle />
     </header>
 
     <section class="hero">
@@ -48,30 +48,20 @@
       </div>
     </section>
 
-    <footer class="landing-footer">
-      <div class="d-flex flex-wrap justify-center ga-4">
-        <a v-for="l in links" :key="l.href" :href="l.href" target="_blank" rel="noopener" class="footer-link">
-          <v-icon :icon="l.icon" size="16" class="mr-1" />{{ l.label }}
-        </a>
-      </div>
-      <div class="text-body-small text-medium-emphasis mt-3">
-        2019–{{ year }} © SCIZ · Fait avec amour par Põm³ et la communauté ·
-        <router-link to="/conditions" class="footer-legal">Conditions d'utilisation et confidentialité</router-link>
-      </div>
-    </footer>
+    <AppFooter />
   </div>
 </template>
 
 <script setup>
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { mdiLogin, mdiEmailFastOutline, mdiAccountGroupOutline, mdiBookOpenPageVariantOutline, mdiForumOutline, mdiGithub, mdiAccountOutline, mdiWhiteBalanceSunny, mdiWeatherNight, mdiThemeLightDark } from '@mdi/js'
+import { mdiLogin, mdiEmailFastOutline, mdiAccountGroupOutline, mdiBookOpenPageVariantOutline } from '@mdi/js'
 import { image } from '../lib/images'
-import { prefs } from '../lib/prefs'
+import ThemeToggle from '../components/ThemeToggle.vue'
+import AppFooter from '../components/AppFooter.vue'
 
 const route = useRoute()
 const logo = image('logo')
-const year = new Date().getFullYear()
 const loggingIn = ref(false)
 
 const ERRORS = {
@@ -98,17 +88,7 @@ const integrations = [
   { name: 'Mountyzilla', img: 'logo-mountyzilla' },
 ]
 
-const links = [
-  { label: 'Forum MountyHall', href: 'https://www.mountyhall.com/Forum/display_topic_threads.php?ForumID=21&TopicID=173262', icon: mdiForumOutline },
-  { label: 'Salon Miaou', href: 'https://miaou.dystroy.org/2603?SCIZ', icon: mdiForumOutline },
-  { label: 'Code source', href: 'https://github.com/sciz-mh/sciz', icon: mdiGithub },
-  { label: 'Le trõll créateur', href: 'https://games.mountyhall.com/mountyhall/View/PJView.php?ai_IDPJ=104126', icon: mdiAccountOutline },
-]
 
-const ORDER = ['system', 'light', 'dark']
-const themeIcon = computed(() => ({ light: mdiWhiteBalanceSunny, dark: mdiWeatherNight, system: mdiThemeLightDark })[prefs.mode])
-const themeLabel = computed(() => ({ light: 'clair', dark: 'sombre', system: 'automatique' })[prefs.mode])
-const cycleTheme = () => { prefs.mode = ORDER[(ORDER.indexOf(prefs.mode) + 1) % ORDER.length] }
 </script>
 
 <style scoped>
@@ -170,11 +150,4 @@ const cycleTheme = () => { prefs.mode = ORDER[(ORDER.indexOf(prefs.mode) + 1) % 
 .integrations { margin: 48px auto 0; padding: 0 24px; }
 .integration { display: flex; align-items: center; gap: 10px; font-weight: 600; opacity: 0.85; }
 .integration-logo { width: 28px; height: 28px; object-fit: contain; }
-.landing-footer {
-  margin-top: auto;
-  padding: 48px 24px 28px;
-  text-align: center;
-}
-.footer-legal { color: inherit; }
-.footer-link { font-size: 0.9rem; text-decoration: none; display: inline-flex; align-items: center; }
 </style>

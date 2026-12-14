@@ -34,20 +34,10 @@
         </v-list>
       </template>
 
-      <v-divider />
-      <div class="px-4 pt-3 pb-3">
-        <div class="section-title pb-2">Apparence</div>
-        <v-btn-toggle v-model="prefs.mode" mandatory density="comfortable" variant="outlined" divided rounded="lg" class="w-100 theme-toggle">
-          <v-btn value="light" :prepend-icon="mdiWhiteBalanceSunny">Clair</v-btn>
-          <v-btn value="dark" :prepend-icon="mdiWeatherNight">Sombre</v-btn>
-          <v-btn value="system" :prepend-icon="mdiThemeLightDark">Auto</v-btn>
-        </v-btn-toggle>
-      </div>
 
       <v-divider />
       <v-list density="comfortable" class="py-1">
         <v-list-item :prepend-icon="mdiAccountCircleOutline" title="Mon profil" to="/profil" @click="open = false" />
-        <v-list-item :prepend-icon="mdiShieldLockOutline" title="Conditions et confidentialité" to="/conditions" @click="open = false" />
         <v-list-item :prepend-icon="mdiLogout" title="Déconnexion" base-color="error" @click="logout" />
       </v-list>
     </v-card>
@@ -57,10 +47,9 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { mdiWhiteBalanceSunny, mdiWeatherNight, mdiThemeLightDark, mdiAccountCircleOutline, mdiLogout, mdiShieldLockOutline } from '@mdi/js'
+import { mdiAccountCircleOutline, mdiLogout } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
 import { session, clearSession } from '../lib/session'
-import { prefs } from '../lib/prefs'
 import { getMaisonnee, loginAs } from '../lib/api'
 import { notify } from '../lib/notify'
 import { resetGroups } from '../lib/coteries'
@@ -105,6 +94,5 @@ function logout () {
 </script>
 
 <style scoped>
-.theme-toggle .v-btn { flex: 1 1 0; }
 .min-w-0 { min-width: 0; }
 </style>

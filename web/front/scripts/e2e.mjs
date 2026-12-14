@@ -191,11 +191,14 @@ await step('Bestiaire : recherche et fiche', async () => {
   expect((await page.locator('.result .stat').count()) >= 6, 'trop peu de caractéristiques')
 })
 
-await step('Menu utilisateur : thème sombre puis déconnexion', async () => {
-  await page.locator('.user-chip').click()
-  await page.getByRole('button', { name: 'Sombre' }).click()
+await step('Thème, pied de page, puis déconnexion', async () => {
+  const toggle = page.locator('button[aria-label^="Thème"]').first()
+  for (let i = 0; i < 3 && !(await toggle.getAttribute('aria-label')).startsWith('Thème sombre'); i++) await toggle.click()
   const dark = await page.locator('.v-application').evaluate((el) => el.classList.contains('v-theme--dark'))
   expect(dark, 'le thème sombre ne s\'applique pas')
+  expect(await page.locator('.app-footer a[href="/conditions"]').count() === 1, 'lien des conditions absent du pied de page')
+  await page.locator('.user-chip').click()
+  expect(await page.getByText('Conditions et confidentialité').count() === 0, 'les conditions sont encore dans le menu')
   await page.getByText('Déconnexion').click()
   await page.waitForURL(BASE + '/')
   await page.goto(BASE + '/profil')
