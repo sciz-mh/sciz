@@ -119,27 +119,25 @@ def notif_markdown(event, text):
     return text
 
 def fiche_embed(md_head, text):
-    """CdM et AA en fiche, comme /sciz bestiaire : 1re ligne en description, une caractéristique par champ."""
+    """CdM et AA repliées : identification, % de blessure et vie restante visibles,
+    le reste masqué (spoiler Discord, révélé d'un clic). Discord n'a pas de section dépliable."""
     lines = [l.strip() for l in text.split('\n') if l.strip()]
-    embed = discord.Embed(description=md_head[:4096], colour=COLOR_FICHE)
+    embed = discord.Embed(description=md_head[:4000], colour=COLOR_FICHE)
     px = re.search(r'\s*\((PX [-+]?\d+)\)\s*$', lines[-1]) if lines else None
     if px:   # PX ajoutés en fin de dernière ligne par le format
         lines[-1] = lines[-1][:px.start()]
         embed.set_footer(text=px.group(1))
+    details = []
     for line in lines[1:]:
         url = re.search(r'https?://\S+', line)
         if line.startswith('Blason') and url:
             embed.set_thumbnail(url=url.group(0))
-            continue
-        if ' : ' in line:
-            label, value = line.split(' : ', 1)
-        elif ' ' in line:
-            label, value = line.split(' ', 1)   # « ATT 3-5D6 »
-        else:
-            embed.description += ' · ' + line   # « Monstre », famille…
-            continue
-        if len(embed.fields) < 25:
-            embed.add_field(name=label[:256], value=value.strip()[:1024] or '-', inline=True)
+        elif line.startswith('Vie restante'):
+            embed.description += '\n**' + line.replace(' : ', '** : ', 1)
+        elif line:
+            details.append(discord.utils.escape_markdown(line))
+    if details:
+        embed.add_field(name='Détails', value=('||' + '\n'.join(details) + '||')[:1024], inline=False)
     return embed
 
 def notif_payload(event, text):
