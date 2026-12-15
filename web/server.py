@@ -248,7 +248,51 @@ def login_as(troll_id):
     if sg.db.session.query(Troll).filter(and_(Troll.id == troll_id, Troll.maisonnee_id == maisonnee_id)).count() < 1:
         return jsonify(message='Autorisation requise'), 401
     user = sg.db.session.get(User, troll_id)
-    jwt = create_access_token(identity=user, expires_delta=datetime.timedelta(minutes=user.web_session_duration))
+    # Pendant une impersonation, le retour au compte admin reste possible
+    by = get_jwt().get('impersonated_by')
+    jwt = create_access_token(identity=user, expires_delta=datetime.timedelta(minutes=IMPERSONATION_MINUTES if by else user.web_session_duration),
+                              additional_claims={'impersonated_by': by} if by else None)
+    res = make_response()
+    res.set_cookie('sciz_session', jwt, secure=True)
+    return res, 200
+
+# IMPERSONATION (admin SCIZ seulement) : se connecter comme un autre utilisateur pour le déboguer
+IMPERSONATION_MINUTES = 60
+
+@webapp.route('/api/admin/users', endpoint='admin_users', methods=('GET',))
+@admin_check
+def admin_users():
+    q = (request.args.get('q') or '').strip()
+    query = sg.db.session.query(Troll.id, Troll.nom).join(User, User.id == Troll.id)
+    if q.isdigit():
+        query = query.filter(Troll.id == int(q))
+    elif q:
+        query = query.filter(unaccent(Troll.nom).ilike('%' + q + '%'))
+    return jsonify(users=[{'id': i, 'nom': n} for i, n in query.order_by(func.lower(Troll.nom)).limit(20)]), 200
+
+@webapp.route('/api/admin/impersonate/<int:troll_id>', endpoint='impersonate', methods=('POST',))
+@admin_check
+def impersonate(troll_id):
+    user = sg.db.session.get(User, troll_id)
+    if user is None:
+        return jsonify(message='Utilisateur inconnu'), 404
+    admin_id = get_jwt().get('impersonated_by') or get_jwt_identity()
+    sg.logger.warning('Impersonation : %s se connecte comme %s (%s)' % (admin_id, user.id, user.troll.nom))
+    jwt = create_access_token(identity=user, expires_delta=datetime.timedelta(minutes=IMPERSONATION_MINUTES),
+                              additional_claims={'impersonated_by': admin_id})
+    res = make_response()
+    res.set_cookie('sciz_session', jwt, secure=True)
+    return res, 200
+
+@webapp.route('/api/impersonate/stop', endpoint='impersonate_stop', methods=('POST',))
+@user_jwt_check
+def impersonate_stop():
+    by = get_jwt().get('impersonated_by')
+    admin = sg.db.session.get(User, by) if by is not None and is_admin(by) else None
+    if admin is None:
+        return jsonify(message='Autorisation requise'), 403
+    sg.logger.warning('Impersonation : %s revient à son compte' % admin.id)
+    jwt = create_access_token(identity=admin, expires_delta=datetime.timedelta(minutes=admin.web_session_duration))
     res = make_response()
     res.set_cookie('sciz_session', jwt, secure=True)
     return res, 200

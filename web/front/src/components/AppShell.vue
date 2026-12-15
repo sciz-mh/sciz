@@ -61,6 +61,11 @@
   <InvitationsDialog />
 
   <v-main class="shell-main">
+    <div v-if="session.user?.impersonatedBy" class="impersonation">
+      <v-icon :icon="mdiIncognito" />
+      <span>Connecté en tant que <b>{{ session.user.nom }}</b> ({{ session.user.id }}) pour le dépannage : vos actions sont faites en son nom.</span>
+      <v-btn size="small" variant="flat" color="warning" :loading="leaving" @click="leave">Revenir à mon compte</v-btn>
+    </div>
     <slot />
   </v-main>
 
@@ -84,7 +89,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useDisplay } from 'vuetify'
-import { mdiBat, mdiBookOpenPageVariantOutline, mdiAccountGroupOutline, mdiAccountCircleOutline, mdiShieldAccountOutline } from '@mdi/js'
+import { mdiBat, mdiBookOpenPageVariantOutline, mdiAccountGroupOutline, mdiAccountCircleOutline, mdiShieldAccountOutline, mdiIncognito } from '@mdi/js'
 import { getProfil } from '../lib/api'
 import TrollAvatar from './TrollAvatar.vue'
 import UserMenu from './UserMenu.vue'
@@ -92,6 +97,8 @@ import ThemeToggle from './ThemeToggle.vue'
 import AppFooter from './AppFooter.vue'
 import InvitationsDialog from './InvitationsDialog.vue'
 import { session } from '../lib/session'
+import { stopImpersonation } from '../lib/api'
+import { notify } from '../lib/notify'
 import { groups, loadGroups } from '../lib/coteries'
 import { image } from '../lib/images'
 
@@ -113,6 +120,18 @@ onMounted(() => {
   loadGroups().catch(() => {})
   getProfil().then((p) => { admin.value = !!p.admin }).catch(() => {})
 })
+
+const leaving = ref(false)
+async function leave () {
+  leaving.value = true
+  try {
+    await stopImpersonation()
+    window.location.assign('/admin')
+  } catch (e) {
+    notify.error(e.message)
+    leaving.value = false
+  }
+}
 </script>
 
 <style scoped>
@@ -140,4 +159,9 @@ onMounted(() => {
   border-top: thin solid rgba(var(--v-border-color), var(--v-border-opacity));
   padding: 0 16px;
 }
+.impersonation {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 8px 16px; background: rgba(var(--v-theme-warning), 0.15); border-bottom: 2px solid rgb(var(--v-theme-warning));
+}
+.impersonation span { flex: 1 1 260px; }
 </style>

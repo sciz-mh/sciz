@@ -6,7 +6,7 @@ const COOKIE = 'sciz_session'
 
 export const session = reactive({
   jwt: '',
-  user: null, // { id, nom, blason_uri }
+  user: null, // { id, nom, blason_uri, impersonatedBy }
   exp: 0, // ms epoch
 })
 
@@ -43,7 +43,7 @@ export function loadSession () {
   if (!exp || exp <= Date.now() || data.hook_type === 'HOOK') return clearSession()
   session.jwt = jwt
   session.exp = exp
-  session.user = { id: data.identity, nom: data.nom || '', blason_uri: data.blason_uri || null }
+  session.user = { id: data.identity, nom: data.nom || '', blason_uri: data.blason_uri || null, impersonatedBy: data.impersonated_by || null }
   clearTimeout(expiryTimer)
   // setTimeout est limité à ~24,8 jours ; une session SCIZ dure au plus 24 h
   expiryTimer = setTimeout(() => {

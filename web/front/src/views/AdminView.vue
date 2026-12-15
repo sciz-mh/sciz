@@ -5,6 +5,19 @@
 
     <v-alert v-if="error" type="error" variant="tonal" class="mb-4">{{ error }}</v-alert>
 
+    <v-card class="card-outlined pa-4 mb-6">
+      <div class="font-weight-medium mb-2">Se connecter en tant que</div>
+      <div class="d-flex align-center flex-wrap ga-2">
+        <v-autocomplete
+          v-model="asUser" :items="users" item-title="label" item-value="id" :loading="usersLoading"
+          placeholder="Nom ou numéro du trõll inscrit" no-filter clearable density="compact" hide-details class="as-user"
+          @update:search="searchUsers"
+        />
+        <v-btn color="warning" variant="flat" :disabled="!asUser" :loading="switching" :prepend-icon="mdiIncognito" @click="switchTo">Se connecter</v-btn>
+      </div>
+      <div class="text-body-small text-medium-emphasis mt-2">Pour une heure, en son nom. Un bandeau permet de revenir à votre compte ; le passage est inscrit dans le journal.</div>
+    </v-card>
+
     <AdminStats />
 
     <div class="d-flex align-center flex-wrap ga-2 mt-6 mb-2">
@@ -56,10 +69,10 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { mdiRefresh, mdiTimerOutline } from '@mdi/js'
+import { mdiRefresh, mdiTimerOutline, mdiIncognito } from '@mdi/js'
 import EventRow from '../components/EventRow.vue'
 import AdminStats from '../components/AdminStats.vue'
-import { getAdminEvents, getAdminCoteries } from '../lib/api'
+import { getAdminEvents, getAdminCoteries, getAdminUsers, impersonate } from '../lib/api'
 import { normalizeEvent, EVENT_TYPES } from '../lib/events'
 import { prefs, REFRESH_OPTIONS } from '../lib/prefs'
 import { formatDateTime, wallToEpoch } from '../lib/time'
@@ -75,6 +88,33 @@ const types = ref([])
 const coterie = ref(null)
 const coteries = ref([])
 let pollTimer = null
+
+// Impersonation
+const asUser = ref(null)
+const users = ref([])
+const usersLoading = ref(false)
+const switching = ref(false)
+let usersTimer = null
+function searchUsers (q) {
+  clearTimeout(usersTimer)
+  if (!q || q.length < 2) return
+  usersTimer = setTimeout(async () => {
+    usersLoading.value = true
+    try {
+      users.value = (await getAdminUsers(q)).users.map((u) => ({ ...u, label: `${u.nom} (${u.id})` }))
+    } catch (e) { error.value = e.message } finally { usersLoading.value = false }
+  }, 300)
+}
+async function switchTo () {
+  switching.value = true
+  try {
+    await impersonate(asUser.value)
+    window.location.assign('/voliere')
+  } catch (e) {
+    error.value = e.message
+    switching.value = false
+  }
+}
 let gen = 0   // incrémenté à chaque rechargement : une réponse arrivée après un changement de filtre est ignorée
 const filters = () => ({ types: types.value, coterie: coterie.value })
 const refreshLabel = computed(() => {
@@ -148,4 +188,5 @@ onBeforeUnmount(() => {
 <style scoped>
 .mail { white-space: pre-wrap; font-size: 0.85rem; }
 .filter { min-width: 200px; max-width: 320px; }
+.as-user { min-width: 260px; max-width: 420px; }
 </style>

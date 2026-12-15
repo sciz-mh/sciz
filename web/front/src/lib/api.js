@@ -76,6 +76,9 @@ export const doMhCall = (script) => post('/mh_sp_call/' + script)
 // MAISONNÉE
 export const getMaisonnee = () => get('/maisonnee')
 export const loginAs = (id) => post('/login_as/' + id)
+export const getAdminUsers = (q) => get('/admin/users?' + new URLSearchParams({ q }))
+export const impersonate = (id) => post('/admin/impersonate/' + id)
+export const stopImpersonation = () => post('/impersonate/stop')
 
 // COTERIES
 export function getGroups ({ invites = false, hooks = false } = {}) {
