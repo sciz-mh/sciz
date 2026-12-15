@@ -47,7 +47,7 @@ class moveEvent(Event):
         super().build()
         if getattr(self, 'type', None) is not None:
             t = self.type.lower()
-            self.type = 'Déplacement Éclair' if 'clair' in t else 'Saut de portail' if 'portail' in t else 'TGV' if 'tgv' in t else self.type
+            self.type = 'Déplacement Éclair' if 'clair' in t else 'Portail démoniaque' if 'moniaque' in t else 'Saut de portail' if 'portail' in t else 'TGV' if 'tgv' in t else self.type
         if getattr(self, 'pa_zero', None) is not None:
             self.pa = 0
         for attr in ('pos_x', 'pos_y', 'pos_n', 'src_x', 'src_y', 'src_n', 'portail_id', 'pa', 'capa_tour'):

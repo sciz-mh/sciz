@@ -89,7 +89,8 @@ subjects:
   battleEvent_dressage: '(?s)(Compétence\s*:\s*(?P<type>Dressage)\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\))'
   battleEvent_abordement: '(?s)(Compétence\s*:\s*(?P<type>Abordement)\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\))'
   battleEvent_objet_mort: '(?s)(\]\s*(?P<type>.+?)\s+(?P<flag_dead>mortel(le)?)\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\))'
-  moveEvent_portail: '(?is)(?P<type>Prendre un portail)\s*:\s*(\[(?P<portail_id>\d+)\]\s*)?.*?en\s+X\s*=\s*(?P<src_x>-?\d+)\s*\|\s*Y\s*=\s*(?P<src_y>-?\d+)\s*\|\s*N\s*=\s*(?P<src_n>-?\d+)'
+  moveEvent_portail: '(?is)(?P<type>Prendre un portail)\s*:\s*(\[(?P<portail_id>\d+)\]\s*)?(?:.*?en\s+X\s*=\s*(?P<src_x>-?\d+)\s*\|\s*Y\s*=\s*(?P<src_y>-?\d+)\s*\|\s*N\s*=\s*(?P<src_n>-?\d+))?'
+  moveEvent_demon: '(?i)(?P<type>Prendre\s+un\s+Portail\s+D(é|e)moniaque)'
 
 # Regexps for the forwarding confirmation mails
 MailHelper:
@@ -144,9 +145,9 @@ userEventDla:
 
 # Regexps for moveEvent (Déplacement, Déplacement Éclair, saut de portail, TGV)
 moveEvent:
-  re_pos: '(nouvelle\s+position\s+a\s+été\s+calculée|avez\s+été\s+téléporté\s+en)\s*:?\s*X\s*=\s*(?P<pos_x>-?\d+)\s*\|\s*Y\s*=\s*(?P<pos_y>-?\d+)\s*\|\s*N\s*=\s*(?P<pos_n>-?\d+)'
-  re_pa: 'Cette\s+action\s+vous\s+a\s+coûté\s+(?P<pa>\d+)\s+PA'
-  re_pa_zero: 'Cette\s+action\s+ne\s+vous\s+a\s+coûté\s+(?P<pa_zero>aucun)\s+PA'
+  re_pos: '(nouvelle\s+position\s+a\s+été\s+calculée|avez\s+.t.\s+t.l.port.\s+en)\s*:?\s*X\s*=\s*(?P<pos_x>-?\d+)\s*\|\s*Y\s*=\s*(?P<pos_y>-?\d+)\s*\|\s*N\s*=\s*(?P<pos_n>-?\d+)'
+  re_pa: 'Cette\s+action\s+vous\s+a\s+co.t.\s+(?P<pa>\d+)\s+PA'
+  re_pa_zero: 'Cette\s+action\s+ne\s+vous\s+a\s+co.t.\s+(?P<pa_zero>aucun)\s+PA'
   re_desorientation: 'malus\s+suivants\s+pendant\s+(?P<capa_tour>\d+)\s+tours?\s*:\s*(?P<capa_effet>[^\n]+)'
 
 # Regexps for followerEvent
