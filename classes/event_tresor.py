@@ -155,4 +155,4 @@ def play(mapper, connection, target):
         if t is not None and t.pdv is not None and not t.is_stale(target.time):
             t.pdv = max(0, int(t.pdv) - int(degats.group(1)))
             sg.db.upsert(t)
-            target.effet += ' VIE %d' % t.pdv   # le mail ne donne pas les PV restants : ceux de la fiche après l'explosion
+            target.effet += ' VIE %d' % t.pdv + ('/%d' % t.pdv_max if t.pdv_max else '')   # le mail ne donne pas les PV restants : ceux de la fiche après l'explosion
