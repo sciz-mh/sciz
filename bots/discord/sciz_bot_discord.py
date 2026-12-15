@@ -271,6 +271,67 @@ def db_troll_fiche(channel_id, troll_id):
             return text, (troll.blason_uri or None), troll.link, capas, sources
     return None
 
+LAST_EVENTS_DAYS = 90
+
+def db_last_events(channel_id, being_id, n):
+    """Les n derniers événements (Markdown, du plus récent au plus ancien) où figure ce trõll ou ce monstre,
+    sur LAST_EVENTS_DAYS jours. Mêmes règles que les notifications : membres qui diffusent vers les
+    intégrations, filtres de partage appliqués."""
+    s = sg.db.session
+    since = datetime.datetime.now() - datetime.timedelta(days=LAST_EVENTS_DAYS)
+    # « m » : événements récents des membres, lus dans le seul index event_owner_time. Lire chaque événement
+    # du trõll dans la table event (12 Go) prenait jusqu'à 10 s.
+    mob = Being.is_mob(being_id)
+    src = [('event_battle', 'att_id'), ('event_battle', 'def_id'), ('event_battle', 'autre_id'),
+           ('event_cdm', 'mob_id') if mob else ('event_aa', 'troll_id')]
+    query = ' union '.join('select m.id, m.time from %s x join m on m.id = x.id where x.%s = :b' % z for z in src)
+    if not mob:
+        query += ' union select id, time from m where owner_id = :b'
+    query = ('with m as materialized (select id, time, owner_id from event where owner_id = any(:o) and time >= :t) '
+             'select id, time from (' + query + ') q order by time desc limit :n')
+    found = {}
+    hooks = s.query(Hook).filter(Hook.channel_id == str(channel_id), Hook.type == HOOK_TYPE).order_by(Hook.id).all()
+    for hook in hooks:
+        coterie = hook.coterie
+        members = coterie.members_list_sharing(None, None, True, True) if coterie is not None else []
+        if not members:
+            continue
+        # Marge : des événements peuvent être masqués par les filtres
+        ids = [r[0] for r in s.execute(sql.text(query), {'b': being_id, 'o': members, 't': since, 'n': 3 * n})]
+        partages = {p.user_id: p for p in coterie.partages_actifs or []}
+        for event in s.query(Event).filter(Event.id.in_(ids)).all() if ids else []:
+            text = sg.no.stringify(event, sg.no.format_for(HOOK_TYPE))
+            if text and text.strip() and not coterie.masque(event, text, hook.id, partages=partages):
+                # CdM et AA : la première ligne suffit ici, la fiche est déjà au-dessus
+                line = text.strip().split('\n', 1)[0] if isinstance(event, (cdmEvent, aaEvent)) else ' '.join(text.split())
+                found[event.id] = (event.time, event.id, notif_markdown(event, line))
+    return [md for _, _, md in sorted(found.values(), reverse=True)[:n]]
+
+def last_events_embed(lines):
+    """Derniers événements sous la fiche. Liste trop longue : sans les liens d'abord, puis les plus
+    anciens sont laissés de côté."""
+    if sum(len(l) + 3 for l in lines) > 3500:
+        lines = [re.sub(r'\(\[(\d+)\]\(<[^>]*>\)\)', r'(\1)', l) for l in lines]
+    out, size = [], 0
+    for line in lines:
+        line = '- ' + line
+        if size + len(line) + 1 > 3500:   # 6000 caractères au plus pour tout le message, fiche comprise
+            break
+        out.append(line)
+        size += len(line) + 1
+    return discord.Embed(title='Derniers événements', description='\n'.join(out) or 'Aucun sur les %d derniers jours.' % LAST_EVENTS_DAYS, colour=COLOR_AUTRE)
+
+async def send_fiche(interaction, embed, being_id, n):
+    """Envoie la fiche, suivie des n derniers événements. Leur échec n'empêche pas la fiche."""
+    embeds = [embed]
+    if n:
+        try:
+            embeds.append(last_events_embed(await run_db(db_last_events, interaction.channel_id, being_id, n)))
+        except Exception:
+            log('exception dans les derniers événements de ' + str(being_id), err=True)
+            traceback.print_exc()
+    await interaction.followup.send(embeds=embeds)
+
 def db_mob_choices(channel_id, text):
     """Propositions pour /sciz monstre : derniers monstres de la coterie si rien n'est tapé, sinon recherche."""
     coteries = db_channel_coteries(channel_id)
@@ -738,9 +799,10 @@ async def autocomplete_troll(interaction: discord.Interaction, current: str):
             for tid, nom, race, niv in rows]
 
 @sciz_group.command(name='troll', description='Fiche d\'un trõll, d\'après ce que sait la coterie de ce salon')
-@app_commands.describe(troll='Nom ou numéro : commencez à taper, puis choisissez dans la liste')
+@app_commands.describe(troll='Nom ou numéro : commencez à taper, puis choisissez dans la liste',
+                       evenements='Nombre de derniers événements affichés (5 par défaut, 0 pour aucun, 25 au plus)')
 @app_commands.autocomplete(troll=autocomplete_troll)
-async def slash_troll(interaction: discord.Interaction, troll: str):
+async def slash_troll(interaction: discord.Interaction, troll: str, evenements: app_commands.Range[int, 0, 25] = 5):
     await interaction.response.defer(thinking=True)
     troll = troll.strip()
     if not troll.isdigit():
@@ -767,7 +829,7 @@ async def slash_troll(interaction: discord.Interaction, troll: str):
         await interaction.followup.send('Aucune donnée de coterie pour ce trõll (' + troll + ').', ephemeral=True)
         return
     log('command PROCESSED from discord /sciz troll ' + troll)
-    await interaction.followup.send(embed=troll_embed(*res))
+    await send_fiche(interaction, troll_embed(*res), int(troll), evenements)
 
 def _range(r, unit=''):
     lo, hi = r
@@ -822,9 +884,10 @@ async def autocomplete_mob(interaction: discord.Interaction, current: str):
             for mid, nom, age in rows]
 
 @sciz_group.command(name='monstre', description='Fiche d\'un monstre, d\'après ce que sait la coterie de ce salon')
-@app_commands.describe(monstre='Derniers monstres de la coterie, ou tapez un nom ou un numéro')
+@app_commands.describe(monstre='Derniers monstres de la coterie, ou tapez un nom ou un numéro',
+                       evenements='Nombre de derniers événements affichés (5 par défaut, 0 pour aucun, 25 au plus)')
 @app_commands.autocomplete(monstre=autocomplete_mob)
-async def slash_monstre(interaction: discord.Interaction, monstre: str):
+async def slash_monstre(interaction: discord.Interaction, monstre: str, evenements: app_commands.Range[int, 0, 25] = 5):
     await interaction.response.defer(thinking=True)
     monstre = monstre.strip()
     if not monstre.isdigit():
@@ -848,7 +911,7 @@ async def slash_monstre(interaction: discord.Interaction, monstre: str):
         await interaction.followup.send('Aucune donnée de coterie pour ce monstre (' + monstre + ').', ephemeral=True)
         return
     log('command PROCESSED from discord /sciz monstre ' + monstre)
-    await interaction.followup.send(embed=mob_embed(f))
+    await send_fiche(interaction, mob_embed(f), int(monstre), evenements)
 
 def _pv_mark(pdv, pdv_max):
     if pdv is None or not pdv_max:

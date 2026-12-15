@@ -65,7 +65,7 @@ import { EVENT_TYPES } from '../lib/events'
 import { image } from '../lib/images'
 
 const GRANS = [{ value: 'jour', label: 'Jour' }, { value: 'semaine', label: 'Semaine' }, { value: 'mois', label: 'Mois' }, { value: 'annee', label: 'Année' }]
-const FIRST_YEAR = 2017
+const FIRST_YEAR = 2021   // premier événement gardé en base
 const today = new Date()
 const pad = (n) => String(n).padStart(2, '0')
 const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
