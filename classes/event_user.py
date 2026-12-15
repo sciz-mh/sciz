@@ -4,12 +4,13 @@
 # IMPORTS
 from classes.event import Event
 from classes.being_troll_private import TrollPrivate
+from classes.being_troll import Troll
 from sqlalchemy import Column, Integer, String, ForeignKey, event, DateTime
 from sqlalchemy.dialects.postgresql import JSONB
 import modules.dla_mail as dla_mail
 from sqlalchemy.ext.hybrid import hybrid_property
 import modules.globals as sg
-import datetime
+import datetime, re
 
 
 # CLASS DEFINITION
@@ -67,6 +68,14 @@ class userEvent(Event):
             self.type = 'DLA décalée'
             if getattr(self, 'next_dla', None) is not None:
                 self.next_dla = datetime.datetime.strptime(self.next_dla, '%d/%m/%Y %H:%M:%S')
+        elif 'entra' in self.type.lower():
+            # « S'entraîner » : PX convertis en PI, parfois un niveau et une mouche (détail dans desc)
+            self.type = 'Entraînement'
+            r = lire(self.mail_body)
+            parts = ['PI +%s' % r['pi_gagnes'] if r.get('pi_gagnes') else None, 'PX -%s' % r['px_convertis'] if r.get('px_convertis') else None,
+                     'Niveau %s' % r['niveau'] if r.get('niveau') else None, r.get('mouche'),
+                     '(PA %s)' % r['pa_cout'] if r.get('pa_cout') else None]
+            self.desc = ' '.join(x for x in parts if x)[:150] or None
         elif 'relever' in self.type.lower():
             # « Se Relever » : le trõll n'est plus à terre, et a dépensé des PA
             self.type = 'Relevé'
@@ -104,6 +113,16 @@ class userEvent(Event):
         return 'troll-map-icon.svg'
 
 
+def lire(body):
+    """Valeurs d'un mail de trõll relues dans son texte (entraînement, coût en PA) : l'enregistrement par merge
+    perd les attributs posés par build(), le listener relit donc mail_body."""
+    r = {}
+    for k in ('re_entr_pi', 're_entr_total', 're_entr_niveau', 're_entr_mouche', 're_pa_cout'):
+        m = re.search(sg.regex['userEvent'][k], body or '')
+        if m: r.update({g: v.strip() for g, v in m.groupdict().items() if v})
+    return r
+
+
 # SQLALCHEMY LISTENERS (same listener types executed in order)
 @event.listens_for(userEvent, 'after_insert')
 def upsert_troll_private(mapper, connection, target):
@@ -126,8 +145,25 @@ def upsert_troll_private(mapper, connection, target):
         if troll_private.last_event_update_at is not None and target.time < troll_private.last_event_update_at:
             return
         troll_private.terre = False
-        if getattr(target, 'pa_cout', None) is not None and troll_private.pa is not None:
-            troll_private.pa = max(0, troll_private.pa - int(target.pa_cout))
+        cout = lire(target.mail_body).get('pa_cout')
+        if cout is not None and troll_private.pa is not None:
+            troll_private.pa = max(0, troll_private.pa - int(cout))
+        troll_private.last_event_update_at = target.time
+        troll_private.last_event_update_by = target.owner_id
+        sg.db.upsert(troll_private)
+        return
+    if target.type == 'Entraînement':
+        if troll_private.is_stale(target.time):
+            return
+        r = lire(target.mail_body)
+        if r.get('pi_dispo') is not None: troll_private.pi_disp = int(r['pi_dispo'])
+        if r.get('pi_gagnes') is not None and troll_private.pi is not None: troll_private.pi += int(r['pi_gagnes'])
+        if r.get('pa_cout') is not None and troll_private.pa is not None: troll_private.pa = max(0, troll_private.pa - int(r['pa_cout']))
+        troll = sg.db.session.get(Troll, target.owner_id) if r.get('niveau') or r.get('mouche') else None
+        if troll is not None:
+            if r.get('niveau'): troll.niv = int(r['niveau'])
+            if r.get('mouche') and troll.nb_mouche is not None: troll.nb_mouche += 1
+            sg.db.upsert(troll)
         troll_private.last_event_update_at = target.time
         troll_private.last_event_update_by = target.owner_id
         sg.db.upsert(troll_private)
@@ -148,8 +184,9 @@ def upsert_troll_private(mapper, connection, target):
         troll_private.next_dla = target.next_dla
         troll_private.nb_att_sub = 0
         # Le reste de l'état vient du mail d'activation (bonus/malus, total de PV, tour, états)
-        if getattr(target, 'dla_mail', None):
-            dla_mail.apply(troll_private, target.dla_mail)
+        etat = dla_mail.parse(target.mail_body) if target.type == 'DLA activée' else None   # relu : dla_mail ne survit pas au merge
+        if etat:
+            dla_mail.apply(troll_private, etat)
     troll_private.last_event_update_at = target.time
     troll_private.last_event_update_by = target.owner_id
     # Upsert it

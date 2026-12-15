@@ -34,9 +34,11 @@ subjects:
   moveEvent_dep: '^(\S+\s*:\s*)?\[MountyHall\]\s*(?P<type>Déplacement)\s*$'
   userEvent_dla_report_activation: '(?P<type>(Report|Activation)( mortelle)? de votre DLA)'
   userEvent_dla_decalage: '(?P<type>D(é|e)caler\s+sa\s+DLA)'
+  userEvent_entrainement: '\]\s*(?P<type>S.entra[iî]ner)\s*$'
   userEvent_relever: '\]\s*(?P<type>Se\s+Relever)\s*$'
   followerEvent: '(?P<follower_nom>.+)\s+\((?P<follower_id>\d+)\)\s+est\s+arrivé(\s+pour\s+s''ébrouer)?\s*$'
   aaEvent: 'Analyse\s+Anatomique\s+sur\s+(?P<troll_nom>.+)\s+\((?P<troll_id>\d+)\)'
+  cdmEvent_floue: '(?s)Connaissance\s+des\s+Monstres\s+floue\s+sur\s+(?P<mob_nom>.*)\s+\((?P<mob_id>\d+)\)'
   cdmEvent: '(?s)Connaissance\s+des\s+Monstres\s+(?P<cdm_niv>\d)\s+sur\s+(?P<mob_nom>.*)\s+\((?P<mob_id>\d+)\)'
   tpEvent: 'Sortilège\s*:\s*Téléportation'
   cpEvent: 'Compétence\s*:\s*Piège '
@@ -113,6 +115,10 @@ common:
 
 # Regexps for userEvent
 userEvent:
+  re_entr_pi: 'converti\s+avec\s+succ.s\s+(?P<px_convertis>\d+)\s+PX\s+en\s+(?P<pi_gagnes>\d+)\s+PI'
+  re_entr_total: 'Vous\s+avez\s+maintenant\s+(?P<pi_dispo>\d+)\s+PI\s+et\s+il\s+vous\s+reste\s+(?P<px_perso>\d+)\s+PX\s+personnels\s+et\s+(?P<px_distrib>\d+)\s+PX\s+distribuables'
+  re_entr_niveau: 'pass.\s+au\s+niveau\s+(?P<niveau>\d+)'
+  re_entr_mouche: 'gagn.\s+une\s+mouche\s+apprivois.e\s*:\s*(?P<mouche>[^.\n]+)'
   re_time: 'précédente\s+Date\s+Limite\s+d''Action\s+est\s+dépassée\s+\((?P<time>.+?)\)'
   re_time_report_activation: 'Date\s+Limite\s+d''Action\s+précédente\s+était\s+le\s+(?P<old_dla>.+)(\.|$)'
   re_pa: 'reste\s+(?P<pa>\d)\s+(P|p)oints?\s+d''(A|a)ctions?'

@@ -143,11 +143,19 @@ class cdmEvent(Event):
             return self.pdv_max
         return math.ceil(self.pdv_max * (100 - max(1, self.blessure - 4)) / 100)
 
+    # CdM floue : fourchettes larges et nom caché (« Démon Flou ») ; garder le vrai nom s'il est connu
+    def build_floue(self):
+        self.build()
+        mob = sg.db.session.get(Mob, self.mob_id)
+        if mob is not None and mob.nom:
+            self.mob_nom, self.mob_age, self.mob_tag = mob.nom, mob.age, mob.tag
+
     # Additional build logics
     def build(self):
         super().build()
         # Name
         self.mob_nom, self.mob_age, self.mob_tag = Being.parse_name(self.mob_id, self.mob_nom)
+        if self.mob_race: self.mob_race = self.mob_race.strip()   # tabulation finale dans certains mails
         # cdmEvent Niv 1
         attrs = ['niv', 'pdv', 'att', 'esq', 'deg', 'reg', 'arm', 'arm_phy', 'vue']
         # cdmEvent Niv 2
@@ -165,8 +173,8 @@ class cdmEvent(Event):
         self.att_mag = sg.parseFrenchBoolean(self.att_mag)
         # Actual builds
         for attr in attrs:
-            setattr(self, attr + '_min', getattr(self, attr + '_min') or getattr(self, attr + '_sup') or getattr(self, attr + '_eq'))
-            setattr(self, attr + '_max', getattr(self, attr + '_max') or getattr(self, attr + '_inf') or getattr(self, attr + '_eq'))
+            setattr(self, attr + '_min', getattr(self, attr + '_min', None) or getattr(self, attr + '_sup', None) or getattr(self, attr + '_eq', None))   # ligne absente du mail : pas d'erreur
+            setattr(self, attr + '_max', getattr(self, attr + '_max', None) or getattr(self, attr + '_inf', None) or getattr(self, attr + '_eq', None))
 
     def icon(self):
         return 'monster-map-icon.svg'

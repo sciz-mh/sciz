@@ -390,7 +390,7 @@ cdmEvent:
       Suffixe: ''
     Niveau CDM:
       Préfixe: '('
-      Attribut: '{o.cdm_niv}'
+      Attribut: "{o.cdm_niv or 'floue'}"   # CdM floue : pas de niveau
       Suffixe: ')'
     Blessure:
       Préfixe: ''
@@ -1315,11 +1315,15 @@ moveEvent:
       Suffixe: ''
 
 userEvent:
-  Notification: '{Horodatage} {Type d''événement} pour {Troll} {Identifiant du Troll} {Nouvelle DLA} {Caractéristiques}'
+  Notification: '{Horodatage} {Type d''événement} pour {Troll} {Identifiant du Troll} {Description} {Nouvelle DLA} {Caractéristiques}'
   Attributs construits:
     Position: '{Position X} {Position Y} {Position N}'
     Caractéristiques: '({PA} {Points de vie} {Fatigue} {Concentration} {Position})'
   Attributs:
+    Description:
+      Préfixe: ': '
+      Attribut: '{o.desc}'
+      Suffixe: ''
     Type d'événement:
       Préfixe: ''
       Attribut: '{o.type}'
