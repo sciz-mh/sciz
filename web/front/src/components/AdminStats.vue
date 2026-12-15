@@ -158,7 +158,7 @@ Stat.props = ['pair', 'days']
 .wide { grid-column: span 2; }
 @media (max-width: 600px) { .wide { grid-column: auto; } }
 .label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity)); }
-.value { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; margin: 4px 0 2px; }
+:deep(.value) { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; margin: 4px 0 2px; }
 .unit { font-size: 0.9rem; font-weight: 400; color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity)); }
 .sub { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
 .picker { max-width: 220px; }
