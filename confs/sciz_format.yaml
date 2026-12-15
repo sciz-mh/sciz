@@ -136,14 +136,10 @@ Event:
       Valeur: '\n'
 
 tresorEvent:
-  Notification: '{Horodatage} {Type d''événement} de {Troll} {Identifiant du Troll} : {Nom du trésor} {Templates} {Mithril} {Identifiant du trésor} {Effet du trésor} {État du trésor} {Objets utilisés} {Position} {PA dépensés} {PX}'
+  Notification: '{Horodatage} {Type d''événement} de {Troll} {Identifiant du Troll} : {Nom du trésor} {Templates} {Mithril} {Identifiant du trésor} {Effet du trésor} {État du trésor} {Position} {PA dépensés} {PX}'
   Attributs construits:
     Position: 'en {Position X} {Position Y} {Position N}'
   Attributs:
-    Objets utilisés:
-      Préfixe: 'avec '
-      Attribut: '{o.objets}'
-      Suffixe: ''
     État du trésor:
       Préfixe: ''
       Attribut: '{o.etat}'
@@ -518,7 +514,7 @@ cdmEvent:
       Suffixe: ''
 
 battleEvent:
-  Notification: '{Horodatage} {Mort} {Type d''événement} {Esquivé} {Paré} {Critique} {Résisté} {Attaquant} {Défenseur} {Autre} {Trésor} {Impact} {Direction} {Position} {Objets utilisés} ({Caractéristiques})'
+  Notification: '{Horodatage} {Mort} {Type d''événement} {Esquivé} {Paré} {Critique} {Résisté} {Attaquant} {Défenseur} {Autre} {Trésor} {Impact} {Direction} {Position} ({Caractéristiques})'
   Attributs construits:
     Esquivé: '{Esquivé normalement} {Esquivé parfaitement}'
     Capacité spéciale: '({Capacité spéciale (description)}{Capacité spéciale (effet)}{Capacité spéciale (durée)})'
@@ -527,10 +523,6 @@ battleEvent:
     Impact: ' : {PV} {Blessure} {Soin} {Vie} {Capacité spéciale}'
     Caractéristiques: '{PA dépensés} {ATT} {DESTAB} {ESQ} {STAB} {PAR} {REF} {DEG} {ARM} {RESI} {SR} {Fatigue} {MM} {RM} {PX}'
   Attributs:
-    Objets utilisés:
-      Préfixe: 'avec '
-      Attribut: '{o.objets}'
-      Suffixe: ''
     PA dépensés:
       Préfixe: 'PA '
       Attribut: '{o.pa}'
@@ -636,7 +628,7 @@ battleEvent:
       Suffixe: ''
     Capacité spéciale (effet):
       Préfixe: ''
-      Attribut: "{(' — ' if o.capa_desc else '') + ', '.join(e.strip() for e in o.capa_effet.split('|') if e.strip() and not (o.capa_tour and e.strip().startswith('Durée'))) if o.capa_effet else None}"   # la durée lue à part n'est pas répétée
+      Attribut: "{(' — ' if o.capa_desc else '') + ', '.join([e.strip() for e in o.capa_effet.split('|') if e.strip() and not (o.capa_tour and e.strip().startswith('Durée'))]) if o.capa_effet else None}"   # la durée lue à part n'est pas répétée
       Suffixe: ''
     Capacité spéciale (durée):
       Préfixe: ' pour '
