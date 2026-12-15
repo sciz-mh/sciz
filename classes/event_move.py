@@ -71,7 +71,7 @@ def upsert_troll_private(mapper, connection, target):
     troll_private = sg.db.session.get(TrollPrivate, (target.owner_id, target.owner_id))
     if troll_private is None:
         troll_private = TrollPrivate(troll_id=target.owner_id, viewer_id=target.owner_id)
-    elif troll_private.last_event_update_at is not None and target.time < troll_private.last_event_update_at:
+    elif sg.stale(troll_private, target.time):
         return
     troll_private.pos_x = target.pos_x
     troll_private.pos_y = target.pos_y
@@ -81,6 +81,5 @@ def upsert_troll_private(mapper, connection, target):
     troll_private.last_seen_with = target.type
     if target.pa and troll_private.pa is not None:
         troll_private.pa = max(0, troll_private.pa - target.pa)
-    troll_private.last_event_update_at = target.time
-    troll_private.last_event_update_by = target.owner_id
+    sg.touch(troll_private, target.time, target.owner_id)
     sg.db.upsert(troll_private)

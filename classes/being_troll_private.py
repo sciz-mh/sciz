@@ -343,7 +343,7 @@ class TrollPrivate(sg.sqlalchemybase):
     # Décompte les PA dépensés par une action du trõll (sans fiche : rien à décompter)
     def is_stale(self, time):
         """Événement plus ancien que la dernière mise à jour de la fiche (mail retraité, retard) : ne pas la modifier."""
-        return time is not None and self.last_event_update_at is not None and time < self.last_event_update_at
+        return sg.stale(self, time)
 
     @staticmethod
     def spend_pa(troll_id, n, time=None):

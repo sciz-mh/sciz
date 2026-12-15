@@ -156,12 +156,12 @@ def upsert_tresor_private(mapper, connection, target):
     # Get or create the TresorPrivate
     tresor_private = sg.db.session.get(TresorPrivate, (target.tresor_id, target.owner_id))
     if tresor_private is None: tresor_private = TresorPrivate(tresor_id=target.tresor_id, viewer_id=target.owner_id)
-    # Update the owner if any
-    if target.pos_x is None: tresor_private.owner_id = target.owner_id
-    # Update it from the tresorEvent
-    sg.copy_properties(target, tresor_private, ['nom', 'templates', 'mithril', 'effet', 'etat', 'poids', 'pos_x', 'pos_y', 'pos_n'], False)
-    tresor_private.last_event_update_at = target.time
-    tresor_private.last_event_update_by = target.owner_id
+    # Ce qui ne change pas (nom, templates…) s'applique toujours ; propriétaire, état et position seulement si le mail est récent
+    sg.copy_properties(target, tresor_private, ['nom', 'templates', 'mithril', 'effet', 'poids'], False)
+    if not sg.stale(tresor_private, target.time):
+        if target.pos_x is None: tresor_private.owner_id = target.owner_id
+        sg.copy_properties(target, tresor_private, ['etat', 'pos_x', 'pos_y', 'pos_n'], False)
+    sg.touch(tresor_private, target.time, target.owner_id)
     # Upsert it
     sg.db.upsert(tresor_private)
 

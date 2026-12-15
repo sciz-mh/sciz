@@ -117,11 +117,12 @@ def upsert_troll_private(mapper, connection, target):
         new_max = sg.do_unless_none(min, (old_max, getattr(target, attr_max)))
         # Cumul incohérent (le trõll a progressé depuis les AA précédentes) : l'AA la plus récente fait foi
         if new_min is not None and new_max is not None and new_min > new_max:
+            if sg.stale(troll_private, target.time):
+                continue   # AA plus ancienne que la fiche : elle ne remplace rien
             new_min, new_max = getattr(target, attr_min), getattr(target, attr_max)
         setattr(troll_private, attr_min, new_min)
         setattr(troll_private, attr_max, new_max)
-    troll_private.last_event_update_at = target.time
-    troll_private.last_event_update_by = target.owner_id
+    sg.touch(troll_private, target.time, target.owner_id)
     # Upsert it
     sg.db.upsert(troll_private)
 

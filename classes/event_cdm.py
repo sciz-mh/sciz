@@ -195,17 +195,17 @@ def upsert_mob_private(mapper, connection, target):
     # Get or create the MobPrivate
     mob_private = sg.db.session.get(MobPrivate, (target.mob_id, target.owner_id))
     if mob_private is None: mob_private = MobPrivate(mob_id=target.mob_id, viewer_id=target.owner_id)
-    # Update it from the cdmEvent
-    sg.copy_properties(target, mob_private,
-                       ['blessure', 'capa_desc', 'capa_effet', 'capa_tour', 'capa_portee', 'nb_att_tour', 'vit_dep', 'vlc',
-                        'vole', 'att_dist', 'att_mag', 'dla', 'sang_froid', 'chargement', 'bonus_malus'], False)
+    # Update it from the cdmEvent (l'état du moment : seulement si la CdM n'est pas plus ancienne que la fiche)
+    if not sg.stale(mob_private, target.time):
+        sg.copy_properties(target, mob_private,
+                           ['blessure', 'capa_desc', 'capa_effet', 'capa_tour', 'capa_portee', 'nb_att_tour', 'vit_dep', 'vlc',
+                            'vole', 'att_dist', 'att_mag', 'dla', 'sang_froid', 'chargement', 'bonus_malus'], False)
     for attr in ['niv', 'pdv', 'att', 'esq', 'deg', 'reg', 'arm', 'arm_phy', 'arm_mag', 'vue', 'mm', 'rm', 'tour']:
         attr_min = attr + '_min'
         attr_max = attr + '_max'
         setattr(mob_private, attr_min, sg.do_unless_none(max, (getattr(mob_private, attr_min), getattr(target, attr_min))))
         setattr(mob_private, attr_max, sg.do_unless_none(min, (getattr(mob_private, attr_max), getattr(target, attr_max))))
-    mob_private.last_event_update_at = target.time
-    mob_private.last_event_update_by = target.owner_id
+    sg.touch(mob_private, target.time, target.owner_id)
     # Upsert it
     sg.db.upsert(mob_private)
 

@@ -136,8 +136,7 @@ def upsert_troll_private(mapper, connection, target):
         if target.next_dla is None or (troll_private.next_dla is not None and target.next_dla <= troll_private.next_dla):
             return
         troll_private.next_dla = target.next_dla
-        troll_private.last_event_update_at = target.time
-        troll_private.last_event_update_by = target.owner_id
+        sg.touch(troll_private, target.time, target.owner_id)
         sg.db.upsert(troll_private)
         return
     if target.type == 'Relevé':
@@ -148,8 +147,7 @@ def upsert_troll_private(mapper, connection, target):
         cout = lire(target.mail_body).get('pa_cout')
         if cout is not None and troll_private.pa is not None:
             troll_private.pa = max(0, troll_private.pa - int(cout))
-        troll_private.last_event_update_at = target.time
-        troll_private.last_event_update_by = target.owner_id
+        sg.touch(troll_private, target.time, target.owner_id)
         sg.db.upsert(troll_private)
         return
     if target.type == 'Entraînement':
@@ -164,9 +162,11 @@ def upsert_troll_private(mapper, connection, target):
             if r.get('niveau'): troll.niv = int(r['niveau'])
             if r.get('mouche') and troll.nb_mouche is not None: troll.nb_mouche += 1
             sg.db.upsert(troll)
-        troll_private.last_event_update_at = target.time
-        troll_private.last_event_update_by = target.owner_id
+        sg.touch(troll_private, target.time, target.owner_id)
         sg.db.upsert(troll_private)
+        return
+    # Activation ou dépassement de DLA plus ancien que la fiche (mail retraité) : rien ne change
+    if troll_private.is_stale(target.time):
         return
     troll_private.pa = target.pa
     if 'depassée' in target.type.lower():
@@ -189,7 +189,6 @@ def upsert_troll_private(mapper, connection, target):
         etat = dla_mail.parse(target.mail_body) if target.type == 'DLA activée' else None   # relu : dla_mail ne survit pas au merge
         if etat:
             dla_mail.apply(troll_private, etat)
-    troll_private.last_event_update_at = target.time
-    troll_private.last_event_update_by = target.owner_id
+    sg.touch(troll_private, target.time, target.owner_id)
     # Upsert it
     sg.db.upsert(troll_private)

@@ -667,18 +667,12 @@ def upsert_privates(mapper, connection, target):
         if Mob.is_mob(being):
             mob_private = sg.db.session.get(MobPrivate, (being, target.owner_id))
             if mob_private is None: mob_private = MobPrivate(mob_id=being, viewer_id=target.owner_id)
-            # n'avance que : un mail retraité plus ancien ne doit pas faire croire la fiche plus vieille qu'elle n'est
-            if mob_private.last_event_update_at is None or target.time is None or target.time > mob_private.last_event_update_at:
-                mob_private.last_event_update_at = target.time
-                mob_private.last_event_update_by = target.owner_id
+            sg.touch(mob_private, target.time, target.owner_id)
             sg.db.upsert(mob_private)
         else:
             troll_private = sg.db.session.get(TrollPrivate, (being, target.owner_id))
             if troll_private is None: troll_private = TrollPrivate(troll_id=being, viewer_id=target.owner_id)
-            # n'avance que : un mail retraité plus ancien ne doit pas faire croire la fiche plus vieille qu'elle n'est
-            if troll_private.last_event_update_at is None or target.time is None or target.time > troll_private.last_event_update_at:
-                troll_private.last_event_update_at = target.time
-                troll_private.last_event_update_by = target.owner_id
+            sg.touch(troll_private, target.time, target.owner_id)
             sg.db.upsert(troll_private)
     # Treasure
     if target.tresor_id is not None:

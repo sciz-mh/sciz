@@ -179,6 +179,17 @@ def copy_properties(src, dst, names, with_none):
                 setattr(dst, n, v)
 
 
+def stale(private, time):
+    """Mail plus ancien que la dernière mise à jour de la fiche (retraitement, retard) : son état ne s'applique pas."""
+    return time is not None and getattr(private, 'last_event_update_at', None) is not None and time < private.last_event_update_at
+
+
+def touch(private, time, by):
+    """Date de dernière mise à jour d'une fiche : n'avance que, un vieux mail ne la recule pas."""
+    if not stale(private, time) and (private.last_event_update_at is None or time is None or time >= private.last_event_update_at):
+        private.last_event_update_at, private.last_event_update_by = time, by
+
+
 def do_unless_none(fnc, lst):
     lst = filter(lambda x: x is not None, lst)
     lst = [int(x) for x in lst]

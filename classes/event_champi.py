@@ -75,13 +75,13 @@ def upsert_champi_private(mapper, connection, target):
     # Get or create the ChampiPrivate
     champi_private = sg.db.session.get(ChampiPrivate, (target.champi_id, target.owner_id))
     if champi_private is None: champi_private = ChampiPrivate(champi_id=target.champi_id, viewer_id=target.owner_id)
+    elif sg.stale(champi_private, target.time): return   # mail plus ancien que la fiche
     # Update the owner if any
     if target.pos_x is None: champi_private.owner_id = target.owner_id
     # Update it from the champiEvent
     sg.copy_properties(target, champi_private, ['nom', 'qualite'], False)
     sg.copy_properties(target, champi_private, ['pos_x', 'pos_y', 'pos_n'], True)
-    champi_private.last_event_update_at = target.time
-    champi_private.last_event_update_by = target.owner_id
+    sg.touch(champi_private, target.time, target.owner_id)
     if target.type == 'Cueillette':
         champi_private.picker_id = target.owner_id
         champi_private.owner_id = target.owner_id
