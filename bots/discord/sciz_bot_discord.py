@@ -31,7 +31,6 @@ from discord import Game, Intents, app_commands
 DEFAULT_CHARSET = 'utf-8'
 SCIZ_INTERVAL = 5                   # secondes entre deux tournées de notifications
 EVENTS_MAX_AGE = datetime.timedelta(hours=24)
-DISCORD_MAX_LEN = 2000              # limite Discord par message
 CONF_FILE = 'sciz_discord.yaml'
 CONF_SCIZ = '../../confs/sciz_main.yaml'
 AUTOCOMPLETE_MAX = 25               # limite Discord des propositions d'auto-complétion
@@ -45,22 +44,6 @@ def log(*parts, err=False):
     prefix = '*** ' if err else ''
     print(prefix + datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), *parts,
           file=sys.stderr if err else sys.stdout, flush=True)
-
-
-# MESSAGES
-def split_message(text, limit=DISCORD_MAX_LEN):
-    """Découpe un texte en morceaux <= limit, de préférence sur les retours à la ligne."""
-    chunks = []
-    text = text.strip('\n')
-    while len(text) > limit:
-        cut = text.rfind('\n', 0, limit + 1)
-        if cut <= 0:
-            cut = limit
-        chunks.append(text[:cut])
-        text = text[cut:].lstrip('\n')
-    if text:
-        chunks.append(text)
-    return chunks
 
 
 # BASE DE DONNÉES
@@ -95,6 +78,16 @@ def db_list_hook_ids():
 # MISE EN FORME DES NOTIFICATIONS
 COLOR_ATTAQUE = 0xc0392b   # un membre attaque
 COLOR_DEFENSE = 0x2e86c1   # un membre est attaqué
+COLOR_FICHE = 0x8c2f39     # CdM et AA, comme /sciz bestiaire et /sciz troll
+# Couleur de la barre des autres notifications, par type d'événement
+COLORS = {'moveEvent': 0x27ae60,      # déplacements
+          'userEvent': 0x7f8c8d,      # DLA et divers
+          'tresorEvent': 0xd4ac0d,    # trésors
+          'champiEvent': 0x935116,    # champignons
+          'followerEvent': 0x16a085,  # suivants
+          'tpEvent': 0x8e44ad,        # portails
+          'cpEvent': 0xd35400}        # pièges
+COLOR_AUTRE = 0x95a5a6
 
 CARAC_RE = re.compile(r'(?<![\w*])(?:(?:Dé )?(?:ATT|ESQ|DEG|REG|VUE|ARM|PV|PVMAX|PA|PX|RM|MM|SR|RESI|REF|STAB|DESTAB|TOUR|SOIN|VIE)\b|Fat\.|Conc\.)')
 
@@ -125,13 +118,41 @@ def notif_markdown(event, text):
         text = CARAC_RE.sub(lambda m: '**' + m.group(0) + '**', text)
     return text
 
+def fiche_embed(md_head, text):
+    """CdM et AA en fiche, comme /sciz bestiaire : 1re ligne en description, une caractéristique par champ."""
+    lines = [l.strip() for l in text.split('\n') if l.strip()]
+    embed = discord.Embed(description=md_head[:4096], colour=COLOR_FICHE)
+    px = re.search(r'\s*\((PX [-+]?\d+)\)\s*$', lines[-1]) if lines else None
+    if px:   # PX ajoutés en fin de dernière ligne par le format
+        lines[-1] = lines[-1][:px.start()]
+        embed.set_footer(text=px.group(1))
+    for line in lines[1:]:
+        url = re.search(r'https?://\S+', line)
+        if line.startswith('Blason') and url:
+            embed.set_thumbnail(url=url.group(0))
+            continue
+        if ' : ' in line:
+            label, value = line.split(' : ', 1)
+        elif ' ' in line:
+            label, value = line.split(' ', 1)   # « ATT 3-5D6 »
+        else:
+            embed.description += ' · ' + line   # « Monstre », famille…
+            continue
+        if len(embed.fields) < 25:
+            embed.add_field(name=label[:256], value=value.strip()[:1024] or '-', inline=True)
+    return embed
+
 def notif_payload(event, text):
-    """Message à envoyer : texte Markdown, et pour un combat une carte colorée (attaque ou défense)."""
+    """Carte colorée selon le type d'événement ; CdM et AA en fiche."""
     md = notif_markdown(event, text)
+    if isinstance(event, (cdmEvent, aaEvent)):
+        return {'embed': fiche_embed(md.split('\n', 1)[0], text)}
     if isinstance(event, battleEvent):
         attaque = event.att_id is not None and event.att_id == event.owner_id
-        return {'embed': {'description': md[:4096], 'color': COLOR_ATTAQUE if attaque else COLOR_DEFENSE}}
-    return {'text': md}
+        color = COLOR_ATTAQUE if attaque else COLOR_DEFENSE
+    else:
+        color = COLORS.get(type(event).__name__, COLOR_AUTRE)
+    return {'embed': discord.Embed(description=md[:4096], colour=color)}
 
 def db_pending_events(hook_id):
     """Événements à envoyer pour un hook. Reprend Hook.trigger(), mais sans avancer
@@ -298,11 +319,7 @@ async def process_hook(hook_id):
                 n_empty += 1
             else:
                 payload = event['payload']
-                if 'embed' in payload:
-                    await channel.send(embed=discord.Embed(**payload['embed']))
-                else:
-                    for chunk in split_message(payload['text']):
-                        await channel.send(chunk)
+                await channel.send(embed=payload['embed'])
                 n_sent += 1
             processed.add(event['id'])
         except (discord.NotFound, discord.Forbidden) as e:

@@ -5,11 +5,11 @@
 Réécritures:
   - ['\b(ATT|ESQ|DEG|REG|VUE|ARM|PV|RM|MM|TOUR|PVMAX|Fat\.|Conc\.)\s*:\s*(?=[-+]?\d)', '\1 ']   # « ESQ : -1 » → « ESQ -1 »
   - ['X\s*=\s*(-?\d+)\s*\|?\s*Y\s*=\s*(-?\d+)\s*\|?\s*N\s*=\s*(-?\d+)', '\1/\2/\3']   # position X/Y/N
-  - ['\b(?:pour\s+)?(\d+)\s+tours?\b', '\1T']                                          # « pour 2 tours » → « 2T »
+  - ['\b(\d+)\s+tours?\b', '\1T']                                          # « pour 2 tours » → « pour 2T »
   - ['([-+])\d+D\d+\s*\((\1\d+)\)', '\2']    # « -2D6 (-9) » : seul le résultat du jet est affiché → « -9 »
   - ['([-+])\d+D\d+\s+(?=\1\d+(?!\w))', '']   # même chose quand SCIZ a déjà retiré la parenthèse imbriquée
   - ['(?m)^(.*?-\d+PV\b.*?)\s*\bPV\s*:?\s*-\d+D\d+\b', '\1']   # « -62PV (PV -31D3 …) » : les dés sont redondants avec les PV perdus
-  - ['(?<![\w/.+-])([-+]?\d+(?:/\d+)?)\s?(PA|PV)\b', '\2 \1']   # « 6 PA » « 216/235 PV » « -47PV » → « PA 6 » « PV 216/235 » « PV -47 »
+  - ['(?<![\w/.+-])([-+]?\d+(?:/\d+)?) ?(PA|PV)\b', '\2 \1']   # « 6 PA » « 216/235 PV » « -47PV » → « PA 6 » « PV 216/235 » « PV -47 »
   - ['\breste PV (\d+)', 'VIE \1']   # « reste PV 180 » → « VIE 180 »
   - ['\bsoin\s+\+?(\d+)', 'SOIN +\1']        # « soin +20 » → « SOIN +20 »
   - ['\s*(?:[,;·]|\bet\b)\s+(?=(?:Dé\s+)?(?:[A-Z]{2,}\b|Fat\.|Conc\.|[-+]?\d))', ' ']   # pas de séparateur entre caractéristiques : un espace
@@ -214,7 +214,7 @@ tpEvent:
   Attributs construits:
     Position: 'en {Position X} {Position Y} {Position N}'
     Destination: 'vers {Destination X} {Destination Y} {Destination N}'
-    Dispersion: '({Dispersion X} {Dispersion Y} {Dispersion N})'
+    Dispersion: '(Erreur {Dispersion X} {Dispersion Y} {Dispersion N})'
   Attributs:
     Identifiant du Portail:
       Préfixe: '('
