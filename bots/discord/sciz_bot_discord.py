@@ -11,6 +11,7 @@ import time
 from modules.requester import Requester
 from modules.notifier import Notifier
 import modules.troll_lookup as troll_lookup
+from modules import stats
 import modules.mob_lookup as mob_lookup
 from classes.coterie import Coterie
 from classes.coterie_hook import Hook
@@ -969,6 +970,13 @@ async def sciz_group_error(interaction: discord.Interaction, error: app_commands
         pass
 
 
+def db_count_command(channel_id):
+    # Une commande / compte comme un appel de la première intégration Discord du salon
+    hook = sg.db.session.query(Hook.id).filter(Hook.channel_id == str(channel_id), Hook.type == HOOK_TYPE).order_by(Hook.id).first()
+    if hook is not None:
+        stats.count_call(HOOK_TYPE, hook.id)
+
+
 class ScizBot(discord.Client):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -984,6 +992,9 @@ class ScizBot(discord.Client):
             traceback.print_exc()
         self.sciz_task = asyncio.create_task(sciz_fetch_events(SCIZ_INTERVAL))
         self.sciz_task.add_done_callback(_on_fetch_task_done)
+
+    async def on_app_command_completion(self, interaction, command):
+        await run_db(db_count_command, interaction.channel_id)
 
 
 # MAIN

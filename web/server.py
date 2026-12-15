@@ -23,6 +23,7 @@ from classes.event import Event
 from classes.event_cdm import cdmEvent
 from modules.mh_caller import MhCaller
 from modules.sql_helper import unaccent
+from modules import stats
 from functools import wraps
 from flask import Flask, render_template, jsonify, request, make_response, redirect, session
 from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt_identity, get_jwt
@@ -139,8 +140,10 @@ def hook_jwt_check(view_function):
             authorized = jwt_data['user_claims']['hook_type'] == 'HOOK'
         if not authorized:
             raise NoAuthorizationError('Non autorisé')
-        if sg.db.session.query(Hook).filter(Hook.jwt==request.headers['Authorization']).count() < 1:
+        hook = sg.db.session.query(Hook.id, Hook.type).filter(Hook.jwt==request.headers['Authorization']).first()
+        if hook is None:
             raise NoAuthorizationError('Hook révoqué')
+        stats.count_call(hook.type, hook.id)
         return view_function(*args, **kwargs)
     return wrapper
 
@@ -477,23 +480,36 @@ def get_user_events(coterie_id, limit, offset, last_time):
 @webapp.route('/api/admin/stats', endpoint='admin_stats', methods=('GET',))
 @admin_check
 def admin_stats():
-    q = lambda sql, **p: sg.db.session.execute(text(sql), p)
-    sg.db.session.execute(text('set local statement_timeout = 20000'))
-    stats = {
-        'utilisateurs': q('select count(*) from sciz.user').scalar(),
-        'maisonnees': q('select count(distinct t.maisonnee_id) from sciz.user u join sciz.being_troll t on t.id = u.id').scalar(),
-        'coteries': q('select count(*) from sciz.coterie').scalar(),
-        # estimation (pg_class) : un count(*) sur 12 Go prend des minutes
-        'evenements': int(q("select reltuples from pg_class where oid = 'sciz.event'::regclass").scalar() or 0),
-        'evenements_24h': q("select count(*) from sciz.event where time > now() - interval '1 day'").scalar(),
-        'evenements_7j': q("select count(*) from sciz.event where time > now() - interval '7 days'").scalar(),
-        'actifs_7j': q("select count(distinct owner_id) from sciz.event where time > now() - interval '7 days'").scalar(),
-        'appels_mh_24h': q("select count(*) from sciz.user_mh_call where time > now() - interval '1 day'").scalar(),
-        'canaux_discord': q("select count(*) from sciz.hook where type = 'Discord' and channel_id is not null").scalar(),
-        'types_7j': [{'type': t or '?', 'nombre': n} for t, n in q("select sciz_type, count(*) from sciz.event where time > now() - interval '7 days' group by 1 order by 2 desc")],
-        'top_7j': [{'id': i, 'nom': nom, 'nombre': n} for i, nom, n in q("select e.owner_id, b.nom, count(*) from sciz.event e left join sciz.being b on b.id = e.owner_id where e.time > now() - interval '7 days' group by 1, 2 order by 3 desc limit 10")],
-    }
-    return jsonify(stats), 200
+    """Totaux sur une période (?gran=jour|semaine|mois|annee&debut=AAAA-MM-JJ) et sur la précédente,
+    à durée égale. ?type=<sciz_type> (répétable) restreint les événements."""
+    gran = request.args.get('gran', 'mois')
+    if gran not in stats.STEP:
+        return jsonify(message='Période inconnue'), 400
+    try:
+        debut = datetime.date.fromisoformat(request.args.get('debut') or datetime.date.today().replace(day=1).isoformat())
+    except ValueError:
+        return jsonify(message='Date invalide'), 400
+    types = request.args.getlist('type')
+    s = sg.db.session
+    stats.fill_days(s)
+    s.execute(text('set local statement_timeout = 20000'))
+    a, b, pa, pb = stats.periods(gran, debut)
+    if b <= a:
+        return jsonify(message='Période dans le futur'), 400
+    hooks = {t: n for t, n in s.execute(text("select type, count(*) from sciz.hook where jwt is not null "
+                                             "and (type <> 'Discord' or channel_id is not null) group by 1"))}
+    cur, prev = stats.hook_calls(s, a, b), stats.hook_calls(s, pa, pb)
+    return jsonify(
+        periode={'debut': a.isoformat(), 'fin': b.isoformat(), 'jours': (b - a).total_seconds() / 86400},
+        precedente={'debut': pa.isoformat(), 'fin': pb.isoformat()},
+        maisonnees=s.execute(text('select count(distinct t.maisonnee_id) from sciz.user u join sciz.being_troll t on t.id = u.id')).scalar(),
+        coteries=s.execute(text('select count(*) from sciz.coterie where grouped')).scalar(),
+        evenements=[stats.events(s, a, b, types), stats.events(s, pa, pb, types)],
+        appels_mh=[stats.mh_calls(s, a, b), stats.mh_calls(s, pa, pb)],
+        integrations=[{'type': t, 'branchees': hooks.get(t, 0),
+                       'appels': [cur.get(t, (0, 0))[0], prev.get(t, (0, 0))[0]],
+                       'actives': [cur.get(t, (0, 0))[1], prev.get(t, (0, 0))[1]]} for t in ('Discord', 'Mountyzilla', 'Miaou')],
+    ), 200
 
 @webapp.route('/api/admin/events/<int:limit>/<int:last_time>', endpoint='admin_events', methods=('GET',))
 @admin_check

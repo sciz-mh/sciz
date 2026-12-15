@@ -5,23 +5,7 @@
 
     <v-alert v-if="error" type="error" variant="tonal" class="mb-4">{{ error }}</v-alert>
 
-    <div class="stats">
-      <v-card v-for="s in tiles" :key="s.label" class="card-outlined pa-3">
-        <div class="text-medium-emphasis text-body-small">{{ s.label }}</div>
-        <div class="stat-value">{{ s.value }}</div>
-      </v-card>
-    </div>
-
-    <div v-if="stats" class="lists">
-      <v-card class="card-outlined pa-3">
-        <div class="font-weight-medium mb-2">Événements par type (7 jours)</div>
-        <div v-for="t in stats.types_7j" :key="t.type" class="line"><span>{{ t.type }}</span><span>{{ fmt(t.nombre) }}</span></div>
-      </v-card>
-      <v-card class="card-outlined pa-3">
-        <div class="font-weight-medium mb-2">Trõlls les plus notifiés (7 jours)</div>
-        <div v-for="t in stats.top_7j" :key="t.id" class="line"><span>{{ t.nom || '?' }} ({{ t.id }})</span><span>{{ fmt(t.nombre) }}</span></div>
-      </v-card>
-    </div>
+    <AdminStats />
 
     <div class="d-flex align-center flex-wrap ga-2 mt-6 mb-2">
       <div class="font-weight-medium">Toutes les notifications</div>
@@ -74,13 +58,13 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { mdiRefresh, mdiTimerOutline } from '@mdi/js'
 import EventRow from '../components/EventRow.vue'
-import { getAdminStats, getAdminEvents, getAdminCoteries } from '../lib/api'
+import AdminStats from '../components/AdminStats.vue'
+import { getAdminEvents, getAdminCoteries } from '../lib/api'
 import { normalizeEvent, EVENT_TYPES } from '../lib/events'
 import { prefs, REFRESH_OPTIONS } from '../lib/prefs'
 import { formatDateTime, wallToEpoch } from '../lib/time'
 
 const PAGE = 50
-const stats = ref(null)
 const items = ref([])
 const expanded = reactive(new Set())
 const loading = ref(false)
@@ -96,23 +80,6 @@ const filters = () => ({ types: types.value, coterie: coterie.value })
 const refreshLabel = computed(() => {
   const o = REFRESH_OPTIONS.find((x) => x.sec === prefs.refreshSec)
   return o && o.sec ? 'Actualisation automatique : ' + o.label.toLowerCase() : 'Actualisation automatique désactivée'
-})
-
-const fmt = (n) => (n ?? 0).toLocaleString('fr-FR')
-const tiles = computed(() => {
-  const s = stats.value
-  if (!s) return []
-  return [
-    { label: 'Trõlls inscrits', value: fmt(s.utilisateurs) },
-    { label: 'Maisonnées inscrites', value: fmt(s.maisonnees) },
-    { label: 'Coteries', value: fmt(s.coteries) },
-    { label: 'Canaux Discord branchés', value: fmt(s.canaux_discord) },
-    { label: 'Événements (estimation)', value: fmt(s.evenements) },
-    { label: 'Événements, 24 h', value: fmt(s.evenements_24h) },
-    { label: 'Événements, 7 jours', value: fmt(s.evenements_7j) },
-    { label: 'Trõlls actifs, 7 jours', value: fmt(s.actifs_7j) },
-    { label: 'Appels MountyHall, 24 h', value: fmt(s.appels_mh_24h) },
-  ]
 })
 
 async function loadMore () {
@@ -141,7 +108,6 @@ async function reload () {
   items.value = []
   expanded.clear()
   done.value = false
-  getAdminStats().then((s) => { stats.value = s }).catch((e) => { error.value = e.message })
   await loadMore()
 }
 
@@ -180,10 +146,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
-.stat-value { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 12px; }
-.line { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; font-variant-numeric: tabular-nums; }
 .mail { white-space: pre-wrap; font-size: 0.85rem; }
 .filter { min-width: 200px; max-width: 320px; }
 </style>
