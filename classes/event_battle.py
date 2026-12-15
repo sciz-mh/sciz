@@ -462,8 +462,9 @@ class battleEvent(Event):
             self.autre_nom, self.def_nom = nettoie(self.autre_nom), nettoie(self.def_nom)
             jet = re.search(r'jet\s+de\s+Lancer\s+est\s+de\s*:\s*(\d+)', b)
             self.att = jet.group(1) if jet else None
-            cible = re.search(r'Et\s+sur\s+[^\n]+?\(\d+\)\s*:\s*Vous\s+lui\s+avez\s+infligé\s+(\d+)', b)
-            self.deg, self.pdv, self.vie = (cible.group(1) if cible else None), None, None   # PV perdus par la cible : non donnés
+            cible = re.search(r'Et\s+sur\s+[^\n]+?\(\d+\)\s*:\s*Vous\s+lui\s+avez\s+infligé\s+(\d+)\s+points?\s+de\s+dégâts?\.?(?:\s*\n[^\n]*?ne\s+perdra\s+que\s+(\d+)\s+points?\s+de\s+vie)?', b)
+            self.deg, self.pdv = cible.groups() if cible else (None, None)   # PV perdus : donnés seulement si l'armure protège
+            self.vie = None
             proj = re.search(r'a\s+subi\s+(\d+)\s+points?\s+de\s+dégâts?\.?(?:\s*\n[^\n]*?ne\s+perdra\s+que\s+(\d+)\s+points?\s+de\s+vie)?', b)
             if proj:
                 self.capa_effet = 'PV -%s' % (proj.group(2) or proj.group(1))   # sans armure, les dégâts sont les PV perdus

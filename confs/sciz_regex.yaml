@@ -56,7 +56,7 @@ subjects:
   battleEvent_caverne: 'Un\s+piège\s+a\s+été\s+déclenché\s+dans\s+votre\s+caverne\s+par\s+(?P<def_nom>.+?)\s+\((?P<def_id>\d+)\)'
   battleEvent_piege: '(?s)(?P<type>Déclenchement d(u|e) (P|p)iège( sur un suivant)?)'
   battleEvent_vl: '(?i)(?P<type>Vision lointaine)'
-  battleEvent_saisir: '(?i)(?P<type>Saisie).* d'''
+  battleEvent_saisir: '(?i)Attaquant.*(?P<type>Saisie).*\sd(?:''|e\s)'   # « d'un <monstre> » ou « de <trõll> » ; le mail de la cible (Défenseur) passe par battleEvent_def
   battleEvent_percussion: '(?i)^(?!.*Suivant)(?:(?!Percution).)*(?P<type>Percution)'   # les trois mails du Lancer de Créature (lanceur, cible, créature lancée)
   battleEvent_sort: '(?s)Sortilège(\s*sur\s*Suivant)?\s*:\s*(?P<type>.+?)(\s+en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s*,\s*Y\s*=\s*(?P<pos_y>\-?\d+)\s*,\s*N\s*=\s*(?P<pos_n>\-?\d+))?($|\s+lancé\s+par\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)|\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\))'
   battleEvent_sort_cible: '(?s)Sortilège\s+sur\s+(?P<def_nom>.+?)\s+\((?P<def_id>\d+)\)\s*:\s*(?P<type>.+?)(?:\s+(?P<flag_resist>résisté))?\s+lancé\s+par\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'
@@ -380,7 +380,7 @@ battleEvent:
   re_vt: '(?i)(?P<def_nom>.*) +\((?P<def_id>\d+)\).*Vue Troubl.e[, ]*pour'
   re_saisie_jets: 'Votre\s+jet\s+est\s+de\s*:\s*(?P<att>\d+)\s+Le\s+jet\s+de\s+votre\s+adversaire\s+est\s+de\s*:\s*(?P<esq>\d+)'   # saisie / résistance (lanceur)
   re_saisie_jets_subi: 'Son\s+jet\s+est\s+de\s*:\s*(?P<att>\d+)\s+Votre\s+jet\s+est\s+de\s*:\s*(?P<esq>\d+)'   # saisie / résistance (saisi)
-  re_saisie: '(?i)tentez de saisir *(?P<def_nom>.*) +\((?P<def_id>\d+)\).*comp'
+  re_saisie: '(?i)tentez de saisir +(?:le\s+Trõll\s+)?(?P<def_nom>.*) +\((?P<def_id>\d+)\).*comp'
   re_percution: '(?i)avez lanc. *(?P<autre_nom>.*) +\((?P<autre_id>\d+)\) sur (?P<def_nom>.*) +\((?P<def_id>\d+)\)'
   re_abordement: '(?i)(?s)avez saut[^\(]*\s*sur (un|une|le Trõll)\s+(?P<def_nom>[^\(]*) +\((?P<def_id>\d+)\)([.]*.*inflig. )?((?P<pdv>\d+))?'
   re_attaque_assourdisante: '(?is)(?P<capa_effet>Concentration.*)\s+Pour un'
