@@ -522,22 +522,24 @@ class battleEvent(Event):
 # SQLALCHEMY LISTENERS (same listener types executed in order)
 @event.listens_for(battleEvent, 'before_insert')
 def upsert_targetted_beings(mapper, connection, target):
-    # Beings
+    # Beings (un nom absent, mail sans texte lisible par exemple, ne doit pas effacer le nom connu)
     objs = []
-    if target.att_id is not None:
-        target.att_nom = re.sub(r'\s+', ' ', target.att_nom).strip()
-        objs.append({'id': target.att_id, 'nom': target.att_nom, 'mort': False})
-    if target.def_id is not None:
-        target.def_nom = re.sub(r'\s+', ' ', target.def_nom).strip()
-        objs.append({'id': target.def_id, 'nom': target.def_nom, 'mort': (target.vie is not None and int(target.vie) <= 0)})
-    if target.autre_id is not None:
-        target.autre_nom = re.sub(r'\s+', ' ', target.autre_nom).strip()
-        objs.append({'id': target.autre_id, 'nom': target.autre_nom, 'mort': False})
-    for obj in objs:
+    for role in ('att', 'def', 'autre'):
+        bid, nom = getattr(target, role + '_id'), getattr(target, role + '_nom')
+        if bid is None:
+            continue
+        if nom is not None:
+            nom = re.sub(r'\s+', ' ', nom).strip()
+            setattr(target, role + '_nom', nom)
+        obj = {'id': bid}
+        if nom:
+            obj['nom'] = nom
+        objs.append((obj, role == 'def' and target.vie is not None and int(target.vie) <= 0))
+    for obj, mort in objs:
         if Being.is_mob(obj['id']):
-            sg.db.upsert(Mob(id=obj['id'], nom=obj['nom'], mort=obj['mort']))
+            sg.db.upsert(Mob(mort=mort, **obj))
         else:
-            sg.db.upsert(Troll(id=obj['id'], nom=obj['nom']))
+            sg.db.upsert(Troll(**obj))
     # Treasure
     if target.tresor_id is not None:
         if target.tresor_nom is not None:

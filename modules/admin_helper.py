@@ -9,7 +9,7 @@ from classes.user_mh_call import MhCall
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 from sqlalchemy import sql
-import datetime, os, time, re
+import datetime, os, time, re, threading
 import modules.globals as sg
 
 
@@ -46,6 +46,8 @@ class AdminHelper:
             def __init__(self, mailDirPath):
                 super()
                 self.mailDirPath = mailDirPath
+                # Le parcours périodique (fil principal) et l'observateur partagent sg.user et la session
+                self.lock = threading.Lock()
 
             def on_created(self, event):
                 if not event.is_directory and os.sep + 'new' + os.sep in event.src_path:
@@ -62,6 +64,10 @@ class AdminHelper:
                 pass
 
             def process(self, path):
+                with self.lock:
+                    self._process(path)
+
+            def _process(self, path):
                 if os.path.exists(path): # Mail could have been processed while waiting
                     try:
                         m = re.search(r"%s(%s)?(?P<user_id>[^\.%s]+)" % (self.mailDirPath, os.sep, os.sep), path)
@@ -76,15 +82,15 @@ class AdminHelper:
                     except Exception as e:
                         sg.db.session.rollback()
                         sg.logger.exception(e)
-        # Au démarrage, traite les boîtes qui ont déjà du courrier en attente : l'observateur ne voit que
-        # les nouveaux mails, et ceux en file au moment d'un redémarrage resteraient bloqués.
-        # shortcut: un mail arrivé pendant ce parcours dans une boîte déjà vue attend le mail suivant de la boîte
+        # L'observateur ne voit que les mails qui arrivent : au démarrage puis toutes les 10 minutes, on traite
+        # aussi les boîtes qui ont du courrier en attente (redémarrage, événement manqué).
         mfh, obs = MailFileHandler(self.mailDirPath), Observer()
-        for box in sorted(os.listdir(self.mailDirPath)):
-            new_dir = os.path.join(self.mailDirPath, box, 'new')
-            pending = os.listdir(new_dir) if os.path.isdir(new_dir) else []
-            if pending:
-                mfh.process(os.path.join(new_dir, pending[0]))
+        def pending_boxes():
+            for box in sorted(os.listdir(self.mailDirPath)):
+                new_dir = os.path.join(self.mailDirPath, box, 'new')
+                pending = os.listdir(new_dir) if os.path.isdir(new_dir) else []
+                if pending:
+                    mfh.process(os.path.join(new_dir, pending[0]))
         # Watchdog start
         obs.schedule(mfh, self.mailDirPath, recursive=True)
         print('Start file observer')
@@ -93,7 +99,8 @@ class AdminHelper:
         sg.logger.info('File observer started')
         try:
             while True:
-                time.sleep(1)
+                pending_boxes()
+                time.sleep(600)
         except KeyboardInterrupt:
             obs.stop()
         obs.join()
