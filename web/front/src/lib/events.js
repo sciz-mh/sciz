@@ -233,5 +233,6 @@ export function eventDetails (item) {
   const gains = [
     ['PX', item.event.px], ['RM', item.event.rm], ['MM', item.event.mm], ['Fatigue', item.event.fatigue],
   ].filter(([, v]) => isNum(v) && v !== 0).map(([label, v]) => ({ label, value: `+${v}` }))
-  return { ...d, stats: clean(d.stats), facts: clean(d.facts), gains }
+  const extra = [['État', item.event.etat], ['PA dépensés', item.event.pa], ['Objets utilisés', item.event.objets]]   // communs ; « PA » des DLA et déplacements a déjà son sens (restants / coût)
+  return { ...d, stats: clean(d.stats), facts: clean([...d.facts, ...extra.filter(([l]) => ![...d.facts, ...d.stats].some(([x]) => x === l || (x === 'PA' && l === 'PA dépensés')))]), gains }
 }

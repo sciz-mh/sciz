@@ -5,7 +5,7 @@
 from classes.being_troll import Troll
 from sqlalchemy import event, Column, Integer, String, Text, DateTime, ForeignKey, Index
 from sqlalchemy.orm import relationship
-import datetime
+import datetime, re
 import modules.globals as sg
 
 
@@ -20,6 +20,8 @@ class Event(sg.sqlalchemybase):
     owner_id = Column(Integer, ForeignKey('being_troll.id'))
     # Owner Troll name
     owner_nom = Column(String(150))
+    # Objets utilisés par l'action (composants d'artisanat : grattage, painthure, mélange…)
+    objets = Column(String(500))
     # Datetime
     time = Column(DateTime())
     # Type of event (from MH)
@@ -62,6 +64,21 @@ class Event(sg.sqlalchemybase):
     def build(self):
         if type(self.time) is str:
             self.time = datetime.datetime.strptime(self.time, '%d/%m/%Y  %H:%M:%S')
+        if getattr(self, 'pa_zero', None) and hasattr(type(self), 'pa'):
+            self.pa = 0   # « Cette action ne vous a coûté aucun PA »
+
+    @staticmethod
+    def lire_objets(body):
+        """« Nom (id) ×n, … » des objets consommés, d'après la section objets de sciz_regex.yaml (None si aucun).
+        Appelé seulement par les actions d'artisanat : les lignes « - [id] nom » sont trop génériques pour tous les mails."""
+        if not body:
+            return None
+        vus = {}
+        for rx in (sg.regex.get('objets') or {}).values():
+            for m in re.finditer(rx, body):
+                k = '%s (%s)' % (re.sub(r'\s+', ' ', m.group('nom')).strip(), m.group('id'))
+                vus[k] = vus.get(k, 0) + 1
+        return ', '.join(k + (' ×%d' % n if n > 1 else '') for k, n in vus.items())[:500] or None
 
     def icon(self):
         return 'sciz-logo-quarter.png'

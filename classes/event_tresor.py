@@ -70,6 +70,15 @@ class tresorEvent(Event):
     # Additional build logics
     def build(self):
         super().build()
+        if self.type in ('Grattage', 'Mélange Magique'):
+            self.objets = self.lire_objets(self.mail_body)   # composants, ingrédients
+        # Mélange explosé : pas de nouvelle potion, le trõll perd des PV ; l'événement porte le 1er ingrédient détruit
+        if self.type == 'Mélange Magique' and getattr(self, 'degats', None) is not None:
+            self.type = 'Mélange explosé'
+            self.effet = 'PV -%s' % self.degats
+            first = re.search(sg.regex['objets']['re_ingredient'], self.mail_body or '')
+            if first is not None:
+                self.tresor_id, self.nom = int(first.group('id')), first.group('nom').strip()
         # Grattage raté ou sans changement : pas de ligne « Le parchemin devient »
         if self.type == 'Grattage' and getattr(self, 'effet', None) is None:
             self.type = 'Grattage sans effet'
@@ -106,6 +115,8 @@ class tresorEvent(Event):
         empty_metatresor_id, self.nom, self.templates, self.tresor_type = MetaTresor.link_metatresor(self)
 
     def icon(self):
+        if self.type and 'Mélange' in self.type:
+            return 'cauldron.svg'
         return 'treasure-map-icon.svg'
 
 
@@ -120,6 +131,8 @@ def upsert_targeted_tresor(mapper, connection, target):
 
 @event.listens_for(tresorEvent, 'after_insert')
 def upsert_tresor_private(mapper, connection, target):
+    if target.type == 'Mélange explosé':
+        return   # l'ingrédient est détruit : « PV -N » n'est pas son effet
     # Get or create the TresorPrivate
     tresor_private = sg.db.session.get(TresorPrivate, (target.tresor_id, target.owner_id))
     if tresor_private is None: tresor_private = TresorPrivate(tresor_id=target.tresor_id, viewer_id=target.owner_id)
@@ -136,3 +149,8 @@ def upsert_tresor_private(mapper, connection, target):
 @event.listens_for(tresorEvent, 'before_insert', propagate=True)
 def play(mapper, connection, target):
     TrollPrivate.spend_pa(target.owner_id, int(target.pa) if target.pa is not None else 1)   # coût du mail, sinon 1 PA
+    if target.type == 'Mélange explosé' and getattr(target, 'degats', None) is not None:
+        t = sg.db.session.get(TrollPrivate, (target.owner_id, target.owner_id))
+        if t is not None and t.pdv is not None:
+            t.pdv = max(0, int(t.pdv) - int(target.degats))
+            sg.db.upsert(t)

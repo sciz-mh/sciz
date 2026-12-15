@@ -213,6 +213,8 @@ class battleEvent(Event):
     # Additional build logics
     def build(self):
         super().build()
+        if self.type and 'Painthure' in self.type:
+            self.objets = self.lire_objets(self.mail_body)   # encre et agent fixant
         # Fix the message to the owner of a follower whose a Troll (same or other) acts on
         if self.type is not None and hasattr(self, 'def_nom') and self.def_nom is not None and ((not hasattr(self, 'def_id')) or self.def_id is None):
             #sg.logger.info('type self.def_nom : %s' % type(self.def_nom))
