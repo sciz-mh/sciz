@@ -79,6 +79,13 @@ class tresorEvent(Event):
             first = re.search(sg.regex['objets']['re_ingredient_detruit'], self.mail_body or '')
             if first is not None:
                 self.tresor_id, self.nom = int(first.group('id')), first.group('nom').strip()
+        # Concassage : le trésor est recyclé en matériau (« Recyclé en 2 de Métal (17283962) ») et détruit
+        if self.type == 'Concassage':
+            if getattr(self, 'effet', None) is None:
+                self.type = 'Concassage sans effet'
+            else:
+                self.effet = '%s %s' % (self.effet, self.materiau) + (' (%s)' % self.materiau_id if getattr(self, 'materiau_id', None) else '')
+                self.objets = '%s (%s)' % (self.nom.strip(), self.tresor_id)
         # Grattage raté ou sans changement : pas de ligne « Le parchemin devient »
         if self.type == 'Grattage' and getattr(self, 'effet', None) is None:
             self.type = 'Grattage sans effet'

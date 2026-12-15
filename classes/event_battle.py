@@ -620,7 +620,7 @@ def upsert_privates(mapper, connection, target):
 # Actions d'un trõll sur une cible de sa case (pas le Projectile magique ni les attaques à distance)
 CONTACT = ('Attaquer', 'Attaque précise', 'Coup de butoir', 'Botte secrète', 'Frénésie', 'Rotobaffe', 'Fracassage',
            'Balayage', 'Vampirisme', 'Siphon des âmes', 'Griffe du sorcier', 'Rafale', 'Explosion', 'Hypnotisme',
-           'Faiblesse passagère', "Sortilège d'obsidienne", 'Paralysie', 'Concassage', 'Contre-attaqu', 'Roulade')
+           'Faiblesse passagère', "Sortilège d'obsidienne", 'Paralysie', 'Contre-attaqu', 'Roulade')   # « Contre-attaqu » : début commun de « Contre-attaquer » et « Contre-attaque »
 # Actions où le trõll arrive sur la case de sa cible (niveau compris, l'Abordement pouvant descendre d'un niveau)
 ARRIVEE = ('Charge', 'Abordement')
 
@@ -670,7 +670,7 @@ def deduce_positions(mapper, connection, target):
         return
     if t.startswith(ARRIVEE):
         # sa position d'avant ne vaut plus : il est sur la case de sa cible au moment de l'action
-        if d.pos_x is not None and (a.pos_x is None or a.last_seen_at is None or a.last_seen_at < target.time):
+        if d.pos_x is not None and (a.pos_x is None or a.last_seen_at is None or a.last_seen_at <= target.time):   # <= : dans un Abordement en chaîne, la dernière cible l'emporte
             _place(a, (d.pos_x, d.pos_y, d.pos_n), target.time, target.owner_id, t.split()[0])
         return
     if not t.startswith(CONTACT):

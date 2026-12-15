@@ -65,7 +65,10 @@ class MailWalker:
     # Walker routine
     def walk(self):
         try:
-            sg.db.session = sg.db.new_session()
+            # Session neuve à chaque boîte, et la précédente fermée : sinon sa connexion reste ouverte (« idle in
+            # transaction ») et, boîte après boîte, le pool de connexions s'épuise (mails en erreur « QueuePool limit »)
+            old, sg.db.session = sg.db.session, sg.db.sessionMaker()
+            old.close()
             # Rattache l'utilisateur à la nouvelle session (chargé dans l'ancienne, il serait détaché)
             sg.user = sg.db.session.merge(sg.user)
             # Open the mailbox

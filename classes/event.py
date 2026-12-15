@@ -106,6 +106,8 @@ def mark_tresors_detruits(mapper, connection, target):
     if target.objets is None:
         return
     target.lire_objets(target.mail_body)
+    if target.type == 'Concassage' and getattr(target, 'tresor_id', None):
+        target.tresors_detruits.add(int(target.tresor_id))   # le trésor concassé (nommé dans le sujet, pas dans le texte)
     for tid in target.tresors_detruits:
         tresor = sg.db.session.get(Tresor, tid) or Tresor(id=tid)
         tresor.destroyed = True
