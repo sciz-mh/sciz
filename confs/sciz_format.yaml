@@ -619,7 +619,7 @@ battleEvent:
       Suffixe: ''
     ARM:
       Préfixe: 'ARM '
-      Attribut: '{o.arm}'
+      Attribut: '{o.arm_texte}'
       Suffixe: ''
     SR:
       Préfixe: 'SR '

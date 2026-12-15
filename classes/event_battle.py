@@ -168,7 +168,15 @@ class battleEvent(Event):
     @property
     def projectile_texte(self):
         """Mail du lanceur : PV perdus par la créature lancée (capa_effet), après ceux de la cible."""
-        return '(projeté) %s (projectile)' % self.capa_effet if self.lanceur_percution and self.capa_effet else None
+        return '(projeté) %s (projectile)' % self.capa_effet.split(' | ')[0] if self.lanceur_percution and self.capa_effet else None
+
+    @property
+    def arm_texte(self):
+        """Mail du lanceur : armure de la cible, puis de la créature lancée (capa_effet « PV -38 | ARM 9 »)."""
+        if not self.lanceur_percution:
+            return self.arm
+        proj = re.search(r'\| ARM (\d+)', self.capa_effet or '')
+        return ' ARM '.join(t for t in ('%s projeté' % self.arm if self.arm else None, '%s projectile' % proj.group(1) if proj else None) if t) or None
 
     @hybrid_property
     def esquive(self):
@@ -467,7 +475,8 @@ class battleEvent(Event):
             self.vie = None
             proj = re.search(r'a\s+subi\s+(\d+)\s+points?\s+de\s+dégâts?\.?(?:\s*\n[^\n]*?ne\s+perdra\s+que\s+(\d+)\s+points?\s+de\s+vie)?', b)
             if proj:
-                self.capa_effet = 'PV -%s' % (proj.group(2) or proj.group(1))   # sans armure, les dégâts sont les PV perdus
+                deg, pv = proj.groups()
+                self.capa_effet = 'PV -%s | ARM %d' % (pv, int(deg) - int(pv)) if pv else 'PV -' + deg   # sans armure, les dégâts sont les PV perdus
         elif percute:
             self.att_nom, self.att_id, self.autre_nom, self.autre_id = percute.groups()
             self.att_nom, self.autre_nom = nettoie(self.att_nom), nettoie(self.autre_nom)
