@@ -225,6 +225,8 @@ class battleEvent(Event):
         # Fix att/def_being
         fix_id = self.follower_id if hasattr(self, 'follower_id') else self.owner_id
         fix_nom = self.follower_nom if hasattr(self, 'follower_nom') else self.owner_nom
+        if getattr(self, 'piege_soi', None):   # « - Vous avez été victime du piège » : le poseur, victime de son propre piège
+            self.att_id, self.att_nom = self.def_id, self.def_nom = fix_id, fix_nom
         if self.att_id is None and self.def_id is None:
             if hasattr(self, 'flag_def') and self.flag_def is not None:
                 self.def_id, self.def_nom = fix_id, fix_nom
@@ -389,6 +391,9 @@ class battleEvent(Event):
             self.type += " (propulsion ratée)"
         elif hasattr(self, 'flag_propulseur_ok') and self.flag_propulseur_ok is not None:
             self.type += " (propulsion réussie)"
+        # Piège : « EFFET REDUIT » n'est pas rattaché à sa victime dans la liste ; résisté si jet ≤ seuil, comme MountyHall
+        if self.type and 'piège' in self.type.lower() and getattr(self, 'resi', None) is not None and getattr(self, 'sr', None) is not None:
+            self.flag_resist = int(self.resi) <= int(self.sr)
         # Handle the flags
         if hasattr(self, 'flag_resist_att_mag'):
             # Roule 24/06/2026 garder flag_resist_att_mag pour la Trombe mentale. Est-ce que ça devrait être le cas pour tous les poubvoir ?
