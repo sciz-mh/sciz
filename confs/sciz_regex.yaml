@@ -350,7 +350,8 @@ battleEvent:
   re_baroufle_def: '(?s)\n((Le\s+troll)?\s*(?P<att_nom>[^\n]+)\s+\((?P<att_id>\d+)\)\s+a\s+barouflé)'
   re_boule_def: '(?s)((?P<att_nom>[^\n]+)\s+\((?P<att_id>\d+)\)\s+vous\s+a\s+lancé\s+une\s+boule\s+de\s+neige)'
   re_painthure: '(?s)(Le\s+troll\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)\s+a\s+réalisé\s+une\s+painthure\s+de\s+guerre\s+sur\s+le\s+visage\s+de\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\))'
-  re_painthure_face: 'Il\s+a\s+painthuré\s*:\s*(?P<capa_desc>.+)'
+  re_painthure_cible: 'Le\s+troll\s+(?P<att_nom>[^\n]+?)\s+\((?P<att_id>\d+)\)+\s+a\s+réalisé\s+une\s+painthure\s+de\s+guerre\s+sur\s+votre\s+visage'   # mail de la cible
+  re_painthure_face: '(?m)Il\s+a\s+painthuré\s*(?::|une?\b)?\s*(?P<capa_desc>[^\n]+?)\.?\s*$'   # « : Face… » (témoin) ou « une Face… . » (cible)
   re_painthure_effet: '(?s)(Cette\s+painthure\s+de\s+guerre\s+a\s+pour\s+effet\s*:\s*\[(?P<capa_effet>.+)\]\s+pendant\s+(?P<capa_tour>\d+)\s+DLA)'
   re_painthure_auteur: 'Vous\s+réalisez\s+une\s+(?P<capa_desc>.+?)\s+sur\s+(?P<def_nom>.+?)\s+\((?P<def_id>\d+)\)'
   re_painthure_bonus: '(?s)octroie\s+les\s+bonus\s+suivants\s*:\s*(?P<capa_effet>[^\n]+?)\s*\n\s*pour\s+une\s+durée\s+de\s+(?P<capa_tour>\d+)\s+DLA'
