@@ -356,9 +356,11 @@ battleEvent:
   re_attaque_assourdisante: '(?is)(?P<capa_effet>Concentration.*)\s+Pour un'
 
 # Objets consommés par une action d'artisanat (lus par Event.lire_objets, pas par le découpage des mails)
-# Chaque expression capture id et nom ; un même objet trouvé plusieurs fois est compté (×n).
+# Chaque expression capture nom (et id pour un trésor) ; un même objet trouvé plusieurs fois est compté (×n).
+# Suffixe _detruit : le trésor est consommé par l'action et marqué détruit (tresor.destroyed).
 objets:
   re_composant: '(?m)Utilisation\s+de\s+\[(?P<id>\d+)\]\s*(?P<nom>[^\n]+?)\s*$'
-  re_encre: '(?m)^\s*L.(?:encre|agent\s+fixant)\s+utilisée?\s+est\s*:\s*\[(?P<id>\d+)\]\s*(?P<nom>[^\n]+?)\s*$'
-  re_ingredient: '(?m)^\s*-\s*\[(?P<id>\d+)\]\s*(?P<nom>.+?)(?:\s+-\s+[^\n]*)?\s*$'
+  re_encre_detruit: '(?m)^\s*L.(?:encre|agent\s+fixant)\s+utilisée?\s+est\s*:\s*\[(?P<id>\d+)\]\s*(?P<nom>[^\n]+?)\s*$'
+  re_ingredient_detruit: '(?m)^\s*-\s*\[(?P<id>\d+)\]\s*(?P<nom>.+?)(?:\s+-\s+[^\n]*)?\s*$'
   re_outil: 'L.utilisation\s+du\s+tr.sor\s+\[(?P<id>\d+)\]\s*(?P<nom>.+?)\s+a\s+rendu'
+  re_gg: 'Vous\s+grattez\s+pour\s+(?P<nom>\d+\s+GG)'

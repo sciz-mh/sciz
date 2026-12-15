@@ -76,7 +76,7 @@ class tresorEvent(Event):
         if self.type == 'Mélange Magique' and getattr(self, 'degats', None) is not None:
             self.type = 'Mélange explosé'
             self.effet = 'PV -%s' % self.degats
-            first = re.search(sg.regex['objets']['re_ingredient'], self.mail_body or '')
+            first = re.search(sg.regex['objets']['re_ingredient_detruit'], self.mail_body or '')
             if first is not None:
                 self.tresor_id, self.nom = int(first.group('id')), first.group('nom').strip()
         # Grattage raté ou sans changement : pas de ligne « Le parchemin devient »

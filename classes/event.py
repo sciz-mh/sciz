@@ -3,6 +3,7 @@
 
 # IMPORTS
 from classes.being_troll import Troll
+from classes.tresor import Tresor
 from sqlalchemy import event, Column, Integer, String, Text, DateTime, ForeignKey, Index
 from sqlalchemy.orm import relationship
 import datetime, re
@@ -67,17 +68,20 @@ class Event(sg.sqlalchemybase):
         if getattr(self, 'pa_zero', None) and hasattr(type(self), 'pa'):
             self.pa = 0   # « Cette action ne vous a coûté aucun PA »
 
-    @staticmethod
-    def lire_objets(body):
-        """« Nom (id) ×n, … » des objets consommés, d'après la section objets de sciz_regex.yaml (None si aucun).
+    def lire_objets(self, body):
+        """« Nom (id) ×n, … » des objets utilisés (remplit self.tresors_detruits), d'après la section objets de sciz_regex.yaml (None si aucun).
         Appelé seulement par les actions d'artisanat : les lignes « - [id] nom » sont trop génériques pour tous les mails."""
+        self.tresors_detruits = set()
         if not body:
             return None
         vus = {}
-        for rx in (sg.regex.get('objets') or {}).values():
+        for cle, rx in (sg.regex.get('objets') or {}).items():
             for m in re.finditer(rx, body):
-                k = '%s (%s)' % (re.sub(r'\s+', ' ', m.group('nom')).strip(), m.group('id'))
+                nom, tid = re.sub(r'\s+', ' ', m.group('nom')).strip(), m.groupdict().get('id')
+                k = '%s (%s)' % (nom, tid) if tid else nom
                 vus[k] = vus.get(k, 0) + 1
+                if tid and cle.endswith('_detruit'):
+                    self.tresors_detruits.add(int(tid))
         return ', '.join(k + (' ×%d' % n if n > 1 else '') for k, n in vus.items())[:500] or None
 
     def icon(self):
@@ -94,3 +98,11 @@ def upsert_event_owner(mapper, connection, target):
     elif target.owner_nom is None:
         target.owner_nom = owner_troll.nom
 
+
+@event.listens_for(Event, 'before_insert', propagate=True)
+def mark_tresors_detruits(mapper, connection, target):
+    # Trésors consommés par l'action (ingrédients, composants, encre…), lus par lire_objets
+    for tid in getattr(target, 'tresors_detruits', ()):
+        tresor = sg.db.session.get(Tresor, tid) or Tresor(id=tid)
+        tresor.destroyed = True
+        sg.db.upsert(tresor)
