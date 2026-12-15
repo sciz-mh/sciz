@@ -125,7 +125,7 @@ class Coterie(sg.sqlalchemybase):
     # Un événement est-il masqué pour la cible ('voliere' ou id de hook) ? Les filtres de la coterie
     # s'ajoutent à ceux de l'auteur. L'auteur voit toujours les siens (viewer_id).
     def masque(self, event, texte, cible, viewer_id=None, partages=None):
-        if viewer_id is not None and event.owner_id == viewer_id:
+        if not self.grouped or (viewer_id is not None and event.owner_id == viewer_id):
             return False
         if partages is None:
             partages = {p.user_id: p for p in self.partages_actifs or []}
@@ -179,7 +179,7 @@ class Coterie(sg.sqlalchemybase):
                     partage.sharingProfile = user['partage']['sharingProfile']
                     partage.sharingView = user['partage']['sharingView']
                     partage.hookPropagation = user['partage']['hookPropagation']
-                    if 'filtres' in user['partage']:
+                    if 'filtres' in user['partage'] and self.grouped:
                         partage.filtres = user['partage']['filtres']
 
         return sg.db.upsert(self)
