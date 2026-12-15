@@ -1,6 +1,6 @@
 // Fausse API SCIZ pour le développement : `npm run dev:mock`.
 // Reproduit les routes et les formats de web/server.py avec les données inventées de mock/data.js.
-import { db, ME, TROLLS, MAISONNEE, OTHERS, troll, activeMembers, MOB_LIST, bestiaire, CALLS, httpDate, parisWall, maybeNewEvent } from './data.js'
+import { db, ME, TROLLS, MAISONNEE, OTHERS, troll, activeMembers, MOB_LIST, bestiaire, CALLS, httpDate, parisWall, maybeNewEvent, resetDb } from './data.js'
 
 const b64url = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')
 function fakeJwt (t) {
@@ -20,6 +20,7 @@ const isAdmin = (cid) => !!(myPartage(cid) && myPartage(cid).admin && !myPartage
 const entry = (p) => ({ partage: { ...p }, nom: troll(p.user_id)?.nom || '?', blason_uri: troll(p.user_id)?.blason_uri || null })
 
 const routes = [
+  ['POST', /^\/mock\/reset$/, () => { resetDb(); currentUser = ME; return [200, {}] }, { public: true }],
   ['GET', /^\/login$/, (req, res) => {
     currentUser = ME
     res.setHeader('Set-Cookie', `sciz_session=${fakeJwt(ME)}; Path=/; SameSite=Lax`)
@@ -69,6 +70,13 @@ const routes = [
     const c = db.coteries.find((x) => x.id === +id)
     const admin = isAdmin(+id)
     if (admin) for (const k of ['nom', 'desc', 'blason_uri']) if (body[k] != null) c[k] = body[k]
+    if (admin && 'filtres' in body && c.grouped) c.filtres = body.filtres
+    if (body.partages && !c.grouped) {
+      for (const u of [...body.partages.admins, ...body.partages.users]) {
+        const p = partagesOf(+id).find((x) => x.user_id === currentUser.id && !x.end)
+        if (u.partage.user_id === currentUser.id && p && 'filtres' in u.partage) p.filtres = u.partage.filtres
+      }
+    }
     if (body.partages && c.grouped) {
       const P = body.partages
       if (admin) {
@@ -91,7 +99,7 @@ const routes = [
           if (!(p.admin && admins.length <= 1)) p.admin = u.partage.admin
           p.hookPropagation = u.partage.hookPropagation
         }
-        if (p.user_id === currentUser.id) Object.assign(p, { sharingEvents: u.partage.sharingEvents, sharingProfile: u.partage.sharingProfile, sharingView: u.partage.sharingView, hookPropagation: u.partage.hookPropagation })
+        if (p.user_id === currentUser.id) Object.assign(p, { sharingEvents: u.partage.sharingEvents, sharingProfile: u.partage.sharingProfile, sharingView: u.partage.sharingView, hookPropagation: u.partage.hookPropagation, ...('filtres' in u.partage ? { filtres: u.partage.filtres } : {}) })
       }
     }
     return [200, { message: 'Coterie mise à jour' }]

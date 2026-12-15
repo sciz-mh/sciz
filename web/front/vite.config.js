@@ -6,8 +6,8 @@ import mockApi from './mock/plugin.js'
 
 // Production : la sortie va dans web/dist-public, que nginx sert sous /static
 // et dont Flask rend index.html comme template (voir scripts/post-build.mjs).
-// emptyOutDir: false garde les fichiers de l'ancien site, qui peuvent être
-// appelés de l'extérieur (icônes sans empreinte, par exemple).
+// public/ contient les icônes d'événements sans empreinte : l'API des intégrations
+// renvoie leur nom (event.icon()) et les clients les chargent sous /static/<nom>.
 // Développement : `npm run dev:mock` sert une fausse API (mock/) avec des données inventées.
 export default defineConfig(({ command }) => ({
   base: command === 'build' ? '/static/' : '/',
@@ -21,7 +21,7 @@ export default defineConfig(({ command }) => ({
   },
   build: {
     outDir: '../dist-public/static',
-    emptyOutDir: false,
+    emptyOutDir: true,
     assetsDir: '',
     chunkSizeWarningLimit: 700,
   },

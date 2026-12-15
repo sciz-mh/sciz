@@ -23,11 +23,12 @@ from classes.event import Event
 from classes.event_cdm import cdmEvent
 from modules.mh_caller import MhCaller
 from modules.sql_helper import unaccent
+from modules import stats
 from functools import wraps
 from flask import Flask, render_template, jsonify, request, make_response, redirect, session
 from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt_identity, get_jwt
 from flask_jwt_extended.exceptions import NoAuthorizationError
-from sqlalchemy import func, or_, and_, desc
+from sqlalchemy import func, or_, and_, desc, text
 from oauthlib.oauth2 import WebApplicationClient
 import datetime, re, sys, logging
 import modules.globals as sg
@@ -139,8 +140,24 @@ def hook_jwt_check(view_function):
             authorized = jwt_data['user_claims']['hook_type'] == 'HOOK'
         if not authorized:
             raise NoAuthorizationError('Non autorisé')
-        if sg.db.session.query(Hook).filter(Hook.jwt==request.headers['Authorization']).count() < 1:
+        hook = sg.db.session.query(Hook.id, Hook.type).filter(Hook.jwt==request.headers['Authorization']).first()
+        if hook is None:
             raise NoAuthorizationError('Hook révoqué')
+        stats.count_call(hook.type, hook.id)
+        return view_function(*args, **kwargs)
+    return wrapper
+
+ADMIN_TROLL_ID = 104126   # créateur de SCIZ : seul à avoir la page d'administration (pas sa maisonnée)
+
+def is_admin(user_id):
+    return user_id is not None and int(user_id) == ADMIN_TROLL_ID
+
+def admin_check(view_function):
+    @wraps(view_function)
+    @user_jwt_check
+    def wrapper(*args, **kwargs):
+        if not is_admin(get_jwt_identity()):
+            return jsonify(message='Réservé à l\'administrateur'), 403
         return view_function(*args, **kwargs)
     return wrapper
 
@@ -226,7 +243,51 @@ def login_as(troll_id):
     if sg.db.session.query(Troll).filter(and_(Troll.id == troll_id, Troll.maisonnee_id == maisonnee_id)).count() < 1:
         return jsonify(message='Autorisation requise'), 401
     user = sg.db.session.get(User, troll_id)
-    jwt = create_access_token(identity=user, expires_delta=datetime.timedelta(minutes=user.web_session_duration))
+    # Pendant une impersonation, le retour au compte admin reste possible
+    by = get_jwt().get('impersonated_by')
+    jwt = create_access_token(identity=user, expires_delta=datetime.timedelta(minutes=IMPERSONATION_MINUTES if by else user.web_session_duration),
+                              additional_claims={'impersonated_by': by} if by else None)
+    res = make_response()
+    res.set_cookie('sciz_session', jwt, secure=True)
+    return res, 200
+
+# IMPERSONATION (admin SCIZ seulement) : se connecter comme un autre utilisateur pour le déboguer
+IMPERSONATION_MINUTES = 60
+
+@webapp.route('/api/admin/users', endpoint='admin_users', methods=('GET',))
+@admin_check
+def admin_users():
+    q = (request.args.get('q') or '').strip()
+    query = sg.db.session.query(Troll.id, Troll.nom).join(User, User.id == Troll.id)
+    if q.isdigit():
+        query = query.filter(Troll.id == int(q))
+    elif q:
+        query = query.filter(unaccent(Troll.nom).ilike('%' + q + '%'))
+    return jsonify(users=[{'id': i, 'nom': n} for i, n in query.order_by(func.lower(Troll.nom)).limit(20)]), 200
+
+@webapp.route('/api/admin/impersonate/<int:troll_id>', endpoint='impersonate', methods=('POST',))
+@admin_check
+def impersonate(troll_id):
+    user = sg.db.session.get(User, troll_id)
+    if user is None:
+        return jsonify(message='Utilisateur inconnu'), 404
+    admin_id = get_jwt().get('impersonated_by') or get_jwt_identity()
+    sg.logger.warning('Impersonation : %s se connecte comme %s (%s)' % (admin_id, user.id, user.troll.nom))
+    jwt = create_access_token(identity=user, expires_delta=datetime.timedelta(minutes=IMPERSONATION_MINUTES),
+                              additional_claims={'impersonated_by': admin_id})
+    res = make_response()
+    res.set_cookie('sciz_session', jwt, secure=True)
+    return res, 200
+
+@webapp.route('/api/impersonate/stop', endpoint='impersonate_stop', methods=('POST',))
+@user_jwt_check
+def impersonate_stop():
+    by = get_jwt().get('impersonated_by')
+    admin = sg.db.session.get(User, by) if by is not None and is_admin(by) else None
+    if admin is None:
+        return jsonify(message='Autorisation requise'), 403
+    sg.logger.warning('Impersonation : %s revient à son compte' % admin.id)
+    jwt = create_access_token(identity=admin, expires_delta=datetime.timedelta(minutes=admin.web_session_duration))
     res = make_response()
     res.set_cookie('sciz_session', jwt, secure=True)
     return res, 200
@@ -276,7 +337,8 @@ def get_profil():
     res = jsonify(sciz_mail=user.mail, user_mail=user.user_mail,
                   session=user.web_session_duration // 60, pwd_mh=user.mh_api_key,
                   max_sp_dyn=user.max_mh_sp_dynamic, max_sp_sta=user.max_mh_sp_static,
-                  count_sp_dyn=user.nb_calls_today('Dynamique'), count_sp_sta=user.nb_calls_today('Statique'))
+                  count_sp_dyn=user.nb_calls_today('Dynamique'), count_sp_sta=user.nb_calls_today('Statique'),
+                  admin=is_admin(user.id))
     return res, 200
 
 @webapp.route('/api/maisonnee', endpoint='get_maisonnee', methods=('GET',))
@@ -362,7 +424,11 @@ def get_coterie(id):
 def set_coterie(id):
     data = request.get_json()
     coterie = sg.db.session.get(Coterie, id)
-    coterie.update(get_jwt_identity(), **data) # Admin check is done in routine
+    try:
+        coterie.update(get_jwt_identity(), **data) # Admin check is done in routine
+    except ValueError as e:
+        sg.db.session.rollback()
+        return jsonify(message=str(e)), 400
     return jsonify(message='Coterie mise à jour'), 200
 
 @webapp.route('/api/group/<int:id>', endpoint='delete_coterie', methods=('DELETE',))
@@ -400,17 +466,26 @@ def accept_or_refuse_invite(id):
 @user_jwt_check
 def create_coterie():
     data = request.get_json()
-    Coterie.create(get_jwt_identity(), data['nom'], data['blason_uri'], data['desc'])
+    try:
+        Coterie.create(get_jwt_identity(), data.get('nom'), data.get('blason_uri'), data.get('desc'))
+    except ValueError as e:
+        return jsonify(message=str(e)), 400
     return jsonify(message='Coterie créée'), 200
 
 @webapp.route('/api/shares/<int:id>', endpoint='get_partages', methods=('GET',))
 @user_jwt_check
 def get_partages(id):
     coterie = sg.db.session.get(Coterie, id)
-    if coterie.has_partage(get_jwt_identity()) or coterie.has_pending_partage(get_jwt_identity()):
-        return jsonify(admins=[{'partage': sg.row2dict(p), 'nom': p.user.nom, 'blason_uri': p.user.blason_uri} for p in coterie.partages_admins],
-                       users=[{'partage': sg.row2dict(p), 'nom': p.user.nom, 'blason_uri': p.user.blason_uri} for p in coterie.partages_utilisateurs],
-                       pending=[{'partage': sg.row2dict(p), 'nom': p.user.nom, 'blason_uri': p.user.blason_uri} for p in coterie.partages_invitations]), 200
+    me = get_jwt_identity()
+    if coterie.has_partage(me) or coterie.has_pending_partage(me):
+        def item(p):
+            d = sg.row2dict(p)
+            if p.user_id != me:
+                d.pop('filtres', None)   # les mots masqués d'un membre ne regardent que lui
+            return {'partage': d, 'nom': p.user.nom, 'blason_uri': p.user.blason_uri}
+        return jsonify(admins=[item(p) for p in coterie.partages_admins],
+                       users=[item(p) for p in coterie.partages_utilisateurs],
+                       pending=[item(p) for p in coterie.partages_invitations]), 200
     return jsonify(message='Autorisation requise'), 401
 
 @webapp.route('/api/shares/<int:id>', endpoint='delete_partage', methods=('DELETE',))
@@ -437,8 +512,68 @@ def get_user_events(coterie_id, limit, offset, last_time):
     if coterie is not None and coterie.has_partage(get_jwt_identity(), False):
         # Optional filter on event types: ?types=Combat,Analyse Anatomique
         types = [t for t in request.args.get('types', '').split(',') if t in EVENT_TYPES_FILTERABLE] or None
-        return jsonify(events=coterie.get_events(min(limit, 100), offset, abs(last_time), 'revert' in request.url_rule.rule, types)), 200
+        return jsonify(events=coterie.get_events(min(limit, 100), offset, abs(last_time), 'revert' in request.url_rule.rule, types, get_jwt_identity())), 200
     return jsonify(message='Autorisation requise'), 401
+
+# ADMINISTRATION (créateur seulement)
+@webapp.route('/api/admin/stats', endpoint='admin_stats', methods=('GET',))
+@admin_check
+def admin_stats():
+    """Totaux sur une période (?gran=jour|semaine|mois|annee&debut=AAAA-MM-JJ) et sur la précédente,
+    à durée égale. ?type=<sciz_type> (répétable) restreint les événements."""
+    gran = request.args.get('gran', 'mois')
+    if gran not in stats.STEP:
+        return jsonify(message='Période inconnue'), 400
+    try:
+        debut = datetime.date.fromisoformat(request.args.get('debut') or datetime.date.today().replace(day=1).isoformat())
+    except ValueError:
+        return jsonify(message='Date invalide'), 400
+    types = request.args.getlist('type')
+    s = sg.db.session
+    stats.fill_days(s)
+    s.execute(text('set local statement_timeout = 20000'))
+    a, b, pa, pb = stats.periods(gran, debut)
+    if b <= a:
+        return jsonify(message='Période dans le futur'), 400
+    hooks = {t: n for t, n in s.execute(text("select type, count(*) from sciz.hook where jwt is not null "
+                                             "and (type <> 'Discord' or channel_id is not null) group by 1"))}
+    cur, prev = stats.hook_calls(s, a, b), stats.hook_calls(s, pa, pb)
+    return jsonify(
+        periode={'debut': a.isoformat(), 'fin': b.isoformat(), 'jours': (b - a).total_seconds() / 86400},
+        precedente={'debut': pa.isoformat(), 'fin': pb.isoformat()},
+        maisonnees=s.execute(text('select count(distinct t.maisonnee_id) from sciz.user u join sciz.being_troll t on t.id = u.id')).scalar(),
+        coteries=s.execute(text('select count(*) from sciz.coterie where grouped')).scalar(),
+        evenements=[stats.events(s, a, b, types), stats.events(s, pa, pb, types)],
+        appels_mh=[stats.mh_calls(s, a, b), stats.mh_calls(s, pa, pb)],
+        integrations=[{'type': t, 'branchees': hooks.get(t, 0),
+                       'appels': [cur.get(t, (0, 0))[0], prev.get(t, (0, 0))[0]],
+                       'actives': [cur.get(t, (0, 0))[1], prev.get(t, (0, 0))[1]]} for t in ('Discord', 'Mountyzilla', 'Miaou')],
+    ), 200
+
+@webapp.route('/api/admin/events/<int:limit>/<int:last_time>', endpoint='admin_events', methods=('GET',))
+@admin_check
+def admin_events(limit, last_time):
+    """Tous les événements, du plus récent au plus ancien (curseur : time <= last_time).
+    Filtres facultatifs : ?type=<sciz_type> (répétable) et ?coterie=<id> (événements de ses membres qui partagent)."""
+    limit, types = min(limit, 100), request.args.getlist('type')
+    coterie_id = request.args.get('coterie', type=int)
+    if coterie_id:
+        coterie = sg.db.session.get(Coterie, coterie_id)
+        return jsonify(events=coterie.get_events(limit, 0, last_time, True, types or None) if coterie else []), 200
+    params, cond = {'n': limit}, ''
+    if last_time:
+        cond, params['since'] = cond + ' and time <= :since', datetime.datetime.fromtimestamp(last_time / 1000.0)
+    if types:
+        cond, params['types'] = cond + ' and sciz_type = any(:types)', types
+    sg.db.session.execute(text('set local statement_timeout = 20000'))   # un type rare oblige à parcourir loin
+    ids = [r[0] for r in sg.db.session.execute(text('select id from sciz.event where time is not null %s order by time desc, id desc limit :n' % cond), params)]
+    return jsonify(events=Coterie.render_events(ids) if ids else []), 200
+
+@webapp.route('/api/admin/coteries', endpoint='admin_coteries', methods=('GET',))
+@admin_check
+def admin_coteries():
+    rows = sg.db.session.execute(text('select id, nom from sciz.coterie where grouped order by lower(nom)')).fetchall()
+    return jsonify(coteries=[{'id': r[0], 'nom': r[1]} for r in rows]), 200
 
 @webapp.route('/api/events/<int:event_id>', endpoint='delete_user_event', methods=('DELETE',))
 @user_jwt_check

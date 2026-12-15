@@ -9,6 +9,7 @@ const routes = [
   { path: '/bestiaire', name: 'bestiaire', component: () => import('./views/BestiaireView.vue'), meta: { title: 'Bestiaire' } },
   { path: '/coteries/:id?', name: 'coteries', component: () => import('./views/CoteriesView.vue'), meta: { title: 'Coteries' } },
   { path: '/profil', name: 'profil', component: () => import('./views/ProfilView.vue'), meta: { title: 'Profil' } },
+  { path: '/admin', name: 'admin', component: () => import('./views/AdminView.vue'), meta: { title: 'Administration' } },
   // Anciennes adresses (favoris, liens partagés)
   { path: '/conditions', name: 'conditions', component: () => import('./views/LegalView.vue'), meta: { public: true, title: 'Conditions et confidentialité' } },
   { path: '/home', redirect: '/' },
@@ -45,7 +46,7 @@ router.beforeEach((to) => {
 })
 
 router.afterEach((to) => {
-  document.title = to.meta.title && to.name !== 'accueil' ? `${to.meta.title} · SCIZ` : 'SCIZ'
+  document.title = to.meta.title && to.name !== 'accueil' ? `${to.meta.title} | SCIZ` : 'SCIZ'
 })
 
 function backToLogin () {

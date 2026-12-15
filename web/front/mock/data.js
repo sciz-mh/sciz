@@ -213,4 +213,10 @@ export const CALLS = Array.from({ length: 23 }, (_, i) => ({
   time: httpDate(parisWall() - i * 3.7 * 3600000), status: i === 4 ? 3 : i === 9 ? 4 : 0, manual: i % 4 === 0,
 }))
 
+// État de départ, pour rejouer les parcours de bout en bout sur des données neuves (POST /api/mock/reset)
+const INITIAL = structuredClone(db)
+export function resetDb () {
+  for (const k of Object.keys(INITIAL)) db[k] = structuredClone(INITIAL[k])
+}
+
 export { troll }

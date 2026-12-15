@@ -76,6 +76,9 @@ export const doMhCall = (script) => post('/mh_sp_call/' + script)
 // MAISONNÉE
 export const getMaisonnee = () => get('/maisonnee')
 export const loginAs = (id) => post('/login_as/' + id)
+export const getAdminUsers = (q) => get('/admin/users?' + new URLSearchParams({ q }))
+export const impersonate = (id) => post('/admin/impersonate/' + id)
+export const stopImpersonation = () => post('/impersonate/stop')
 
 // COTERIES
 export function getGroups ({ invites = false, hooks = false } = {}) {
@@ -105,3 +108,15 @@ export function getEvents (coterieId, { limit = 30, offset = 0, lastTime = 0, re
   return get(url)
 }
 export const deleteEvent = (id) => del('/events/' + id)
+
+// Administration (le serveur refuse tout autre trõll que le créateur)
+export const getAdminStats = ({ gran, debut, types = [] }) => {
+  const q = new URLSearchParams([['gran', gran], ['debut', debut], ...types.map((t) => ['type', t])])
+  return get('/admin/stats?' + q)
+}
+export const getAdminEvents = (limit, lastTime, { types = [], coterie = null } = {}) => {
+  const q = new URLSearchParams(types.map((t) => ['type', t]))
+  if (coterie) q.set('coterie', coterie)
+  return get(`/admin/events/${limit}/${Math.max(0, Math.round(lastTime))}${q.size ? '?' + q : ''}`)
+}
+export const getAdminCoteries = () => get('/admin/coteries')

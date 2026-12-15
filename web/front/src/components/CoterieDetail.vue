@@ -50,6 +50,7 @@
           <v-badge v-if="loaded && partages.pending.length" :content="partages.pending.length" inline color="surface-variant" />
         </v-tab>
         <v-tab value="integrations">Intégrations</v-tab>
+        <v-tab v-if="showFiltersTab" value="filtres">Filtres</v-tab>
       </v-tabs>
 
       <v-window v-model="tab" class="overflow-visible">
@@ -75,7 +76,7 @@
               <ShareSwitch :model-value="mine.partage.hookPropagation" @update:model-value="saveMine('hookPropagation', $event)" :icon="mdiBroadcast" title="Diffusion" text="Mes événements sont relayés par les intégrations (Discord, Miaou…)." />
             </div>
           </v-card>
-          <v-card v-else-if="!coterie.grouped" class="card-outlined pa-5">
+          <v-card v-if="!coterie.grouped" class="card-outlined pa-5">
             <div class="d-flex ga-3">
               <v-icon :icon="mdiInformationOutline" color="info" />
               <div class="text-body-medium">
@@ -137,7 +138,7 @@
                 :disabled="busy === 'cancel' + p.partage.user_id"
                 @click:close="cancelInvite(p)"
               >
-                {{ p.nom }} · en attente
+                {{ p.nom }} (en attente)
               </v-chip>
             </div>
             <v-autocomplete
@@ -204,6 +205,28 @@
             </v-card>
           </div>
         </v-window-item>
+
+        <!-- Filtres -->
+        <v-window-item v-if="showFiltersTab" value="filtres">
+          <ShareFilters
+            v-if="coterie.grouped && showMineFilters"
+            :model-value="mine.partage.filtres" :hooks="hooks"
+            title="Filtrer mes événements" :text="`Ce qui est filtré n'est pas montré aux autres membres de « ${coterie.nom} ». Vous le voyez toujours.`"
+            @update:model-value="saveMineFilters"
+          />
+          <ShareFilters
+            v-if="coterie.grouped && isAdmin"
+            :model-value="coterieFiltres" :hooks="hooks" :class="{ 'mt-4': showMineFilters }"
+            title="Filtrer les événements de la coterie" text="Réglage des administrateurs, appliqué à tous les membres en plus de leurs propres filtres. Chacun voit toujours ses propres événements."
+            @update:model-value="saveCoterieFilters"
+          />
+          <ShareFilters
+            v-if="!coterie.grouped && showMineFilters"
+            :model-value="mine.partage.filtres" :hooks="hooks" :voliere="false"
+            title="Filtrer mes événements" text="Ce qui est filtré n'est pas envoyé aux intégrations cochées. Votre Volière garde tout."
+            @update:model-value="saveMineFilters"
+          />
+        </v-window-item>
       </v-window>
 
     </template>
@@ -242,6 +265,7 @@ import {
 } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
 import ShareSwitch from './ShareSwitch.vue'
+import ShareFilters from './ShareFilters.vue'
 import ShareIcon from './ShareIcon.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import { getPartages, getInvitableUsers, setGroup, acceptInvite, declineInvite, deleteOwnShare, deleteGroup, renewHook } from '../lib/api'
@@ -301,6 +325,11 @@ const mine = computed(() => [...partages.admins, ...partages.users, ...partages.
 const isAdmin = computed(() => !props.coterie.grouped || (!!mine.value && mine.value.partage.admin && !mine.value.partage.pending))
 // Hangouts n'existe plus : on ne le propose pas
 const hooks = computed(() => (props.coterie.hooks || []).filter((h) => HOOKS[h.type]))
+// Mon filtre : seulement si je partage mes événements (coterie privée : s'il y a des intégrations)
+const showMineFilters = computed(() => !!mine.value && (props.coterie.grouped ? mine.value.partage.sharingEvents : hooks.value.length > 0))
+// Les admins règlent le filtre de la coterie même s'ils ne partagent pas leurs propres événements
+const showFiltersTab = computed(() => showMineFilters.value || (props.coterie.grouped && isAdmin.value))
+watch(showFiltersTab, (v) => { if (!v && tab.value === 'filtres') tab.value = 'general' })
 
 const invitableFiltered = computed(() => {
   const pending = new Set(partages.pending.map((p) => p.partage.user_id))
@@ -370,6 +399,24 @@ async function saveMine (key, value) {
   m.partage[key] = value
   const list = m.partage.admin ? 'admins' : 'users'
   await persist('mine', { partages: { ...NO_CHANGE(), [list]: [m] } }, `${SHARE_LABELS[key]} ${value ? 'activé' : 'désactivé'}`)
+}
+
+// Les clics rapides s'enregistrent l'un après l'autre : deux envois simultanés pouvaient arriver dans le désordre
+let filterQueue = Promise.resolve()
+const queued = (job) => (filterQueue = filterQueue.then(job, job))
+function saveMineFilters (filtres) {
+  const m = mine.value
+  if (!m) return
+  m.partage.filtres = filtres
+  const list = m.partage.admin ? 'admins' : 'users'
+  const data = { partages: { ...NO_CHANGE(), [list]: [{ ...m, partage: { ...m.partage } }] } }
+  return queued(() => persist('mine', data, 'Filtres enregistrés'))
+}
+const coterieFiltres = ref(null)
+watch(() => props.coterie, (c) => { coterieFiltres.value = c.filtres || null }, { immediate: true })
+function saveCoterieFilters (filtres) {
+  coterieFiltres.value = filtres
+  return queued(async () => { if (await persist('filtres', { filtres }, 'Filtres de la coterie enregistrés')) emit('changed') })
 }
 
 function canManage (m) { return isAdmin.value && props.coterie.grouped }

@@ -11,7 +11,7 @@ async function step (name, fn) {
     await fn()
     results.push(['OK ', name])
   } catch (e) {
-    results.push(['KO ', name + ' — ' + e.message.split('\n')[0]])
+    results.push(['KO ', name + ' : ' + e.message.split('\n')[0]])
   }
 }
 const expect = (cond, msg) => { if (!cond) throw new Error(msg) }
@@ -26,6 +26,9 @@ async function newPage (viewport = { width: 1440, height: 900 }) {
 const toast = async (page, text) => {
   await page.locator('.v-snackbar', { hasText: text }).first().waitFor({ timeout: 5000 })
 }
+
+// Données de la fausse API remises à neuf : un passage précédent a accepté l'invitation, créé une coterie…
+await fetch(BASE + '/api/mock/reset', { method: 'POST' })
 
 const page = await newPage()
 
@@ -144,7 +147,7 @@ await step('Coteries : inviter un trõll dès la sélection, puis annuler', asyn
   await page.getByLabel('Inviter des trõlls').click()
   await page.locator('.v-overlay .v-list-item', { hasText: 'Zorglùb' }).click()
   await toast(page, 'Invitation envoyée à Zorglùb')
-  const chip = page.locator('.v-chip', { hasText: 'Zorglùb · en attente' })
+  const chip = page.locator('.v-chip', { hasText: 'Zorglùb (en attente)' })
   await chip.waitFor()
   await chip.getByRole('button', { name: /Annuler l'invitation/ }).click()
   await toast(page, 'Invitation de Zorglùb annulée')

@@ -55,13 +55,13 @@ export function normalizeEvent (item) {
 // ----- Détails structurés par type -----
 const isNum = (v) => v !== null && v !== undefined && v !== ''
 export function range (min, max, suffix = '') {
-  if (isNum(min) && isNum(max)) return min === max ? `${max}${suffix}` : `${min} – ${max}${suffix}`
+  if (isNum(min) && isNum(max)) return min === max ? `${max}${suffix}` : `${min} à ${max}${suffix}`
   if (isNum(max)) return `< ${max}${suffix}`
   if (isNum(min)) return `> ${min}${suffix}`
   return null
 }
 const yesNo = (b) => (b === null || b === undefined ? null : b ? 'Oui' : 'Non')
-const pos = (x, y, n) => (isNum(x) && isNum(y) && isNum(n) ? `X ${x} · Y ${y} · N ${n}` : null)
+const pos = (x, y, n) => (isNum(x) && isNum(y) && isNum(n) ? `X ${x} | Y ${y} | N ${n}` : null)
 const pct = (v) => (isNum(v) ? `${v} %` : null)
 // Dates de l'API (« Mon, 14 Dec 2026 20:08:00 GMT », heure de Paris) affichées en français
 const API_DATE = /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/
@@ -71,7 +71,7 @@ const val = (v) => (!isNum(v) ? null : typeof v === 'string' && API_DATE.test(v)
 const SPECS = {
   cdm: (e) => ({
     title: `${e.mob_nom || 'Monstre'}${e.mob_age ? ' [' + e.mob_age + ']' : ''}`,
-    subtitle: [e.mob_id && `n° ${e.mob_id}`, e.mob_race, isNum(e.blessure) && `blessé à ${e.blessure} %`].filter(Boolean).join(' · '),
+    subtitle: [e.mob_id && `n° ${e.mob_id}`, e.mob_race, isNum(e.blessure) && `blessé à ${e.blessure} %`].filter(Boolean).join(' | '),
     link: e.mob_link,
     avatar: e.mob_blason_uri,
     stats: [
@@ -105,7 +105,7 @@ const SPECS = {
   }),
   aa: (e) => ({
     title: `${e.troll_nom || 'Trõll'}${e.troll_id ? ' (' + e.troll_id + ')' : ''}`,
-    subtitle: [isNum(e.niv) && `niveau ${e.niv}`, isNum(e.blessure) && `blessé à ${e.blessure} %`].filter(Boolean).join(' · '),
+    subtitle: [isNum(e.niv) && `niveau ${e.niv}`, isNum(e.blessure) && `blessé à ${e.blessure} %`].filter(Boolean).join(' | '),
     link: e.troll_link,
     avatar: e.troll_blason_uri,
     stats: [
@@ -120,7 +120,7 @@ const SPECS = {
     facts: [],
   }),
   combat: (e) => ({
-    title: [e.type, e.subtype].filter(Boolean).join(' · ') || 'Combat',
+    title: [e.type, e.subtype].filter(Boolean).join(' | ') || 'Combat',
     subtitle: [e.att_nom && `${e.att_nom}${e.att_id ? ' (' + e.att_id + ')' : ''}`, e.def_nom && `→ ${e.def_nom}${e.def_id ? ' (' + e.def_id + ')' : ''}`].filter(Boolean).join(' '),
     stats: [
       ['Attaque', val(e.att)],
@@ -150,7 +150,7 @@ const SPECS = {
   }),
   tresor: (e) => ({
     title: e.tresor_nom || e.nom || 'Trésor',
-    subtitle: [e.type, e.tresor_id && `n° ${e.tresor_id}`].filter(Boolean).join(' · '),
+    subtitle: [e.type, e.tresor_id && `n° ${e.tresor_id}`].filter(Boolean).join(' | '),
     link: e.tresor_link,
     stats: [],
     facts: [
@@ -163,7 +163,7 @@ const SPECS = {
   }),
   champi: (e) => ({
     title: e.nom || 'Champignon',
-    subtitle: [e.type, e.champi_id && `n° ${e.champi_id}`].filter(Boolean).join(' · '),
+    subtitle: [e.type, e.champi_id && `n° ${e.champi_id}`].filter(Boolean).join(' | '),
     stats: [],
     facts: [
       ['Qualité', val(e.qualite)],
@@ -201,7 +201,7 @@ const SPECS = {
   }),
   suivant: (e) => ({
     title: e.follower_nom || 'Suivant',
-    subtitle: [e.type, e.follower_id && `n° ${e.follower_id}`].filter(Boolean).join(' · '),
+    subtitle: [e.type, e.follower_id && `n° ${e.follower_id}`].filter(Boolean).join(' | '),
     stats: [],
     facts: [
       ['Description', val(e.desc)],
@@ -214,7 +214,7 @@ const SPECS = {
     stats: [
       ['PA', val(e.pa)],
       ['PV', isNum(e.pdv) ? (isNum(e.pv_max) ? `${e.pdv} / ${e.pv_max}` : String(e.pdv)) : null],
-      ['Concentration', val(e.concentration)],
+      ['Concentration', isNum(e.concentration) ? `${e.concentration} %` : null],
     ],
     facts: [
       ['Prochaine DLA', val(e.next_dla)],
@@ -233,5 +233,6 @@ export function eventDetails (item) {
   const gains = [
     ['PX', item.event.px], ['RM', item.event.rm], ['MM', item.event.mm], ['Fatigue', item.event.fatigue],
   ].filter(([, v]) => isNum(v) && v !== 0).map(([label, v]) => ({ label, value: `+${v}` }))
-  return { ...d, stats: clean(d.stats), facts: clean(d.facts), gains }
+  const extra = [['État', item.event.etat], ['PA dépensés', item.event.pa], ['Objets utilisés', item.event.objets]]   // communs ; « PA » des DLA et déplacements a déjà son sens (restants / coût)
+  return { ...d, stats: clean(d.stats), facts: clean([...d.facts, ...extra.filter(([l]) => ![...d.facts, ...d.stats].some(([x]) => x === l || (x === 'PA' && l === 'PA dépensés')))]), gains }
 }

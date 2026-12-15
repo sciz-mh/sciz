@@ -46,10 +46,22 @@
         <v-icon :icon="prefs.compact ? mdiViewAgendaOutline : mdiViewHeadline" />
         <v-tooltip activator="parent">{{ prefs.compact ? 'Affichage confortable' : 'Affichage compact' }}</v-tooltip>
       </v-btn>
-      <v-btn icon variant="text" aria-label="Actualiser" :loading="refreshing" @click="reload">
+      <v-btn icon variant="text" aria-label="Actualiser maintenant" :loading="refreshing" @click="reload">
         <v-icon :icon="mdiRefresh" />
-        <v-tooltip activator="parent">Actualiser</v-tooltip>
+        <v-tooltip activator="parent">Actualiser maintenant</v-tooltip>
       </v-btn>
+      <v-menu location="bottom end">
+        <template #activator="{ props: p }">
+          <v-btn v-bind="p" icon variant="text" :aria-label="refreshLabel" :color="prefs.refreshSec ? 'primary' : undefined">
+            <v-icon :icon="mdiTimerOutline" />
+            <v-tooltip activator="parent">{{ refreshLabel }}</v-tooltip>
+          </v-btn>
+        </template>
+        <v-list density="compact" class="card-outlined">
+          <v-list-subheader>Actualisation automatique (page au premier plan)</v-list-subheader>
+          <v-list-item v-for="o in REFRESH_OPTIONS" :key="o.sec" :title="o.label" :active="prefs.refreshSec === o.sec" @click="prefs.refreshSec = o.sec" />
+        </v-list>
+      </v-menu>
     </div>
 
     <!-- Filtres par type -->
@@ -124,7 +136,7 @@
 
       <div ref="sentinel" class="sentinel" />
       <div v-if="loaded && !done && !loading" class="text-center py-4">
-        <v-btn variant="tonal" @click="loadMore">Charger plus</v-btn>
+        <v-btn variant="tonal" @click="loadMore(true)">{{ searching ? `Chercher plus loin (${items.length} notifications parcourues)` : 'Charger plus' }}</v-btn>
       </div>
       <div v-if="done && items.length" class="end">
         <v-icon :icon="mdiBat" size="18" class="mr-2" /> Vous avez tout vu.
@@ -138,7 +150,7 @@
           <v-icon :icon="mdiEmailOutline" />
           <span class="text-wrap">{{ mailItem.event.mail_subject || 'Mail d\'origine' }}</span>
         </v-card-title>
-        <v-card-subtitle>{{ formatDateTime(mailItem.time) }} · {{ mailItem.event.owner_nom }}</v-card-subtitle>
+        <v-card-subtitle>{{ formatDateTime(mailItem.time) }} | {{ mailItem.event.owner_nom }}</v-card-subtitle>
         <v-divider class="mt-3" />
         <v-card-text>
           <div class="mono pre-wrap">{{ mailItem.event.mail_body || 'Contenu indisponible.' }}</div>
@@ -174,7 +186,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useDisplay } from 'vuetify'
 import {
-  mdiMagnify, mdiCalendarClock, mdiRefresh, mdiClose, mdiArrowUp, mdiHistory, mdiWifiOff, mdiBat,
+  mdiMagnify, mdiCalendarClock, mdiRefresh, mdiTimerOutline, mdiClose, mdiArrowUp, mdiHistory, mdiWifiOff, mdiBat,
   mdiEmailOutline, mdiContentCopy, mdiViewHeadline, mdiViewAgendaOutline,
 } from '@mdi/js'
 import CoterieSelect from '../components/CoterieSelect.vue'
@@ -182,7 +194,7 @@ import EventRow from '../components/EventRow.vue'
 import { getEvents, deleteEvent } from '../lib/api'
 import { EVENT_TYPES, normalizeEvent } from '../lib/events'
 import { groups, loadGroups, allMemberCoteries } from '../lib/coteries'
-import { prefs } from '../lib/prefs'
+import { prefs, REFRESH_OPTIONS } from '../lib/prefs'
 import { copyText, notify } from '../lib/notify'
 import { dayKey, dayLabel, formatDateTime, wallToEpoch } from '../lib/time'
 import { image } from '../lib/images'
@@ -191,7 +203,10 @@ const { mdAndUp } = useDisplay()
 const desktop = computed(() => mdAndUp.value)
 
 const PAGE = 30
-const POLL_MS = 60000
+const refreshLabel = computed(() => {
+  const o = REFRESH_OPTIONS.find((x) => x.sec === prefs.refreshSec)
+  return o && o.sec ? 'Actualisation automatique : ' + o.label.toLowerCase() : 'Actualisation automatique désactivée'
+})
 
 const coterieId = ref(null)
 const items = ref([])
@@ -260,17 +275,31 @@ function merge (newItems) {
   return added.length
 }
 
-async function loadMore () {
+// La recherche filtre dans le navigateur (côté serveur, chercher dans 12 Go de mails prend des minutes) :
+// pendant une recherche, pages plus grandes et au plus SEARCH_AUTO pages chargées d'affilée, puis un bouton.
+const SEARCH_PAGE = 100
+const SEARCH_AUTO = 3
+let searchLoads = 0
+const searching = computed(() => !!(search.value || '').trim())
+watch(search, () => { searchLoads = 0; nextTick(() => { if (sentinelVisible()) loadMore() }) })
+
+async function loadMore (manual = false) {
   if (loading.value || done.value || coterieId.value === null) return
+  if (searching.value) {
+    if (manual) searchLoads = 0
+    else if (searchLoads >= SEARCH_AUTO) return
+    searchLoads++
+  }
   const gen = generation
+  const limit = searching.value ? SEARCH_PAGE : PAGE
   loading.value = true
   error.value = null
   try {
-    const res = await getEvents(coterieId.value, nextPageQuery())
+    const res = await getEvents(coterieId.value, nextPageQuery(limit))
     if (gen !== generation) return
     const list = (res.events || []).map(normalizeEvent).filter((i) => !Number.isNaN(i.time))
     merge(list)
-    if ((res.events || []).length < PAGE) done.value = true
+    if ((res.events || []).length < limit) done.value = true
     loaded.value = true
   } catch (e) {
     if (gen !== generation) return
@@ -287,13 +316,13 @@ async function loadMore () {
 // Page suivante « par curseur » : les événements antérieurs ou égaux au plus ancien déjà affiché,
 // en sautant ceux de la même seconde déjà reçus. Contrairement à un décalage croissant, le coût
 // côté serveur ne grandit pas à mesure qu'on descend dans l'historique.
-function nextPageQuery () {
+function nextPageQuery (limit = PAGE) {
   const oldest = items.value[items.value.length - 1]
   if (!oldest) {
-    return { limit: PAGE, offset: 0, lastTime: anchor.value ? wallToEpoch(anchor.value) : 0, revert: !!anchor.value, types: serverTypes() }
+    return { limit, offset: 0, lastTime: anchor.value ? wallToEpoch(anchor.value) : 0, revert: !!anchor.value, types: serverTypes() }
   }
   const sameSecond = items.value.filter((i) => i.time === oldest.time).length
-  return { limit: PAGE, offset: sameSecond, lastTime: wallToEpoch(oldest.time), revert: true, types: serverTypes() }
+  return { limit, offset: sameSecond, lastTime: wallToEpoch(oldest.time), revert: true, types: serverTypes() }
 }
 
 // Les filtres de type sont appliqués par le serveur : sinon, pour un type rare, il faudrait
@@ -327,9 +356,9 @@ async function reload () {
   refreshing.value = false
 }
 
-// --- Nouveaux événements (toutes les minutes, uniquement au présent) ---
+// --- Nouveaux événements (au rythme choisi, au présent, et seulement si la page a le focus : économie) ---
 async function poll () {
-  if (anchor.value || document.hidden || !loaded.value || coterieId.value === null || !items.value.length) return
+  if (anchor.value || !document.hasFocus() || !loaded.value || coterieId.value === null || !items.value.length) return
   const gen = generation
   try {
     const newest = items.value[0].time
@@ -341,7 +370,7 @@ async function poll () {
     incoming.value = incoming.value.concat(fresh)
     if (window.scrollY < 120) mergeIncoming(false)
   } catch {
-    // silencieux : on réessaiera à la prochaine minute
+    // silencieux : on réessaiera au prochain tour
   }
 }
 
@@ -409,18 +438,22 @@ async function init () {
     if (entries.some((e) => e.isIntersecting)) loadMore()
   }, { rootMargin: '400px 0px' })
   if (sentinel.value) observer.observe(sentinel.value)
-  pollTimer = setInterval(poll, POLL_MS)
-  document.addEventListener('visibilitychange', onVisible)
+  startPolling()
+  window.addEventListener('focus', poll)   // retour sur la page : rattrape tout de suite
 }
 
-function onVisible () { if (!document.hidden) poll() }
+function startPolling () {
+  clearInterval(pollTimer)
+  pollTimer = prefs.refreshSec ? setInterval(poll, prefs.refreshSec * 1000) : null
+}
+watch(() => prefs.refreshSec, startPolling)
 
 onBeforeUnmount(() => {
   generation++
   clearTimeout(filterTimer)
   clearInterval(pollTimer)
   observer && observer.disconnect()
-  document.removeEventListener('visibilitychange', onVisible)
+  window.removeEventListener('focus', poll)
 })
 </script>
 
