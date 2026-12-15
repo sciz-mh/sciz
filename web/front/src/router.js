@@ -45,7 +45,7 @@ router.beforeEach((to) => {
 })
 
 router.afterEach((to) => {
-  document.title = to.meta.title && to.name !== 'accueil' ? `${to.meta.title} · SCIZ` : 'SCIZ'
+  document.title = to.meta.title && to.name !== 'accueil' ? `${to.meta.title} | SCIZ` : 'SCIZ'
 })
 
 function backToLogin () {

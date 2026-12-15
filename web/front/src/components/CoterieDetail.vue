@@ -137,7 +137,7 @@
                 :disabled="busy === 'cancel' + p.partage.user_id"
                 @click:close="cancelInvite(p)"
               >
-                {{ p.nom }} · en attente
+                {{ p.nom }} (en attente)
               </v-chip>
             </div>
             <v-autocomplete

@@ -155,7 +155,7 @@ def fiche_embed(md_head, text):
         elif ' ' in line:
             label, value = line.split(' ', 1)   # « ATT 3-5D6 »
         else:
-            embed.description += ' · ' + line   # « Monstre », famille…
+            embed.description += ' | ' + line   # « Monstre », famille…
             continue
         if len(embed.fields) < 25:
             embed.add_field(name=label[:256], value=value.strip()[:1024] or '-', inline=True)
@@ -493,7 +493,7 @@ def parse_mob(value):
 def format_capacite(text):
     """Capacité spéciale -> texte lisible sur plusieurs lignes. Deux formats :
     « Spores ; Esquive | Vue ; 2T ; De zone » (ancien) et
-    « Spores — Esquive, Vue · 2 tours · de zone » (actuel). Durée et portée facultatives."""
+    « Spores : Esquive, Vue | 2 tours | de zone » (actuel). Durée et portée facultatives."""
     text = text.strip()
     if ';' in text:
         parts = [p.strip() for p in text.split(';')]
@@ -501,8 +501,8 @@ def format_capacite(text):
         effets = [e.strip() for e in parts[1].split('|') if e.strip()] if len(parts) > 1 else []
         rest, tour_re = parts[2:], r'^(\d+)\s*T$'
     else:
-        head, *rest = [p.strip() for p in text.split(' · ')]
-        nom, _, eff = head.partition(' — ')
+        head, *rest = [p.strip() for p in text.split(' | ')]
+        nom, _, eff = head.partition(' : ')
         effets = [e.strip() for e in eff.split(',') if e.strip()]
         tour_re = r'^(\d+)\s*tours?$'
     if not nom:
@@ -519,7 +519,7 @@ def format_capacite(text):
         elif p:
             meta.append('Portée : ' + p[0].upper() + p[1:])
     if meta:
-        lines.append(' · '.join(meta))
+        lines.append(' | '.join(meta))
     return '\n'.join(lines)
 
 def bestiaire_embed(text):
@@ -675,7 +675,7 @@ def troll_embed(text, blason, link, capas, sources):
             desc.append('niveau ' + value)
         elif label in TROLL_HEAD:
             if label == 'Position':
-                value = value.replace(' | ', ' · ')
+                value = value.replace(' | ', ' / ')
             elif label == 'DLA':
                 value = value.replace(' | ~', '\nsuivante ~')
             elif label == 'Concentration':
@@ -689,7 +689,7 @@ def troll_embed(text, blason, link, capas, sources):
             tour.append(TROLL_TOUR[label] + ' : ' + value)
         # le reste (bonus orphelins « +0/+0 »…) est ignoré
     if desc:
-        embed.description = ' · '.join(desc)
+        embed.description = ' | '.join(desc)
     for label, value in head + caracs:
         embed.add_field(name=label, value=value[:1024], inline=True)
     if tour:
@@ -718,7 +718,7 @@ async def autocomplete_troll(interaction: discord.Interaction, current: str):
         log('exception dans l\'auto-complétion des trõlls', err=True)
         traceback.print_exc()
         return []
-    return [app_commands.Choice(name=(nom + ' (' + str(tid) + ') · ' + (race or '?') + ' ' + str(niv or '?'))[:100], value=str(tid))
+    return [app_commands.Choice(name=(nom + ' (' + str(tid) + ') ' + (race or '?') + ' ' + str(niv or '?'))[:100], value=str(tid))
             for tid, nom, race, niv in rows]
 
 @sciz_group.command(name='troll', description='Fiche d\'un trõll, d\'après ce que sait la coterie de ce salon')
@@ -774,17 +774,17 @@ def mob_embed(f):
         embed.description = m.race
     if f['blessure'] is not None:
         vie = _range(f['vie']) if f['vie'] else None
-        embed.add_field(name='Blessure', value=str(f['blessure']) + '%' + (' · vie ' + vie if vie else ''), inline=True)
+        embed.add_field(name='Blessure', value=str(f['blessure']) + '%' + (', vie ' + vie if vie else ''), inline=True)
     if f['pos']:
         x, y, n, at, by, with_ = f['pos']
-        embed.add_field(name='Position', value='%s · %s · %s\nvu le %s%s' % (x, y, n, at.strftime('%d/%m %Hh%M'),
+        embed.add_field(name='Position', value='%s / %s / %s\nvu le %s%s' % (x, y, n, at.strftime('%d/%m %Hh%M'),
                         (' par ' + f['vu_par']) if f.get('vu_par') else ''), inline=True)
     for label, attr, unit in MOB_FIELDS:
         v = _range(f[attr], unit)
         if v:
             embed.add_field(name=label, value=v, inline=True)
     if f['capa_desc']:
-        capa = f['capa_desc'] + (' — ' + f['capa_effet'].strip() if f['capa_effet'] else '') + (' · %s tours' % f['capa_tour'] if f['capa_tour'] else '')
+        capa = f['capa_desc'] + (' : ' + f['capa_effet'].strip() if f['capa_effet'] else '') + (' | %s tours' % f['capa_tour'] if f['capa_tour'] else '')
         embed.add_field(name='Capacité spéciale', value=format_capacite(capa)[:1024] or capa[:1024], inline=False)
     autres = [(k, f[a]) for k, a in (('Attaques/tour', 'nb_att_tour'), ('Vitesse', 'vit_dep'), ('Voit le caché', 'vlc'),
                                      ('Attaque à distance', 'att_dist'), ('Attaque magique', 'att_mag'), ('Vole', 'vole'))] 
@@ -864,7 +864,7 @@ def coterie_line(r, now):
         parts.append('Conc. ' + str(r['concentration']) + ' %')
     if r['states']:
         parts.append(', '.join(r['states']))
-    line = ' · '.join(parts)
+    line = ' | '.join(parts)
     cur, nxt = troll_lookup.bm_totals(r, malus_only=True)
     fmt = lambda items: ', '.join(label + ' ' + value for label, value in items)
     if cur or nxt:

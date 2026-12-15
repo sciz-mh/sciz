@@ -58,7 +58,7 @@ const dragFrom = ref(null)
 
 const isToken = (t) => /^\{.+\}$/.test(t)
 const label = (t) => t.slice(1, -1)
-const visible = (t) => t.replace(/ /g, '·')
+const visible = (t) => t.replace(/ /g, '␣')
 
 function update (arr) { emit('update:modelValue', arr) }
 function remove (i) { const a = [...props.modelValue]; a.splice(i, 1); update(a) }

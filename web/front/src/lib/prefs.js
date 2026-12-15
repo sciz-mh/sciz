@@ -23,9 +23,11 @@ export const prefs = reactive({
   coterieId: read('coterieID', -1),
   eventFilters: read('sciz.eventFilters', []),
   compact: read('sciz.compact', false),
+  refreshSec: read('sciz.refreshSec', 60), // actualisation automatique de la Volière (0 : désactivée)
 })
 
 watch(() => prefs.mode, (v) => localStorage.setItem('mode', v))
 watch(() => prefs.coterieId, (v) => localStorage.setItem('coterieID', JSON.stringify(v)))
 watch(() => prefs.eventFilters, (v) => localStorage.setItem('sciz.eventFilters', JSON.stringify(v)), { deep: true })
 watch(() => prefs.compact, (v) => localStorage.setItem('sciz.compact', JSON.stringify(v)))
+watch(() => prefs.refreshSec, (v) => localStorage.setItem('sciz.refreshSec', JSON.stringify(v)))

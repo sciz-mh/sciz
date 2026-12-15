@@ -10,7 +10,7 @@
       </template>
     </v-tooltip>
     <span class="sep" />
-    <span>© 2019–{{ year }} SCIZ</span>
+    <span>© 2019-{{ year }} SCIZ</span>
     <span class="sep" />
     <router-link to="/conditions">Informations pour Zhumains</router-link>
   </div>
@@ -21,7 +21,7 @@
       </a>
     </div>
     <div class="text-body-small text-medium-emphasis mt-3">
-      2019–{{ year }} © SCIZ · Fait avec amour par Põm³ et la communauté ·
+      2019-{{ year }} © SCIZ | Fait avec amour par Põm³ et la communauté |
       <router-link to="/conditions" class="footer-legal">Informations pour Zhumains</router-link>
     </div>
   </footer>

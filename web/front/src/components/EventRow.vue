@@ -16,9 +16,9 @@
             <TrollAvatar :src="item.event.owner_blason_uri" :name="item.event.owner_nom" :seed="item.event.owner_id" :size="20" rounded="sm" fit="contain" />
             {{ item.event.owner_nom || item.event.owner_id }}
           </span>
-          <span class="dot">·</span>
+          <span class="dot">|</span>
           <time :datetime="new Date(item.time).toISOString()" :title="formatDateTime(item.time)">{{ formatTime(item.time) }}</time>
-          <span class="dot">·</span>
+          <span class="dot">|</span>
           <span :class="`text-${item.type.color}`" class="meta-type">{{ item.type.label }}</span>
         </div>
       </div>
