@@ -92,7 +92,7 @@ class MhCaller:
                     troll.blason_uri = ';'.join(t[l-2:l])
                     l = l-1
                 troll.id = t[0]
-                troll.nom = ';'.join(t[1:l-13])
+                troll.nom = html.unescape(';'.join(t[1:l-13]))   # le fichier public écrit les accents rares en entités (« &#337; »)
                 troll.race = t[l-13]
                 troll.niv = t[l-12]
                 troll.nb_kill = t[l-11]
@@ -287,7 +287,7 @@ class MhCaller:
         # Troll
         troll = Troll()
         troll.id = data['troll']['id']
-        troll.nom = data['troll']['nom']
+        troll.nom = html.unescape(data['troll']['nom'])
         troll.niv = data['troll']['niveau']
         troll.race = data['troll']['race']
         troll.guilde_id = data['troll']['guilde']
@@ -498,7 +498,7 @@ class MhCaller:
                         mob_pos_x = t[l-3]
                         mob_pos_y = t[l-2]
                         mob_pos_n = t[l-1]
-                        mob_nom = ';'.join(t[1:l-3])
+                        mob_nom = html.unescape(';'.join(t[1:l-3]))
                         mob = Mob(id=mob_id, mort=False)
                         mob.nom, mob.age, mob.tag = Being.parse_name(mob_id, mob_nom)
                         mob_private = MobPrivate(mob_id=mob_id, viewer_id=user.id,
@@ -519,7 +519,7 @@ class MhCaller:
                     lieu_pos_x = t[l-3]
                     lieu_pos_y = t[l-2]
                     lieu_pos_n = t[l-1]
-                    lieu_nom = ';'.join(t[1:l-3])
+                    lieu_nom = html.unescape(';'.join(t[1:l-3]))
                     lieu = Lieu(id=lieu_id, nom=lieu_nom,
                                 pos_x=lieu_pos_x, pos_y=lieu_pos_y, pos_n=lieu_pos_n,
                                 last_seen_at=now, last_seen_by=user.id, last_seen_with='SV2')
@@ -589,7 +589,7 @@ class MhCaller:
                 t = line.split(';')
                 guilde_id = t[0]
                 guilde_count = t[len(t)-1]
-                guilde_nom = ';'.join(t[1:len(t)-1])
+                guilde_nom = html.unescape(';'.join(t[1:len(t)-1]))
                 guilde = Guilde(id=guilde_id, nom=guilde_nom, count=guilde_count)
                 guildes.append(guilde)
         # Separate existing and new objects

@@ -3,15 +3,21 @@
 
 # Réécritures appliquées après les abréviations : [expression régulière, remplacement], dans l'ordre
 Réécritures:
+  - ['(?<![\w.])([-+]?\d+)\s+D(\d+)\b', '\1D\2']   # « +3 D6 » → « +3D6 »
   - ['\b(ATT|ESQ|DEG|REG|VUE|ARM|PV|RM|MM|TOUR|PVMAX|Fat\.|Conc\.)\s*:\s*(?=[-+]?\d)', '\1 ']   # « ESQ : -1 » → « ESQ -1 »
   - ['X\s*=\s*(-?\d+)\s*\|?\s*Y\s*=\s*(-?\d+)\s*\|?\s*N\s*=\s*(-?\d+)', '\1/\2/\3']   # position X/Y/N
-  - ['\b(?:pour\s+)?(\d+)\s+tours?\b', '\1T']                                          # « pour 2 tours » → « 2T »
+  - ['\b(\d+)\s+tours?\b', '\1T']                                          # « pour 2 tours » → « pour 2T »
+  - ['\bDurée\s*:\s*', 'Durée ']                                                  # « Durée : 4T » → « Durée 4T »
   - ['([-+])\d+D\d+\s*\((\1\d+)\)', '\2']    # « -2D6 (-9) » : seul le résultat du jet est affiché → « -9 »
   - ['([-+])\d+D\d+\s+(?=\1\d+(?!\w))', '']   # même chose quand SCIZ a déjà retiré la parenthèse imbriquée
-  - ['\s*(?:[,;·]|\bet\b)\s+(?=(?:Dé\s+)?(?:[A-Z]{2,}\b|Fat\.|Conc\.|[-+]?\d))', ' ']   # pas de séparateur entre caractéristiques : un espace
+  - ['(?m)^(.*?-\d+PV\b.*?)\s*\bPV\s*:?\s*-\d+D\d+\b', '\1']   # « -62PV (PV -31D3 …) » : les dés sont redondants avec les PV perdus
+  - ['(?<![\w/.+-])([-+]?\d+(?:/\d+)?) ?(PA|PV)\b', '\2 \1']   # « 6 PA » « 216/235 PV » « -47PV » → « PA 6 » « PV 216/235 » « PV -47 »
+  - ['\breste PV (\d+)', 'VIE \1']   # « reste PV 180 » → « VIE 180 »
+  - ['\bsoin\s+\+?(\d+)', 'SOIN +\1']        # « soin +20 » → « SOIN +20 »
+  - ['\s*(?:[,;]|\bet\b)\s+(?=(?:Dé\s+)?(?:[A-Z]{2,}\b|Fat\.|Conc\.|[-+]?\d))', ' ']   # pas de séparateur entre caractéristiques : un espace
   - ['\s+\|\s+', ' ']
-  - ['(?m)(\((?!\d+\))[^()\n]*)\)\s*\((?!\d+\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # « (1 PA) (PX +0) » en fin de ligne → « (1 PA PX +0) » (pas les numéros)
-  - ['(?m)(\((?!\d+\))[^()\n]*)\)\s*\((?!\d+\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # 2e passe, pour 3 parenthèses ou plus
+  - ['(?m)(\((?!\d+\)|e\)|projeté\b)[^()\n]*)\)\s*\((?!\d+\)|e\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # « (1 PA) (PX +0) » en fin de ligne → « (1 PA PX +0) » (pas les numéros)
+  - ['(?m)(\((?!\d+\)|e\)|projeté\b)[^()\n]*)\)\s*\((?!\d+\)|e\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # 2e passe, pour 3 parenthèses ou plus
   - ['[ \t]{2,}', ' ']
   - ['\(\s+', '(']
   - ['\s+\)', ')']
@@ -54,6 +60,8 @@ Abréviations:
   "Dégâts :": 'DEG :'
   "Régénération :": 'REG :'
   "Vue :": 'VUE :'
+  "Att :": 'ATT :'   # forme courte des mails de Flash Aveuglant
+  "Esq :": 'ESQ :'
   "Armure :": 'ARM :'
   "Points de Vie :": 'PV :'
   "Point de Vie :": 'PV :'
@@ -131,21 +139,29 @@ Event:
       Valeur: '\n'
 
 tresorEvent:
-  Notification: '{Horodatage} {Type d''événement} de {Troll} {Identifiant du Troll} : {Nom du trésor} {Templates} {Mithril} {Identifiant du trésor} {Effet du trésor} {Position} {PX}'
+  Notification: '{Horodatage} {Type d''événement} de {Troll} {Identifiant du Troll} : {Nom du trésor} {Templates} {Mithril} {Identifiant du trésor} {Effet du trésor} {État du trésor} {Position} {PA dépensés} {PX}'
   Attributs construits:
     Position: 'en {Position X} {Position Y} {Position N}'
   Attributs:
+    État du trésor:
+      Préfixe: ''
+      Attribut: '{o.etat}'
+      Suffixe: ''
+    PA dépensés:
+      Préfixe: '(PA '
+      Attribut: '{o.pa}'
+      Suffixe: ')'
     Type d'événement:
       Préfixe: ''
       Attribut: '{o.type}'
       Suffixe: ''
     Identifiant du trésor:
       Préfixe: '('
-      Attribut: '{o.tresor_id}'
+      Attribut: "{o.tresor_id if o.type != 'Mélange explosé' else None}"   # explosion : seuls les PV perdus
       Suffixe: ')'
     Nom du trésor:
       Préfixe: ''
-      Attribut: '{o.str_nom}'
+      Attribut: "{o.str_nom if o.type != 'Mélange explosé' else None}"
       Suffixe: ''
     Templates:
       Préfixe: ''
@@ -172,10 +188,14 @@ tresorEvent:
       Suffixe: ''
 
 champiEvent:
-  Notification: '{Horodatage} {Type d''événement} de {Troll} {Identifiant du Troll} : {Nom du champignon} {Qualité} {Identifiant du champignon} {Position} {PX}'
+  Notification: '{Horodatage} {Type d''événement} de {Troll} {Identifiant du Troll} : {Nom du champignon} {Qualité} {Identifiant du champignon} {Position} {PA dépensés} {PX}'
   Attributs construits:
     Position: 'en {Position X} {Position Y} {Position N}'
   Attributs:
+    PA dépensés:
+      Préfixe: '(PA '
+      Attribut: '{o.pa}'
+      Suffixe: ')'
     Type d'événement:
       Préfixe: ''
       Attribut: '{o.type}'
@@ -206,12 +226,16 @@ champiEvent:
       Suffixe: ''
 
 tpEvent:
-  Notification: '{Horodatage} Portail de téléportation {Identifiant du Portail} de {Troll} {Identifiant du Troll} {Position} {Destination} {Dispersion} {PX}'
+  Notification: '{Horodatage} Portail de téléportation {Identifiant du Portail} de {Troll} {Identifiant du Troll} {Position} {Destination} {Dispersion} {PA dépensés} {PX}'
   Attributs construits:
     Position: 'en {Position X} {Position Y} {Position N}'
     Destination: 'vers {Destination X} {Destination Y} {Destination N}'
-    Dispersion: '({Dispersion X} {Dispersion Y} {Dispersion N})'
+    Dispersion: '(Erreur {Dispersion X} {Dispersion Y} {Dispersion N})'
   Attributs:
+    PA dépensés:
+      Préfixe: '(PA '
+      Attribut: '{o.pa}'
+      Suffixe: ')'
     Identifiant du Portail:
       Préfixe: '('
       Attribut: '{o.portail_id}'
@@ -254,10 +278,14 @@ tpEvent:
       Suffixe: ''
 
 cpEvent:
-  Notification: '{Horodatage} Piège à {Type de piège} {Identifiant du Piège} de {Troll} {Identifiant du Troll} {Position} {Dégâts du piège}{MM du piège} {PX}'
+  Notification: '{Horodatage} Piège à {Type de piège} {Identifiant du Piège} de {Troll} {Identifiant du Troll} {Position} {Dégâts du piège}{MM du piège} {PA dépensés} {PX}'
   Attributs construits:
     Position: 'en {Position X} {Position Y} {Position N}'
   Attributs:
+    PA dépensés:
+      Préfixe: '(PA '
+      Attribut: '{o.pa}'
+      Suffixe: ')'
     Identifiant du Piège:
       Préfixe: '('
       Attribut: '{o.piege_id}'
@@ -288,10 +316,14 @@ cpEvent:
       Suffixe: 'D3)'
 
 aaEvent:
-  Notification: '{Horodatage} Analyse anatomique de {Troll} {Identifiant du Troll} sur {Troll cible} {Identifiant du Troll cible} : {Blessure} {Caractéristiques} {PX}'
+  Notification: '{Horodatage} Analyse anatomique de {Troll} {Identifiant du Troll} sur {Troll cible} {Identifiant du Troll cible} : {Blessure} {Caractéristiques} {PA dépensés} {PX}'
   Attributs construits:
     Caractéristiques: '{Délimiteur}{Niveau}{Délimiteur}{PV}{Délimiteur}{Vie restante}{Délimiteur}{ATT}{Délimiteur}{ESQ}{Délimiteur}{DEG}{Délimiteur}{REG}{Délimiteur}{ARM}{Délimiteur}{VUE}'
   Attributs:
+    PA dépensés:
+      Préfixe: '(PA '
+      Attribut: '{o.pa}'
+      Suffixe: ')'
     Troll cible:
       Préfixe: ''
       Attribut: '{o.troll.nom}'
@@ -342,11 +374,15 @@ aaEvent:
       Suffixe: ' cases'
 
 cdmEvent:
-  Notification: '{Horodatage} Connaissance des monstres {Niveau CDM} de {Troll} {Identifiant du Troll} sur {Monstre cible} : {Blessure} {Caractéristiques} {PX}'
+  Notification: '{Horodatage} Connaissance des monstres {Niveau CDM} de {Troll} {Identifiant du Troll} sur {Monstre cible} : {Blessure} {Caractéristiques} {PA dépensés} {PX}'
   Attributs construits:
     Capacité spéciale: 'Capacité spéciale : {Capacité spéciale (description)}{Capacité spéciale (effet)}{Capacité spéciale (durée)}{Capacité spéciale (portée)}'
     Caractéristiques: '{Délimiteur}{Race}{Délimiteur}{Niveau}{Délimiteur}{PV}{Délimiteur}{Vie restante}{Délimiteur}{ATT}{Délimiteur}{ESQ}{Délimiteur}{DEG}{Délimiteur}{REG}{Délimiteur}{ARM}{Délimiteur}{ARMP}{Délimiteur}{ARMM}{Délimiteur}{VUE}{Délimiteur}{MM}{Délimiteur}{RM}{Délimiteur}{Capacité spéciale}{Délimiteur}{Durée du tour}{Délimiteur}{Nombre d''attaque}{Délimiteur}{Vitesse de déplacement}{Délimiteur}{VLC}{Délimiteur}{Vole}{Délimiteur}{Attaque à distance}{Délimiteur}{Attaque magique}{Délimiteur}{DLA}{Délimiteur}{Sang froid}{Délimiteur}{Chargement}{Délimiteur}{Bonus/Malus}{Délimiteur}{Blason}'
   Attributs:
+    PA dépensés:
+      Préfixe: '(PA '
+      Attribut: '{o.pa}'
+      Suffixe: ')'
     Monstre cible:
       Préfixe: ''
       Attribut: '{o.mob.nom_complet}'
@@ -357,7 +393,7 @@ cdmEvent:
       Suffixe: ''
     Niveau CDM:
       Préfixe: '('
-      Attribut: '{o.cdm_niv}'
+      Attribut: "{o.cdm_niv or 'floue'}"   # CdM floue : pas de niveau
       Suffixe: ')'
     Blessure:
       Préfixe: ''
@@ -425,14 +461,14 @@ cdmEvent:
       Suffixe: ''
     Capacité spéciale (effet):
       Préfixe: ''
-      Attribut: "{(' — ' if o.capa_desc else '') + ', '.join(e.strip() for e in o.capa_effet.split('|') if e.strip()) if o.capa_effet else None}"
+      Attribut: "{(' : ' if o.capa_desc else '') + ', '.join(e.strip() for e in o.capa_effet.split('|') if e.strip()) if o.capa_effet else None}"
       Suffixe: ''
     Capacité spéciale (durée):
-      Préfixe: ' · '
+      Préfixe: ' | '
       Attribut: "{str(o.capa_tour) + (' tours' if o.capa_tour > 1 else ' tour') if o.capa_tour else None}"
       Suffixe: ''
     Capacité spéciale (portée):
-      Préfixe: ' · '
+      Préfixe: ' | '
       Attribut: "{o.capa_portee.lower() if o.capa_portee else None}"
       Suffixe: ''
     Nombre d'attaque:
@@ -487,24 +523,32 @@ battleEvent:
     Capacité spéciale: '({Capacité spéciale (description)}{Capacité spéciale (effet)}{Capacité spéciale (durée)})'
     Position: '({Position X} {Position Y} {Position N})'
     Direction: '({Motif direction} {Direction X} {Direction Y} {Direction N})'
-    Impact: ' : {PV} {Blessure} {Soin} {Vie} {Capacité spéciale}'
-    Caractéristiques: '{ATT} {DESTAB} {ESQ} {STAB} {PAR} {REF} {DEG} {ARM} {RESI} {SR} {Fatigue} {MM} {RM} {PX}'
+    Impact: ' : {PV} {Projectile} {Blessure} {Soin} {Vie} {Capacité spéciale}'
+    Caractéristiques: '{PA dépensés} {ATT} {DESTAB} {ESQ} {STAB} {PAR} {REF} {DEG} {ARM} {RESI} {SR} {Fatigue} {MM} {RM} {PX}'
   Attributs:
+    PA dépensés:
+      Préfixe: 'PA '
+      Attribut: '{o.pa}'
+      Suffixe: ''
     Type d'événement:
       Préfixe: ''
       Attribut: '{o.type}'
       Suffixe: ''
     Attaquant:
-      Préfixe: 'de '
-      Attribut: '{o.att_being.nom_complet}'
+      Préfixe: ''
+      Attribut: '{o.att_texte}'
       Suffixe: ''
     Défenseur:
-      Préfixe: 'sur '
-      Attribut: '{o.def_being.nom_complet}'
+      Préfixe: ''
+      Attribut: '{o.def_texte}'
+      Suffixe: ''
+    Projectile:
+      Préfixe: ''
+      Attribut: '{o.projectile_texte}'
       Suffixe: ''
     Autre:
-      Préfixe: 's''interposant pour '
-      Attribut: '{o.autre_being.nom_complet}'
+      Préfixe: ''
+      Attribut: '{o.autre_texte}'
       Suffixe: ''
     Trésor:
       Préfixe: ' affectant '
@@ -571,11 +615,11 @@ battleEvent:
       Suffixe: ''
     DEG:
       Préfixe: 'DEG '
-      Attribut: '{o.deg}'
+      Attribut: '{o.deg_texte}'
       Suffixe: ''
     ARM:
       Préfixe: 'ARM '
-      Attribut: '{o.arm}'
+      Attribut: '{o.arm_texte}'
       Suffixe: ''
     SR:
       Préfixe: 'SR '
@@ -591,7 +635,7 @@ battleEvent:
       Suffixe: ''
     Capacité spéciale (effet):
       Préfixe: ''
-      Attribut: "{(' — ' if o.capa_desc else '') + ', '.join(e.strip() for e in o.capa_effet.split('|') if e.strip()) if o.capa_effet else None}"
+      Attribut: "{(' : ' if o.capa_desc else '') + ', '.join([e.strip() for e in o.capa_effet.split('|') if e.strip() and not (o.capa_tour and e.strip().startswith('Durée'))]) if o.capa_effet and not o.lanceur_percution else None}"   # la durée lue à part n'est pas répétée
       Suffixe: ''
     Capacité spéciale (durée):
       Préfixe: ' pour '
@@ -849,7 +893,7 @@ TrollPrivate:
     BONUS_CONC:
       Préfixe: ''
       Attribut: '{sg.str_phy_mag(o.bonus_concentration_phy, o.bonus_concentration_mag)}'
-      Suffixe: ''
+      Suffixe: '%'
     PDV:
       Préfixe: 'PdV : '
       Attribut: '{sg.str_min_max(o.base_pdv_min, o.base_pdv_max)}'
@@ -1115,14 +1159,14 @@ MobPrivate:
       Suffixe: ''
     Capacité spéciale (effet):
       Préfixe: ''
-      Attribut: "{(' — ' if o.capa_desc else '') + ', '.join(e.strip() for e in o.capa_effet.split('|') if e.strip()) if o.capa_effet else None}"
+      Attribut: "{(' : ' if o.capa_desc else '') + ', '.join(e.strip() for e in o.capa_effet.split('|') if e.strip()) if o.capa_effet else None}"
       Suffixe: ''
     Capacité spéciale (durée):
-      Préfixe: ' · '
+      Préfixe: ' | '
       Attribut: "{str(o.capa_tour) + (' tours' if o.capa_tour > 1 else ' tour') if o.capa_tour else None}"
       Suffixe: ''
     Capacité spéciale (portée):
-      Préfixe: ' · '
+      Préfixe: ' | '
       Attribut: "{o.capa_portee.lower() if o.capa_portee else None}"
       Suffixe: ''
     Nombre d'attaque:
@@ -1278,11 +1322,15 @@ moveEvent:
       Suffixe: ''
 
 userEvent:
-  Notification: '{Horodatage} {Type d''événement} pour {Troll} {Identifiant du Troll} {Nouvelle DLA} {Caractéristiques}'
+  Notification: '{Horodatage} {Type d''événement} pour {Troll} {Identifiant du Troll} {Description} {Nouvelle DLA} {Caractéristiques}'
   Attributs construits:
     Position: '{Position X} {Position Y} {Position N}'
     Caractéristiques: '({PA} {Points de vie} {Fatigue} {Concentration} {Position})'
   Attributs:
+    Description:
+      Préfixe: ': '
+      Attribut: '{o.desc}'
+      Suffixe: ''
     Type d'événement:
       Préfixe: ''
       Attribut: '{o.type}'
@@ -1292,7 +1340,7 @@ userEvent:
       Attribut: '{o.pa}'
       Suffixe: ' PA'
     Nouvelle DLA:
-      Préfixe: ': prochaine DLA à '
+      Préfixe: ': DLA à '
       Attribut: '{o.next_dla}'
       Format temporel: '%Hh%M'
       Suffixe: ''

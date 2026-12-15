@@ -7,7 +7,7 @@ from classes.being import Being
 from classes.being_mob import Mob
 from classes.being_mob_private import MobPrivate
 from classes.being_troll_private import TrollPrivate
-from sqlalchemy import event, Column, Integer, String, Boolean, ForeignKey
+from sqlalchemy import event, Column, Integer, String, Boolean, ForeignKey, Index, func
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
 import modules.globals as sg
@@ -21,6 +21,8 @@ class cdmEvent(Event):
 
     # Unique identifier
     id = Column(Integer, ForeignKey('event.id', ondelete='CASCADE'), primary_key=True)
+    # PA dépensés (« Cette action vous a coûté N PA »)
+    pa = Column(Integer)
     # Public Mob ID (target of the cdmEvent)
     mob_id = Column(Integer, ForeignKey('being_mob.id'))
     # Name
@@ -119,11 +121,13 @@ class cdmEvent(Event):
     # Associations
     mob = relationship('Mob', primaryjoin='cdmEvent.mob_id == Mob.id')
 
-    # Index
-    #FIXME CREATE INDEX event_cdm_nom_age ON event_cdm USING btree (mob_nom, mob_age);
-
     # SQL Table Mapping
     __tablename__ = 'event_cdm'
+    # Index créés à la main en production, déclarés ici avec les mêmes noms (recherche du bestiaire)
+    __table_args__ = (
+        Index('event_cdm_nom_age', 'mob_nom', 'mob_age', 'id'),
+        Index('cmd_nom_lower_unaccent_idx', func.lower(func.f_unaccent(mob_nom))),
+    )
     __mapper_args__ = {
         'polymorphic_identity': 'Connaissance des Monstres',
         'inherit_condition': id == Event.id
@@ -141,11 +145,22 @@ class cdmEvent(Event):
             return self.pdv_max
         return math.ceil(self.pdv_max * (100 - max(1, self.blessure - 4)) / 100)
 
+    # CdM floue : fourchettes larges et nom caché (« Démon Flou ») ; garder le vrai nom s'il est connu
+    def build_floue(self):
+        self.build()
+        mob = sg.db.session.get(Mob, self.mob_id)
+        if mob is not None and mob.nom:
+            self.mob_nom, self.mob_age, self.mob_tag = mob.nom, mob.age, mob.tag
+        else:
+            self.mob_nom = re.sub(r'^une?\s+', '', self.mob_nom or '')   # « un Démon Flou » → « Démon Flou »
+        self.mob_age, self.mob_tag = self.mob_age or '', self.mob_tag or ''   # pas d'âge dans une CdM floue (colonne obligatoire)
+
     # Additional build logics
     def build(self):
         super().build()
         # Name
         self.mob_nom, self.mob_age, self.mob_tag = Being.parse_name(self.mob_id, self.mob_nom)
+        if self.mob_race: self.mob_race = self.mob_race.strip()   # tabulation finale dans certains mails
         # cdmEvent Niv 1
         attrs = ['niv', 'pdv', 'att', 'esq', 'deg', 'reg', 'arm', 'arm_phy', 'vue']
         # cdmEvent Niv 2
@@ -163,8 +178,8 @@ class cdmEvent(Event):
         self.att_mag = sg.parseFrenchBoolean(self.att_mag)
         # Actual builds
         for attr in attrs:
-            setattr(self, attr + '_min', getattr(self, attr + '_min') or getattr(self, attr + '_sup') or getattr(self, attr + '_eq'))
-            setattr(self, attr + '_max', getattr(self, attr + '_max') or getattr(self, attr + '_inf') or getattr(self, attr + '_eq'))
+            setattr(self, attr + '_min', getattr(self, attr + '_min', None) or getattr(self, attr + '_sup', None) or getattr(self, attr + '_eq', None))   # ligne absente du mail : pas d'erreur
+            setattr(self, attr + '_max', getattr(self, attr + '_max', None) or getattr(self, attr + '_inf', None) or getattr(self, attr + '_eq', None))
 
     def icon(self):
         return 'monster-map-icon.svg'
@@ -182,21 +197,21 @@ def upsert_mob_private(mapper, connection, target):
     # Get or create the MobPrivate
     mob_private = sg.db.session.get(MobPrivate, (target.mob_id, target.owner_id))
     if mob_private is None: mob_private = MobPrivate(mob_id=target.mob_id, viewer_id=target.owner_id)
-    # Update it from the cdmEvent
-    sg.copy_properties(target, mob_private,
-                       ['blessure', 'capa_desc', 'capa_effet', 'capa_tour', 'capa_portee', 'nb_att_tour', 'vit_dep', 'vlc',
-                        'vole', 'att_dist', 'att_mag', 'dla', 'sang_froid', 'chargement', 'bonus_malus'], False)
+    # Update it from the cdmEvent (l'état du moment : seulement si la CdM n'est pas plus ancienne que la fiche)
+    if not sg.stale(mob_private, target.time):
+        sg.copy_properties(target, mob_private,
+                           ['blessure', 'capa_desc', 'capa_effet', 'capa_tour', 'capa_portee', 'nb_att_tour', 'vit_dep', 'vlc',
+                            'vole', 'att_dist', 'att_mag', 'dla', 'sang_froid', 'chargement', 'bonus_malus'], False)
     for attr in ['niv', 'pdv', 'att', 'esq', 'deg', 'reg', 'arm', 'arm_phy', 'arm_mag', 'vue', 'mm', 'rm', 'tour']:
         attr_min = attr + '_min'
         attr_max = attr + '_max'
         setattr(mob_private, attr_min, sg.do_unless_none(max, (getattr(mob_private, attr_min), getattr(target, attr_min))))
         setattr(mob_private, attr_max, sg.do_unless_none(min, (getattr(mob_private, attr_max), getattr(target, attr_max))))
-    mob_private.last_event_update_at = target.time
-    mob_private.last_event_update_by = target.owner_id
+    sg.touch(mob_private, target.time, target.owner_id)
     # Upsert it
     sg.db.upsert(mob_private)
 
 
 @event.listens_for(cdmEvent, 'before_insert', propagate=True)
 def play(mapper, connection, target):
-    TrollPrivate.spend_pa(target.owner_id, 1)
+    TrollPrivate.spend_pa(target.owner_id, int(target.pa) if target.pa is not None else 1, target.time)   # coût du mail, sinon 1 PA

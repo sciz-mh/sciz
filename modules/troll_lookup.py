@@ -70,7 +70,8 @@ def search_trolls(text, limit=25):
     commence par les chiffres tapés : [(id, nom, race, niv)], ceux dont le nom commence par le
     premier mot d'abord. Ce que la coterie sait du trõll n'est vérifié qu'à l'ouverture de la fiche."""
     text = (text or '').strip()
-    query = sg.db.session.query(Troll.id, Troll.nom, Troll.race, Troll.niv).filter(Troll.nom.isnot(None))
+    # being contient aussi 1,7 million de monstres : borner being.id aux numéros de trõlls évite de filtrer tous leurs noms
+    query = sg.db.session.query(Troll.id, Troll.nom, Troll.race, Troll.niv).filter(Troll.nom.isnot(None), Being.id < 300000)
     if text.isdigit():
         query = query.filter(cast(Troll.id, String).like(text + '%')).order_by(Troll.id)
     else:

@@ -65,7 +65,10 @@ class MailWalker:
     # Walker routine
     def walk(self):
         try:
-            sg.db.session = sg.db.new_session()
+            # Session neuve à chaque boîte, et la précédente fermée : sinon sa connexion reste ouverte (« idle in
+            # transaction ») et, boîte après boîte, le pool de connexions s'épuise (mails en erreur « QueuePool limit »)
+            old, sg.db.session = sg.db.session, sg.db.sessionMaker()
+            old.close()
             # Rattache l'utilisateur à la nouvelle session (chargé dans l'ancienne, il serait détaché)
             sg.user = sg.db.session.merge(sg.user)
             # Open the mailbox
@@ -100,6 +103,7 @@ class MailWalker:
                         archiveType = 'unhandled'
                     elif objs is not None:
                         if not type(objs) is list: objs = [objs]
+                        saved = False
                         with sg.db.sessionMaker() as session:
                             for obj in objs:
                                 if isinstance(obj, MailHelper):
@@ -111,14 +115,17 @@ class MailWalker:
                                     sg.logger.info('avant db ' + obj.__class__.__name__)
                                     obj = sg.db.upsert(obj, session)
                                     sg.logger.info('apres db')
-                                    archiveType = 'archive'
+                                    saved = True
                             if hasattr(self, 'nocommit'):
                                 session.rollback()
                                 sg.logger.info('apres rollback')
                             else:
                                 session.commit()
                                 sg.logger.info('apres commit')
-                            if archiveType == 'error': archiveType = 'empty'
+                            # « archive » seulement après le commit : un échec d'enregistrement doit finir dans error/
+                            # (archive/ est purgé selon la date d'origine du mail, donc aussitôt)
+                            if saved: archiveType = 'archive'
+                            elif archiveType == 'error': archiveType = 'empty'
                     else:
                         archiveType = 'unrecognized'
                 # If anything goes wrong parsing a mail, it will land here (hopefully)

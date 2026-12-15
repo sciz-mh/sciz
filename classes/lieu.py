@@ -53,10 +53,16 @@ class Lieu(sg.sqlalchemybase):
 @event.listens_for(Lieu, 'after_insert')
 @event.listens_for(Lieu, 'after_update')
 def mark_old_place_destroyed(mapper, connection, target):
-    places_already_at_pos = sg.db.session.query(Lieu).filter(and_(Lieu.id != target.id,
+    # Un seul lieu par case : le nouveau remplace les plus anciens (pas l'inverse, ni quand on marque un lieu détruit)
+    if target.destroyed or target.pos_x is None:
+        return
+    quand = lambda l: getattr(l, 'creation_datetime', None) or l.last_seen_at
+    places_already_at_pos = [p for p in sg.db.session.query(Lieu).filter(and_(Lieu.id != target.id,
+                                                                       Lieu.destroyed.isnot(True),
                                                                        Lieu.pos_x == target.pos_x,
                                                                        Lieu.pos_y == target.pos_y,
                                                                        Lieu.pos_n == target.pos_n)).all()
+                             if quand(target) is None or quand(p) is None or quand(p) <= quand(target)]
     session = sg.db.new_session()
     for place in places_already_at_pos:
         place.destroyed = True

@@ -48,7 +48,7 @@ class Hook(sg.sqlalchemybase):
 
     # SQL Table Mapping
     __tablename__ = 'hook'
-    __table_args__ = (UniqueConstraint('coterie_id', 'type'), )
+    __table_args__ = (UniqueConstraint('coterie_id', 'type', name='hook_coterie_id_type_key'), )
 
     # Ligne la plus récente par identifiant, en une requête (DISTINCT ON), rendue dans l'ordre demandé
     @staticmethod
@@ -207,9 +207,13 @@ class Hook(sg.sqlalchemybase):
         events = sg.db.session.query(Event).filter(Event.id.in_([e[0] for e in events])).order_by(asc(Event.time)).all()
         # Stringify the events
         res = []
+        partages = {p.user_id: p for p in self.coterie.partages_actifs or []}
         for event in events:
+            message = sg.no.stringify(event, sg.no.format_for(self.type))
+            if self.coterie.masque(event, message, self.id, partages=partages):
+                continue
             r = {'time': sg.format_time(event.time),
-                 'message': sg.no.stringify(event, sg.no.format_for(self.type)),
+                 'message': message,
                  'owner_id': event.owner_id,
                  'owner_nom': event.owner_nom,
                  'icon': event.icon(),
@@ -250,10 +254,13 @@ class Hook(sg.sqlalchemybase):
         events = sg.db.session.query(Event).filter(Event.owner_id.in_(users_id), Event.id > self.last_event_id, datetime.datetime.now() - Event.time < datetime.timedelta(hours=24)).order_by(asc(Event.time)).all()
         # Stringify the events
         max_id, res = 0, []
+        partages = {p.user_id: p for p in self.coterie.partages_actifs or []}
         for event in events:
             max_id = max(event.id, max_id)
             if event.owner_id in users_id_withHookPropagation:
-                res.append({'id': event.id, 'message': sg.no.stringify(event, sg.no.format_for(self.type))})
+                message = sg.no.stringify(event, sg.no.format_for(self.type))
+                if not self.coterie.masque(event, message, self.id, partages=partages):
+                    res.append({'id': event.id, 'message': message})
         # Update the hook
         if max_id > 0 and self.last_event_id is not None and max_id > self.last_event_id:
             self.last_event_id = max_id

@@ -4,6 +4,7 @@
 # IMPORTS
 from sqlalchemy import event, inspect, Column, Integer, Boolean, DateTime, ForeignKey
 from sqlalchemy.orm import relationship
+from sqlalchemy.dialects.postgresql import JSONB
 import modules.globals as sg
 
 
@@ -33,6 +34,8 @@ class Partage(sg.sqlalchemybase):
     sharingView = Column(Boolean, default=True)
     # Are events pushed to hooks?
     hookPropagation = Column(Boolean, default=True)
+    # Filtres de ce membre : {types_exclus: [sciz_type], mots: [{mot, casse, accents}], cibles: ['voliere', hook_id…]}
+    filtres = Column(JSONB)
 
     # Associations
     user = relationship('User', back_populates='partages', primaryjoin='Partage.user_id == User.id')

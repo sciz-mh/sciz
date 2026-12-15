@@ -20,8 +20,13 @@ class tresorEvent(Event):
 
     # Unique identifier
     id = Column(Integer, ForeignKey('event.id', ondelete='CASCADE'), primary_key=True)
+    # PA dépensés (« Cette action vous a coûté N PA »)
+    pa = Column(Integer)
+    # État et poids du trésor (« Intact », « Une Plum' »…)
+    etat = Column(String(50))
+    poids = Column(String(50))
     # Treasure identifier
-    tresor_id = Column(Integer, ForeignKey('tresor.id'), nullable=False)
+    tresor_id = Column(Integer, ForeignKey('tresor.id'))   # vide : Reniflement, Minage raté, Taille ratée
     # Event type
     type = Column(String(50), nullable=False)
     # Name
@@ -65,6 +70,37 @@ class tresorEvent(Event):
     # Additional build logics
     def build(self):
         super().build()
+        if self.type in ('Grattage', 'Mélange Magique'):
+            self.objets = self.lire_objets(self.mail_body)   # composants, ingrédients
+        # Mélange explosé : pas de nouvelle potion, le trõll perd des PV ; l'événement porte le 1er ingrédient détruit
+        if self.type == 'Mélange Magique' and getattr(self, 'degats', None) is not None:
+            self.type = 'Mélange explosé'
+            self.effet = 'PV -%s' % self.degats
+            first = re.search(sg.regex['objets']['re_ingredient_detruit'], self.mail_body or '')
+            if first is not None:
+                self.tresor_id, self.nom = int(first.group('id')), first.group('nom').strip()
+        # Concassage : le trésor est recyclé en matériau (« Recyclé en 2 de Métal (17283962) ») et détruit
+        if self.type == 'Concassage':
+            if getattr(self, 'effet', None) is None:
+                self.type = 'Concassage sans effet'
+            else:
+                self.effet = '%s %s' % (self.effet, self.materiau) + (' (%s)' % self.materiau_id if getattr(self, 'materiau_id', None) else '')
+                self.objets = '%s (%s)' % (self.nom.strip(), self.tresor_id)
+        # Grattage raté ou sans changement : pas de ligne « Le parchemin devient »
+        if self.type == 'Grattage' and getattr(self, 'effet', None) is None:
+            self.type = 'Grattage sans effet'
+            self.tresor_type = 'Parchemin'
+        # Travail de la Pierre : Renifler (trace d'un filon, sans trésor), Miner (minerai extrait), Tailler (matériau taillé)
+        if self.type == 'Renifler':
+            self.type = 'Reniflement'
+            if getattr(self, 'nom', None):
+                self.effet = 'filon ' + self.effet if getattr(self, 'effet', None) else 'aucun filon à portée'
+        if self.type == 'Miner':
+            self.type = 'Minage' if getattr(self, 'tresor_id', None) is not None else 'Minage raté'
+        if self.type == 'Tailler':
+            self.type = 'Taille' if getattr(self, 'tresor_id', None) is not None else 'Taille ratée'   # raté : le matériau se casse
+            if self.type == 'Taille ratée' and getattr(self, 'morceau', None):
+                self.effet = 'morceau de %s unités récupérable' % self.morceau
         # Fix Bidouille
         if self.type == 'Bidouille':
             self.tresor_type = self.type
@@ -89,7 +125,7 @@ class tresorEvent(Event):
                 self.nom = res.groupdict()['nom']
                 self.effet = res.groupdict()['effet']
         if self.effet is not None:
-            self.effet = re.sub(r'\n', ' ', self.effet).strip()
+            self.effet = re.sub(r'\n', ' ', self.effet).strip()[:250]
             if self.effet == '' or self.effet == u'Spécial':
                 del self.effet
         if hasattr(self, 'mithril'): self.mithril = self.mithril is not None
@@ -97,12 +133,16 @@ class tresorEvent(Event):
         empty_metatresor_id, self.nom, self.templates, self.tresor_type = MetaTresor.link_metatresor(self)
 
     def icon(self):
+        if self.type and 'Mélange' in self.type:
+            return 'cauldron.svg'
         return 'treasure-map-icon.svg'
 
 
 # SQLALCHEMY LISTENERS (same listener types executed in order)
 @event.listens_for(tresorEvent, 'before_insert')
 def upsert_targeted_tresor(mapper, connection, target):
+    if target.tresor_id is None:
+        return   # Renifler, Miner sans résultat, mélange explosé sans ingrédient lu : aucun trésor
     tresor = sg.db.session.get(Tresor, target.tresor_id)
     if tresor is None:
         tresor = Tresor(id=target.tresor_id, type=target.tresor_type)
@@ -111,19 +151,28 @@ def upsert_targeted_tresor(mapper, connection, target):
 
 @event.listens_for(tresorEvent, 'after_insert')
 def upsert_tresor_private(mapper, connection, target):
+    if target.type == 'Mélange explosé' or target.tresor_id is None:
+        return   # ingrédient détruit (« PV -N » n'est pas son effet), ou pas de trésor
     # Get or create the TresorPrivate
     tresor_private = sg.db.session.get(TresorPrivate, (target.tresor_id, target.owner_id))
     if tresor_private is None: tresor_private = TresorPrivate(tresor_id=target.tresor_id, viewer_id=target.owner_id)
-    # Update the owner if any
-    if target.pos_x is None: tresor_private.owner_id = target.owner_id
-    # Update it from the tresorEvent
-    sg.copy_properties(target, tresor_private, ['nom', 'templates', 'mithril', 'effet', 'pos_x', 'pos_y', 'pos_n'], False)
-    tresor_private.last_event_update_at = target.time
-    tresor_private.last_event_update_by = target.owner_id
+    # Ce qui ne change pas (nom, templates…) s'applique toujours ; propriétaire, état et position seulement si le mail est récent
+    sg.copy_properties(target, tresor_private, ['nom', 'templates', 'mithril', 'effet', 'poids'], False)
+    if not sg.stale(tresor_private, target.time):
+        if target.pos_x is None: tresor_private.owner_id = target.owner_id
+        sg.copy_properties(target, tresor_private, ['etat', 'pos_x', 'pos_y', 'pos_n'], False)
+    sg.touch(tresor_private, target.time, target.owner_id)
     # Upsert it
     sg.db.upsert(tresor_private)
 
 
 @event.listens_for(tresorEvent, 'before_insert', propagate=True)
 def play(mapper, connection, target):
-    TrollPrivate.spend_pa(target.owner_id, 1)
+    TrollPrivate.spend_pa(target.owner_id, int(target.pa) if target.pa is not None else 1, target.time)   # coût du mail, sinon 1 PA
+    degats = re.match(r'PV -(\d+)$', target.effet or '') if target.type == 'Mélange explosé' else None
+    if degats is not None:   # depuis effet : degats, posé par build(), ne survit pas au merge
+        t = sg.db.session.get(TrollPrivate, (target.owner_id, target.owner_id))
+        if t is not None and t.pdv is not None and not t.is_stale(target.time):
+            t.pdv = max(0, int(t.pdv) - int(degats.group(1)))
+            sg.db.upsert(t)
+            target.effet += ' VIE %d' % t.pdv + ('/%d' % t.pdv_max if t.pdv_max else '')   # le mail ne donne pas les PV restants : ceux de la fiche après l'explosion

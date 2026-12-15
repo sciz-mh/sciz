@@ -19,6 +19,8 @@ class aaEvent(Event):
 
     # Unique identifier
     id = Column(Integer, ForeignKey('event.id', ondelete='CASCADE'), primary_key=True)
+    # PA dépensés (« Cette action vous a coûté N PA »)
+    pa = Column(Integer)
     # Public Troll ID (target of the aaEvent)
     troll_id = Column(Integer, ForeignKey('being_troll.id'))
     # Name
@@ -115,15 +117,16 @@ def upsert_troll_private(mapper, connection, target):
         new_max = sg.do_unless_none(min, (old_max, getattr(target, attr_max)))
         # Cumul incohérent (le trõll a progressé depuis les AA précédentes) : l'AA la plus récente fait foi
         if new_min is not None and new_max is not None and new_min > new_max:
+            if sg.stale(troll_private, target.time):
+                continue   # AA plus ancienne que la fiche : elle ne remplace rien
             new_min, new_max = getattr(target, attr_min), getattr(target, attr_max)
         setattr(troll_private, attr_min, new_min)
         setattr(troll_private, attr_max, new_max)
-    troll_private.last_event_update_at = target.time
-    troll_private.last_event_update_by = target.owner_id
+    sg.touch(troll_private, target.time, target.owner_id)
     # Upsert it
     sg.db.upsert(troll_private)
 
 
 @event.listens_for(aaEvent, 'before_insert', propagate=True)
 def play(mapper, connection, target):
-    TrollPrivate.spend_pa(target.owner_id, 1)
+    TrollPrivate.spend_pa(target.owner_id, int(target.pa) if target.pa is not None else 1, target.time)   # coût du mail, sinon 1 PA

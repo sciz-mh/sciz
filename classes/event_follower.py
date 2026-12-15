@@ -60,7 +60,7 @@ def upsert_mob_private(mapper, connection, target):
     # Get or create the MobPrivate
     mob_private = sg.db.session.get(MobPrivate, (target.follower_id, target.owner_id))
     if mob_private is None: mob_private = MobPrivate(mob_id=target.follower_id, viewer_id=target.owner_id)
-    mob_private.last_event_update_at = target.time
-    mob_private.last_event_update_by = target.owner_id
+    elif sg.stale(mob_private, target.time): return   # mail plus ancien que la fiche
+    sg.touch(mob_private, target.time, target.owner_id)
     sg.copy_properties(target, mob_private, ['owner_id', 'pos_x', 'pos_y', 'pos_n'], False)
     sg.db.upsert(mob_private)

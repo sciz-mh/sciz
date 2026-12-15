@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+#coding: utf-8
+#
+# Monstres connus d'une coterie : derniers rencontrés, recherche (auto-complétion) et fiche.
+# Comme pour les trõlls (troll_lookup), on lit les lignes des membres qui partagent :
+# - caractéristiques (CdM), blessure, capacité : membres qui partagent leurs événements ;
+# - position : membres qui partagent leur vue ou leurs événements, vue par un membre de la coterie.
+
+# IMPORTS
+from classes.being_mob import Mob
+from classes.being_mob_private import MobPrivate
+from modules.troll_lookup import coterie_sharers
+from sqlalchemy import text as sql_text
+import math, re
+import modules.globals as sg
+
+RANGES = ('niv', 'pdv', 'att', 'esq', 'deg', 'reg', 'arm', 'arm_phy', 'arm_mag', 'vue', 'mm', 'rm', 'tour')
+TEXTS = ('capa_desc', 'capa_effet', 'capa_tour', 'capa_portee', 'nb_att_tour', 'vit_dep', 'vlc', 'vole', 'att_dist',
+         'att_mag', 'dla', 'sang_froid', 'chargement', 'bonus_malus')
+
+
+def _members(coterie):
+    profile, events, view = coterie_sharers(coterie)
+    return events, events | view
+
+
+def recent_mobs(coterie, limit=25, days=10):
+    """Monstres des événements récents des membres (combats, CdM), du plus récent au plus ancien : [(id, nom, âge)]."""
+    events, _ = _members(coterie)
+    if not events:
+        return []
+    rows = sg.db.session.execute(sql_text("""
+        select m.id, g.nom, m.age from (
+            select x.mob_id, max(x.time) t from (
+                select case when b.def_id > 300000 then b.def_id else b.att_id end mob_id, e.time
+                  from sciz.event e join sciz.event_battle b on b.id = e.id
+                 where e.owner_id = any(:m) and e.time > now() - make_interval(days => :d) and (b.def_id > 300000 or b.att_id > 300000)
+                union all
+                select c.mob_id, e.time from sciz.event e join sciz.event_cdm c on c.id = e.id
+                 where e.owner_id = any(:m) and e.time > now() - make_interval(days => :d)) x
+             group by x.mob_id order by t desc limit :l) r
+        join sciz.being_mob m on m.id = r.mob_id join sciz.being g on g.id = m.id order by r.t desc"""),
+        {'m': list(events), 'd': days, 'l': limit}).fetchall()
+    return [tuple(r) for r in rows]
+
+
+def search_mobs(coterie, text, limit=25):
+    """Recherche parmi les monstres des événements récents de la coterie (nom contenant chaque mot tapé, ou
+    numéro commençant par les chiffres tapés) ; un numéro complet trouve aussi un monstre connu autrement (vue).
+    shortcut: limité aux 10 derniers jours d'événements, la base est trop lente pour chercher dans toutes les vues."""
+    text = (text or '').strip()
+    words = [w for w in (sg.flatten(p) for p in re.split(r'\W+', text)) if w]
+    if not words:
+        return []
+    cands = recent_mobs(coterie, 1000)
+    if text.isdigit():
+        out = [r for r in cands if str(r[0]).startswith(text)]
+        if len(text) >= 7 and not any(r[0] == int(text) for r in out):
+            _, members = _members(coterie)
+            mob = sg.db.session.get(Mob, int(text))
+            if mob is not None and members and sg.db.session.query(MobPrivate.mob_id).filter(
+                    MobPrivate.mob_id == mob.id, MobPrivate.viewer_id.in_(members)).first():
+                out.insert(0, (mob.id, mob.nom, mob.age))
+    else:
+        out = [r for r in cands if all(w in sg.flatten((r[1] or '') + ' ' + (r[2] or '')) for w in words)]
+    return out[:limit]
+
+
+def mob_fiche(coterie, mob_id):
+    """Ce que la coterie sait du monstre : dict, ou None si aucun membre ne le connaît."""
+    mob = sg.db.session.get(Mob, mob_id)
+    events, members = _members(coterie)
+    rows = sg.db.session.query(MobPrivate).filter(MobPrivate.mob_id == mob_id, MobPrivate.viewer_id.in_(members)).all() if members else []
+    if mob is None or not rows:
+        return None
+    cdm = [r for r in rows if r.viewer_id in events]
+    f = {'mob': mob}
+    for a in RANGES:   # fourchettes les plus serrées des CdM des membres
+        mins = [getattr(r, a + '_min') for r in cdm if getattr(r, a + '_min') is not None]
+        maxs = [getattr(r, a + '_max') for r in cdm if getattr(r, a + '_max') is not None]
+        f[a] = (max(mins) if mins else None, min(maxs) if maxs else None)
+    latest = sorted((r for r in cdm if r.last_event_update_at), key=lambda r: r.last_event_update_at, reverse=True)
+    for a in TEXTS + ('blessure',):
+        f[a] = next((getattr(r, a) for r in latest if getattr(r, a) is not None), None)
+    f['maj'] = latest[0].last_event_update_at if latest else None
+    # PV restants estimés d'après la blessure (même calcul que MobPrivate.vie_min / vie_max)
+    b, (pmin, pmax) = f['blessure'], f['pdv']
+    f['vie'] = None if b is None else (pmin, pmax) if b == 0 else (
+        math.floor(pmin * (100 - min(100, b + 5)) / 100) if pmin is not None else None,
+        math.ceil(pmax * (100 - max(1, b - 4)) / 100) if pmax is not None else None)
+    seen = sorted((r for r in rows if r.pos_x is not None and r.last_seen_at and r.last_seen_by in members),
+                  key=lambda r: r.last_seen_at, reverse=True)
+    f['pos'] = (seen[0].pos_x, seen[0].pos_y, seen[0].pos_n, seen[0].last_seen_at, seen[0].last_seen_by, seen[0].last_seen_with) if seen else None
+    return f

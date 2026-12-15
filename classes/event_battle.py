@@ -26,6 +26,8 @@ class battleEvent(Event):
 
     # Unique identifier
     id = Column(Integer, ForeignKey('event.id', ondelete='CASCADE'), primary_key=True)
+    # PA dépensés (« Cette action vous a coûté N PA »)
+    pa = Column(Integer)
     # Attacker ID
     att_id = Column(Integer, ForeignKey('being.id'))
     # Attacker name
@@ -43,7 +45,7 @@ class battleEvent(Event):
     # Treasure id (if one used or affected)
     tresor_id = Column(Integer, ForeignKey('tresor.id'))
     # Treasure name (if one used or affected)
-    tresor_nom = Column(String(100))
+    tresor_nom = Column(String(255))
     # Mushroom id (if one used)
     champi_id = Column(Integer, ForeignKey('champi.id'))
     # Meta capa id
@@ -79,9 +81,9 @@ class battleEvent(Event):
     # Flag 'resisted' ? (Sometimes no sr/resi, just the flag)
     flag_resist = Column(Boolean)
     # Special ability description
-    capa_desc = Column(String(150))
+    capa_desc = Column(String(5000))
     # Special ability effect
-    capa_effet = Column(String(150))
+    capa_effet = Column(String(5000))
     # Special ability duration (T)
     capa_tour = Column(Integer)
     # X axis position (Trap, tracking, etc.)
@@ -133,6 +135,69 @@ class battleEvent(Event):
         if all(attr is not None for attr in [self.par, self.att, self.esq]):
             return int(self.esq) + int(self.par) >= int(self.att)
         return False
+
+    # Lancer de Créature (type Percution) : att = lanceur, def = celui que le mail blesse, autre = l'autre être.
+    # Mail du lanceur (owner = att) : « de <lancé> sur <cible> » ; autres mails : « de <propriétaire> contre <autre> ».
+    @property
+    def _percution(self):
+        return (self.type or '').lower().startswith('percution') and self.autre_being is not None
+
+    @property
+    def lanceur_percution(self):
+        return self._percution and self.owner_id == self.att_id
+
+    @property
+    def att_texte(self):
+        b = (self.autre_being if self.lanceur_percution else self.def_being) if self._percution else self.att_being
+        return None if b is None else 'de ' + b.nom_complet
+
+    @property
+    def def_texte(self):
+        if self._percution and not self.lanceur_percution:
+            return 'contre ' + self.autre_being.nom_complet
+        return None if self.def_being is None else 'sur ' + self.def_being.nom_complet
+
+    @property
+    def autre_texte(self):
+        if self.autre_being is None:
+            return None
+        if self._percution:
+            return None if self.att_being is None else 'suite au lancé de ' + self.att_being.nom_complet
+        return "s'interposant pour " + self.autre_being.nom_complet
+
+    @property
+    def projectile_texte(self):
+        """Mail du lanceur, après les PV de la cible : « (cible DEG 43 ARM 16) PV -38 (projeté DEG 47 ARM 9) ».
+        capa_effet porte ce que subit la créature lancée : « PV -38 | DEG 47 | ARM 9 »."""
+        if not self.lanceur_percution or not self.capa_effet:
+            return None
+        pv, *reste = self.capa_effet.split(' | ')
+        cible = ['cible'] + ['%s %s' % (n, v) for n, v in (('DEG', self.deg), ('ARM', self.arm)) if v is not None]
+        return '(%s) %s (%s)' % (' '.join(cible), pv, ' '.join(['projeté'] + reste))
+
+    # Déjà donnés par projectile_texte dans le mail du lanceur
+    @property
+    def deg_texte(self):
+        return None if self.projectile_texte else self.deg
+
+    @property
+    def arm_texte(self):
+        return None if self.projectile_texte else self.arm
+
+    def cout_pa(self, capa):
+        """Coût de l'action quand le mail ne le dit pas (mails d'attaque) ; None si l'action est payée ailleurs."""
+        t, sujet, corps = (self.type or '').lower(), self.mail_subject or '', self.mail_body or ''
+        if self.att_id is None or self.att_id != self.owner_id or not re.search(r'\]\s*(Attaquant|Compétence\s*:)', sujet):
+            return None   # effet reçu, piège déclenché…
+        if t.startswith(('contre-attaqu', 'percution', 'programmation')):
+            return None   # payés à la programmation, ou par la Saisie
+        if re.search(r'Votre\s+(?!première)\S+\s+Attaque\s*Vous', corps):
+            return None   # 2e attaque et suivantes (Frénésie, Rotobaffe) : payées avec la première
+        if t == 'attaquer':
+            return 4
+        nom = {'saisie': 'Lancer de Créatures', 'charge': 'Charger'}.get(t)
+        capa = MetaCapa.find_by_name(nom) if nom else capa
+        return capa.pa if capa is not None else None
 
     @hybrid_property
     def esquive(self):
@@ -211,6 +276,8 @@ class battleEvent(Event):
     # Additional build logics
     def build(self):
         super().build()
+        if self.type and 'Painthure' in self.type:
+            self.objets = self.lire_objets(self.mail_body)   # encre et agent fixant
         # Fix the message to the owner of a follower whose a Troll (same or other) acts on
         if self.type is not None and hasattr(self, 'def_nom') and self.def_nom is not None and ((not hasattr(self, 'def_id')) or self.def_id is None):
             #sg.logger.info('type self.def_nom : %s' % type(self.def_nom))
@@ -221,6 +288,12 @@ class battleEvent(Event):
         # Fix att/def_being
         fix_id = self.follower_id if hasattr(self, 'follower_id') else self.owner_id
         fix_nom = self.follower_nom if hasattr(self, 'follower_nom') else self.owner_nom
+        # Paralysie : « malus dû à la paralysie de 142D3 min pour ses deux prochains tours »
+        if getattr(self, 'paralysie', None):
+            self.capa_effet = 'TOUR +%s min' % re.sub(r'\s+', '', self.paralysie)
+            self.capa_tour = {'un': 1, 'deux': 2, 'trois': 3, 'quatre': 4, 'cinq': 5}.get(str(self.paralysie_tours).lower(), getattr(self, 'capa_tour', None))
+        if getattr(self, 'piege_soi', None):   # « - Vous avez été victime du piège » : le poseur, victime de son propre piège
+            self.att_id, self.att_nom = self.def_id, self.def_nom = fix_id, fix_nom
         if self.att_id is None and self.def_id is None:
             if hasattr(self, 'flag_def') and self.flag_def is not None:
                 self.def_id, self.def_nom = fix_id, fix_nom
@@ -385,6 +458,9 @@ class battleEvent(Event):
             self.type += " (propulsion ratée)"
         elif hasattr(self, 'flag_propulseur_ok') and self.flag_propulseur_ok is not None:
             self.type += " (propulsion réussie)"
+        # Piège : « EFFET REDUIT » n'est pas rattaché à sa victime dans la liste ; résisté si jet ≤ seuil, comme MountyHall
+        if self.type and 'piège' in self.type.lower() and getattr(self, 'resi', None) is not None and getattr(self, 'sr', None) is not None:
+            self.flag_resist = int(self.resi) <= int(self.sr)
         # Handle the flags
         if hasattr(self, 'flag_resist_att_mag'):
             # Roule 24/06/2026 garder flag_resist_att_mag pour la Trombe mentale. Est-ce que ça devrait être le cas pour tous les poubvoir ?
@@ -396,9 +472,43 @@ class battleEvent(Event):
         if hasattr(self, 'massacre') and self.massacre is not None: self.massacre = True
 
     # Mails qui ne donnent qu'un événement, même si une expression y trouve plusieurs résultats
-    ONE_EVENT_PER_MAIL = ('build_prog2',)
+    ONE_EVENT_PER_MAIL = ('build_prog2', 'build_percussion')
 
     # « Programmer deux actions » : un seul événement « Programmation : action et action »
+    def build_percussion(self):
+        """Lancer de Créature : un lanceur saisit une créature (autre) et la lance sur une cible (def).
+        Trois mails : celui du lanceur, celui de la cible percutée, celui de la créature lancée.
+        Un seul événement par mail : le découpage générique en faisait deux (deux lignes de dégâts)."""
+        b = self.mail_body or ''
+        lance = re.search(r'avez\s+lancé\s+(.+?)\s+\((\d+)\)\s+sur\s+(.+?)\s+\((\d+)\)', b)
+        percute = re.search(r'(?:Le\s+Trõll\s+)?([^\n]+?)\s+\((\d+)\)\s+a\s+saisi\s+(.+?)\s+\((\d+)\)\s+pour\s+vous\s+percuter', b)
+        projete = re.search(r'(?:Le\s+Trõll\s+)?([^\n]+?)\s+\((\d+)\)\s+vous\s+a\s+lancé\s+sur\s+(.+?)\s+\((\d+)\)', b)
+        self.type = 'Percution'
+        nettoie = lambda n: re.sub(r"^(?:l[ea]\s+Trõll|une?|l[ea]|l')\s*", '', n.strip())   # « le Trõll X », « une Créature » → nom seul
+        if lance:
+            self.att_id, self.att_nom = self.owner_id, self.owner_nom
+            self.autre_nom, self.autre_id, self.def_nom, self.def_id = lance.groups()
+            self.autre_nom, self.def_nom = nettoie(self.autre_nom), nettoie(self.def_nom)
+            jet = re.search(r'jet\s+de\s+Lancer\s+est\s+de\s*:\s*(\d+)', b)
+            self.att = jet.group(1) if jet else None
+            cible = re.search(r'Et\s+sur\s+[^\n]+?\(\d+\)\s*:\s*Vous\s+lui\s+avez\s+infligé\s+(\d+)\s+points?\s+de\s+dégâts?\.?(?:\s*\n[^\n]*?ne\s+perdra\s+que\s+(\d+)\s+points?\s+de\s+vie)?', b)
+            self.deg, self.pdv = cible.groups() if cible else (None, None)   # PV perdus : donnés seulement si l'armure protège
+            self.vie = None
+            proj = re.search(r'a\s+subi\s+(\d+)\s+points?\s+de\s+dégâts?\.?(?:\s*\n[^\n]*?ne\s+perdra\s+que\s+(\d+)\s+points?\s+de\s+vie)?', b)
+            if proj:
+                deg, pv = proj.groups()
+                # sans armure, les dégâts sont les PV perdus
+                self.capa_effet = 'PV -%s | DEG %s' % (pv or deg, deg) + (' | ARM %d' % (int(deg) - int(pv)) if pv else '')
+        elif percute:
+            self.att_nom, self.att_id, self.autre_nom, self.autre_id = percute.groups()
+            self.att_nom, self.autre_nom = nettoie(self.att_nom), nettoie(self.autre_nom)
+            self.def_id, self.def_nom = self.owner_id, self.owner_nom
+        elif projete:
+            self.att_nom, self.att_id, self.autre_nom, self.autre_id = projete.groups()
+            self.att_nom, self.autre_nom = nettoie(self.att_nom), nettoie(self.autre_nom)
+            self.def_id, self.def_nom = self.owner_id, self.owner_nom
+        self.build()
+
     def build_prog2(self):
         body = self.mail_body or ''
         actions = []
@@ -413,6 +523,18 @@ class battleEvent(Event):
         self.type = ('Programmation : ' + ' et '.join(actions) if actions else 'Programmation ratée')[:250]
         self.att_id, self.att_nom = self.owner_id, getattr(self, 'owner_nom', None)
         self.def_id = self.def_nom = self.autre_id = self.autre_nom = self.capa_effet = None
+
+    def build_caverne(self):
+        # Piège fixe de donjon, sans auteur ; la victime est le trõll du sujet (« … dans votre caverne par X (id) »)
+        c, body = sg.regex['caverne'], self.mail_body or ''
+        m = re.search(c['type'], body)
+        self.type = next((g for g in m.groups() if g), 'Piège').strip().capitalize() if m else 'Piège de caverne'
+        self.build()
+        self.att_id = self.att_nom = None
+        effets = [x.expand(r) for p, r in c['effets'] for x in [re.search(p, body)] if x]
+        self.capa_effet = ' '.join(effets) or None
+        d = re.search(c['duree'], body)
+        self.capa_tour = int(d.group(1)) if d and effets else None
 
     def build_reverse(self):
         # Zero out everything not needed
@@ -522,22 +644,24 @@ class battleEvent(Event):
 # SQLALCHEMY LISTENERS (same listener types executed in order)
 @event.listens_for(battleEvent, 'before_insert')
 def upsert_targetted_beings(mapper, connection, target):
-    # Beings
+    # Beings (un nom absent, mail sans texte lisible par exemple, ne doit pas effacer le nom connu)
     objs = []
-    if target.att_id is not None:
-        target.att_nom = re.sub(r'\s+', ' ', target.att_nom).strip()
-        objs.append({'id': target.att_id, 'nom': target.att_nom, 'mort': False})
-    if target.def_id is not None:
-        target.def_nom = re.sub(r'\s+', ' ', target.def_nom).strip()
-        objs.append({'id': target.def_id, 'nom': target.def_nom, 'mort': (target.vie is not None and int(target.vie) <= 0)})
-    if target.autre_id is not None:
-        target.autre_nom = re.sub(r'\s+', ' ', target.autre_nom).strip()
-        objs.append({'id': target.autre_id, 'nom': target.autre_nom, 'mort': False})
-    for obj in objs:
+    for role in ('att', 'def', 'autre'):
+        bid, nom = getattr(target, role + '_id'), getattr(target, role + '_nom')
+        if bid is None:
+            continue
+        if nom is not None:
+            nom = re.sub(r'\s+', ' ', nom).strip()
+            setattr(target, role + '_nom', nom)
+        obj = {'id': bid}
+        if nom:
+            obj['nom'] = nom
+        objs.append((obj, role == 'def' and target.vie is not None and int(target.vie) <= 0))
+    for obj, mort in objs:
         if Being.is_mob(obj['id']):
-            sg.db.upsert(Mob(id=obj['id'], nom=obj['nom'], mort=obj['mort']))
+            sg.db.upsert(Mob(mort=mort, **obj))
         else:
-            sg.db.upsert(Troll(id=obj['id'], nom=obj['nom']))
+            sg.db.upsert(Troll(**obj))
     # Treasure
     if target.tresor_id is not None:
         if target.tresor_nom is not None:
@@ -551,11 +675,15 @@ def upsert_targetted_beings(mapper, connection, target):
 @event.listens_for(battleEvent, 'before_insert')
 def mark_old_piege_destroyed_and_link(mapper, connection, target):
     # If a battle event is of trap type its a trigger (a creation is a cp event)
-    if ('piège' in target.type.lower() or 'piege' in target.type.lower()):
+    if ('piège' in target.type.lower() or 'piege' in target.type.lower()) and 'caverne' not in (target.mail_subject or ''):   # piège fixe de donjon : jamais détruit
         # FIXME: don't destroy the trap if levitating?
+        if target.pos_x is None: return
+        # un piège posé après ce déclenchement, au même endroit, n'est pas concerné
         pieges = sg.db.session.query(Piege).filter(and_(Piege.pos_x == target.pos_x,
                                                        Piege.pos_y == target.pos_y,
-                                                       Piege.pos_n == target.pos_n)).all()
+                                                       Piege.pos_n == target.pos_n,
+                                                       Piege.destroyed.isnot(True),
+                                                       (Piege.creation_datetime.is_(None)) | (Piege.creation_datetime <= target.time))).all()
         for piege in pieges:
             target.lieu_id = piege.id
             piege.destroyed = True
@@ -571,14 +699,12 @@ def upsert_privates(mapper, connection, target):
         if Mob.is_mob(being):
             mob_private = sg.db.session.get(MobPrivate, (being, target.owner_id))
             if mob_private is None: mob_private = MobPrivate(mob_id=being, viewer_id=target.owner_id)
-            mob_private.last_event_update_at = target.time
-            mob_private.last_event_update_by = target.owner_id
+            sg.touch(mob_private, target.time, target.owner_id)
             sg.db.upsert(mob_private)
         else:
             troll_private = sg.db.session.get(TrollPrivate, (being, target.owner_id))
             if troll_private is None: troll_private = TrollPrivate(troll_id=being, viewer_id=target.owner_id)
-            troll_private.last_event_update_at = target.time
-            troll_private.last_event_update_by = target.owner_id
+            sg.touch(troll_private, target.time, target.owner_id)
             sg.db.upsert(troll_private)
     # Treasure
     if target.tresor_id is not None:
@@ -587,6 +713,72 @@ def upsert_privates(mapper, connection, target):
             tresor_private = TresorPrivate(tresor_id=target.tresor_id, viewer_id=target.owner_id)
             tresor_private.nom = target.tresor_nom
             sg.db.upsert(tresor_private)
+
+
+# Combats au contact (même case) : attaquant et cible partagent leur position
+# Actions d'un trõll sur une cible de sa case (pas le Projectile magique ni les attaques à distance)
+CONTACT = ('Attaquer', 'Attaque précise', 'Coup de butoir', 'Botte secrète', 'Frénésie', 'Rotobaffe', 'Fracassage',
+           'Balayage', 'Vampirisme', 'Siphon des âmes', 'Griffe du sorcier', 'Rafale', 'Explosion', 'Hypnotisme',
+           'Faiblesse passagère', "Sortilège d'obsidienne", 'Paralysie', 'Contre-attaqu', 'Roulade')   # « Contre-attaqu » : début commun de « Contre-attaquer » et « Contre-attaque »
+# Actions où le trõll arrive sur la case de sa cible (niveau compris, l'Abordement pouvant descendre d'un niveau)
+ARRIVEE = ('Charge', 'Abordement')
+
+
+def _private(being_id, viewer_id):
+    cls, key = (MobPrivate, 'mob_id') if Mob.is_mob(being_id) else (TrollPrivate, 'troll_id')
+    return sg.db.session.get(cls, (being_id, viewer_id)) or cls(**{key: being_id, 'viewer_id': viewer_id})
+
+
+def _sync(a, b, at, with_):
+    # même case au moment de l'action (at) : la position la plus récente des deux donne celle de l'autre, avec sa date.
+    # La source doit dater d'avant l'action : vue après, elle a pu bouger (mail ancien retraité).
+    # (une date sans position, comme celle d'un appel SP4, ne compte pas)
+    quand = lambda p: p.last_seen_at if p.pos_x is not None and p.last_seen_at is not None else datetime.datetime.min
+    src, dst = (a, b) if quand(a) >= quand(b) else (b, a)
+    if quand(src) > quand(dst) and quand(src) <= at:
+        _place(dst, (src.pos_x, src.pos_y, src.pos_n), src.last_seen_at, src.last_seen_by, with_)
+
+
+def _place(p, pos, at, by, with_):
+    p.pos_x, p.pos_y, p.pos_n = pos
+    p.last_seen_at, p.last_seen_by, p.last_seen_with = at, by, with_
+    sg.db.upsert(p)
+
+
+@event.listens_for(battleEvent, 'before_insert')
+def deduce_positions(mapper, connection, target):
+    t = target.type or ''
+    if 'piège' in t.lower():
+        # victime d'un piège : sur la case du piège au moment du déclenchement
+        if target.def_id is not None and target.pos_x is not None:
+            p = _private(target.def_id, target.owner_id)
+            if p.pos_x is None or p.last_seen_at is None or p.last_seen_at < target.time:
+                _place(p, (target.pos_x, target.pos_y, target.pos_n), target.time, target.owner_id, 'Piège')
+        return
+    if target.att_id is None or target.def_id is None or 'programm' in t.lower() or 'distance' in t.lower():
+        return
+    a, d = _private(target.att_id, target.owner_id), _private(target.def_id, target.owner_id)
+    # interposition exécutée : celui qui s'interpose (défenseur) finit sur la case de la cible défendue
+    if target.autre_id is not None:
+        _sync(d, _private(target.autre_id, target.owner_id), target.time, 'Interposition')
+    # attaque parée : la Parade ne se fait qu'au contact, même face à un monstre
+    if target.par is not None:
+        _sync(a, d, target.time, 'Combat')
+        return
+    # sinon, un trõll qui agit sur un monstre ou un autre trõll (un monstre peut attaquer à distance sans que le mail le dise)
+    if Mob.is_mob(target.att_id):
+        return
+    if t.startswith(ARRIVEE):
+        # sa position d'avant ne vaut plus : il est sur la case de sa cible au moment de l'action
+        if d.pos_x is not None and d.last_seen_at is not None and d.last_seen_at <= target.time and (a.pos_x is None or a.last_seen_at is None or a.last_seen_at <= target.time):   # <= : dans un Abordement en chaîne, la dernière cible l'emporte
+            _place(a, (d.pos_x, d.pos_y, d.pos_n), target.time, target.owner_id, t.split()[0])
+        return
+    if not t.startswith(CONTACT):
+        return
+    _sync(a, d, target.time, 'Combat')
+    # Roulade : lancée depuis la case de la cible, elle fait quitter cette case ; le mail donne la case d'arrivée
+    if t.startswith('Roulade') and target.pos_x is not None and (a.pos_x is None or a.last_seen_at is None or a.last_seen_at < target.time):
+        _place(a, (target.pos_x, target.pos_y, target.pos_n), target.time, target.owner_id, 'Roulade')
 
 
 @event.listens_for(battleEvent, 'before_insert')
@@ -606,16 +798,28 @@ def play(mapper, connection, target):
     capa = None if t.startswith('programmation') else MetaCapa.find_by_name(target.type)
     if capa is not None:
         target.capa_meta_id = capa.id
+    du_mail = target.pa is not None
+    if not du_mail:
+        target.pa = target.cout_pa(capa)
     # Attacker is a troll
     if target.att_id is not None and not Being.is_mob(target.att_id):
         at = sg.db.session.get(TrollPrivate, (target.att_id, target.owner_id))
+        # Événement plus ancien que la fiche (mail retraité) : le bloc complète l'événement, mais sur une copie jetable
+        stale = at.is_stale(target.time)
+        if stale:
+            at = TrollPrivate(troll_id=at.troll_id, viewer_id=at.viewer_id, pa=at.pa, pdv=at.pdv, fatigue=at.fatigue,
+                              base_mm_min=at.base_mm_min, base_mm_max=at.base_mm_max)
         if at.pa is None:
             at.pa = 0
-        if capa is not None:
+        if target.pa is not None and not t.startswith('programmation'):
+            at.pa = max(0, int(at.pa) - int(target.pa))   # coût lu dans le mail, sinon celui de la compétence
+        elif target.att_id == target.owner_id:
+            pass   # son propre mail, sans coût : action déjà payée (contre-attaque, effet sur une cible…)
+        elif capa is not None:
             at.pa = max(0, int(at.pa) - int(capa.pa))
         elif 'normale' in t:
             at.pa = max(0, int(at.pa) - 4)
-        if 'propulsion réussie' in t:
+        if 'propulsion réussie' in t and not du_mail:
             at.pa += 1
         if target.blessure is not None and at.pdv is not None and int(target.blessure) > 0:
             at.pdv = max(0, int(at.pdv) - int(target.blessure))
@@ -665,10 +869,13 @@ def play(mapper, connection, target):
             match = re.search('DLA (.+)', target.capa_effet)
             if match is not None:
                 at.next_dla = datetime.datetime.strptime(match.group(1), '%d/%m/%Y  %H:%M:%S')
-        sg.db.upsert(at)
+        if not stale:
+            sg.db.upsert(at)
     # Defenser is a troll
     if target.def_id is not None and not Being.is_mob(target.def_id):
         dt = sg.db.session.get(TrollPrivate, (target.def_id, target.owner_id))
+    # Événement plus ancien que la fiche (mail retraité) : la fiche du défenseur ne bouge pas
+    if target.def_id is not None and not Being.is_mob(target.def_id) and not dt.is_stale(target.time):
         if target.soin is not None and dt.pdv is not None and 'sacrifice' not in t and int(target.soin) > 0:
             dt.pdv = dt.pdv + int(target.soin)
         if target.pdv is not None and dt.pdv is not None and int(target.pdv) > 0:

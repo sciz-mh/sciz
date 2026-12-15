@@ -3,9 +3,10 @@
 
 # IMPORTS
 from classes.being_troll import Troll
+from classes.tresor import Tresor
 from sqlalchemy import event, Column, Integer, String, Text, DateTime, ForeignKey, Index
 from sqlalchemy.orm import relationship
-import datetime
+import datetime, re
 import modules.globals as sg
 
 
@@ -20,6 +21,8 @@ class Event(sg.sqlalchemybase):
     owner_id = Column(Integer, ForeignKey('being_troll.id'))
     # Owner Troll name
     owner_nom = Column(String(150))
+    # Objets utilisés par l'action (composants d'artisanat : grattage, painthure, mélange…)
+    objets = Column(String(500))
     # Datetime
     time = Column(DateTime())
     # Type of event (from MH)
@@ -62,6 +65,24 @@ class Event(sg.sqlalchemybase):
     def build(self):
         if type(self.time) is str:
             self.time = datetime.datetime.strptime(self.time, '%d/%m/%Y  %H:%M:%S')
+        if getattr(self, 'pa_zero', None) and hasattr(type(self), 'pa'):
+            self.pa = 0   # « Cette action ne vous a coûté aucun PA »
+
+    def lire_objets(self, body):
+        """« Nom (id) ×n, … » des objets utilisés (remplit self.tresors_detruits), d'après la section objets de sciz_regex.yaml (None si aucun).
+        Appelé seulement par les actions d'artisanat : les lignes « - [id] nom » sont trop génériques pour tous les mails."""
+        self.tresors_detruits = set()
+        if not body:
+            return None
+        vus = {}
+        for cle, rx in (sg.regex.get('objets') or {}).items():
+            for m in re.finditer(rx, body):
+                nom, tid = re.sub(r'\s+', ' ', m.group('nom')).strip(), m.groupdict().get('id')
+                k = '%s (%s)' % (nom, tid) if tid else nom
+                vus[k] = vus.get(k, 0) + 1
+                if tid and cle.endswith('_detruit'):
+                    self.tresors_detruits.add(int(tid))
+        return ', '.join(k + (' ×%d' % n if n > 1 else '') for k, n in vus.items())[:500] or None
 
     def icon(self):
         return 'sciz-logo-quarter.png'
@@ -77,3 +98,17 @@ def upsert_event_owner(mapper, connection, target):
     elif target.owner_nom is None:
         target.owner_nom = owner_troll.nom
 
+
+@event.listens_for(Event, 'before_insert', propagate=True)
+def mark_tresors_detruits(mapper, connection, target):
+    # Trésors consommés par l'action (ingrédients, encre…). Relu depuis mail_body : l'enregistrement par merge
+    # crée une nouvelle instance, sans les attributs posés par build(). objets n'est rempli que pour l'artisanat.
+    if target.objets is None:
+        return
+    target.lire_objets(target.mail_body)
+    if target.type == 'Concassage' and getattr(target, 'tresor_id', None):
+        target.tresors_detruits.add(int(target.tresor_id))   # le trésor concassé (nommé dans le sujet, pas dans le texte)
+    for tid in target.tresors_detruits:
+        tresor = sg.db.session.get(Tresor, tid) or Tresor(id=tid)
+        tresor.destroyed = True
+        sg.db.upsert(tresor)

@@ -34,29 +34,42 @@ subjects:
   moveEvent_dep: '^(\S+\s*:\s*)?\[MountyHall\]\s*(?P<type>Déplacement)\s*$'
   userEvent_dla_report_activation: '(?P<type>(Report|Activation)( mortelle)? de votre DLA)'
   userEvent_dla_decalage: '(?P<type>D(é|e)caler\s+sa\s+DLA)'
+  userEvent_entrainement: '\]\s*(?P<type>S.entra[iî]ner)\s*$'
   userEvent_relever: '\]\s*(?P<type>Se\s+Relever)\s*$'
   followerEvent: '(?P<follower_nom>.+)\s+\((?P<follower_id>\d+)\)\s+est\s+arrivé(\s+pour\s+s''ébrouer)?\s*$'
   aaEvent: 'Analyse\s+Anatomique\s+sur\s+(?P<troll_nom>.+)\s+\((?P<troll_id>\d+)\)'
+  cdmEvent_floue: '(?s)Connaissance\s+des\s+Monstres\s+floue\s+sur\s+(?P<mob_nom>.*)\s+\((?P<mob_id>\d+)\)'
   cdmEvent: '(?s)Connaissance\s+des\s+Monstres\s+(?P<cdm_niv>\d)\s+sur\s+(?P<mob_nom>.*)\s+\((?P<mob_id>\d+)\)'
   tpEvent: 'Sortilège\s*:\s*Téléportation'
   cpEvent: 'Compétence\s*:\s*Piège '
   champiEvent_idc: '(?P<type>Identification des (c|C)hampignons)'
   champiEvent_ramasser: '(?P<type>Ramass(er|age)) (d''un )?(c|C)hampignon'
   champiEvent_planter: '(?P<type>Planter) un champignon (?P<nom>.+)\s+(?P<qualite>.+?)\s+\((?P<champi_id>\d+)\)\s+en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s+Y\s*=\s*(?P<pos_y>\-?\d+)\s+N\s*=\s*(?P<pos_n>\-?\d+)'
+  tresorEvent_idt_masse: '(?P<type>Identification des (t|T)résors de masse)\s*$'
   tresorEvent_idt: '(?P<type>Identification des (t|T)résors)\s*:\s*(\[(?P<tresor_id>\d+)\]\s+)?(?P<tresor_type>.+)'
   tresorEvent_telek: '(?P<type>Télékinésie)(\s*-\s*(\[(?P<tresor_id>\d+)\]\s+)?(?P<tresor_type>.+))?'
+  tresorEvent_melange: '(?P<type>Mélange Magique)'
+  tresorEvent_pierre: 'Travail\s+de\s+la\s+Pierre\s*\((?P<type>Renifler|Miner|Tailler)\)'   # Renifler un filon, Miner, Tailler
+  tresorEvent_concassage: '(?P<type>Concassage)\s+de\s+\[(?P<tresor_id>\d+)\]\s+(?P<nom>.+)'
+  tresorEvent_grattage: '(?P<type>Grattage)\s+sur\s+le\s+parchemin\s+\((?P<tresor_id>\d+)\)'
   tresorEvent_bidouille: '(?P<type>Bidouille)\s+sur\s+(\[(?P<tresor_id>\d+)\]\s+)?(\[(?P<tresor_type>Bidouille)\]\s+)?(?P<nom>.+)'
+  battleEvent_caverne: 'Un\s+piège\s+a\s+été\s+déclenché\s+dans\s+votre\s+caverne\s+par\s+(?P<def_nom>.+?)\s+\((?P<def_id>\d+)\)'
   battleEvent_piege: '(?s)(?P<type>Déclenchement d(u|e) (P|p)iège( sur un suivant)?)'
   battleEvent_vl: '(?i)(?P<type>Vision lointaine)'
-  battleEvent_saisir: '(?i)(?P<type>Saisie).* d'''
-  battleEvent_percussion: '(?i)(?P<type>Percution).* d'''
+  battleEvent_saisir: '(?i)Attaquant.*(?P<type>Saisie).*\sd(?:''|e\s)'   # « d'un <monstre> » ou « de <trõll> » ; le mail de la cible (Défenseur) passe par battleEvent_def
+  battleEvent_percussion: '(?i)^(?!.*Suivant)(?:(?!Percution).)*(?P<type>Percution)'   # les trois mails du Lancer de Créature (lanceur, cible, créature lancée)
   battleEvent_sort: '(?s)Sortilège(\s*sur\s*Suivant)?\s*:\s*(?P<type>.+?)(\s+en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s*,\s*Y\s*=\s*(?P<pos_y>\-?\d+)\s*,\s*N\s*=\s*(?P<pos_n>\-?\d+))?($|\s+lancé\s+par\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)|\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\))'
+  battleEvent_sort_cible: '(?s)Sortilège\s+sur\s+(?P<def_nom>.+?)\s+\((?P<def_id>\d+)\)\s*:\s*(?P<type>.+?)(?:\s+(?P<flag_resist>résisté))?\s+lancé\s+par\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'
+  battleEvent_invention_cible: '(?s)Invention\s+extraordinaire\s+sur\s+(?P<def_nom>.+?)\s+\((?P<def_id>\d+)\)\s*:\s*(?P<type>.+?)(?:\s+(?P<flag_resist>résisté))?\s+lancé\s+par\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'   # sort d'un objet (Explosion, Flash Aveuglant)
+  battleEvent_invention: '(?s)Invention\s+extraordinaire\s*:\s*(?P<type>.+?)(?:\s+(?P<flag_resist>résisté))?\s+lancé\s+par\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'
   battleEvent_sort_suivant: '(?s)Sortilège\s+sur\s+Suivant\s*:\s*(?P<type>.+?)\s+lancé\s+par\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'
   battleEvent_pouvoir: '(?s)pouvoir \"(?P<type>.+)\"\s+d''(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'
   battleEvent_pouvoir_alt: '(?s)pouvoir du monstre n°(?P<att_id>\d+)\s+\((?P<att_nom>.+)\)'
   battleEvent_pouvoir_ter: '(?s)pouvoir\s+d''(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'
   battleEvent_pouvoir_enfume: '(?s)Résultat de l.enfumage d.une*\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'
-  battleEvent_pouvoir_aneantissement: '(?s)Résultat de l.anéantissement d.un*\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'
+  battleEvent_pouvoir_ronflement: '(?s)Résultat du ronflement d.une*\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'
+  battleEvent_pouvoir_flagellage: '(?s)Résultat du flagellage d.une*\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'
+  battleEvent_pouvoir_aneantissement: '(?s)Résultat de l.anéantissement d.une*\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'
   battleEvent_marquage: '(?s)(?P<type>Marquage)\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\)'
   battleEvent_parcho: '(?s)Résultat du (?P<type>Parchemin)$'
   battleEvent_potion: '(?s)Résultat de la (?P<type>Potion)(\s+de\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\))?$'
@@ -67,6 +80,8 @@ subjects:
   battleEvent_def_suiv: '(?s)Défenseur\s*-\s*Suivant\s*:\s*(?P<def_nom>.+)\s+\((?P<def_id>\d+)\)\s*-\s*(?P<type>.+?)\s+(de|d'')(?P<att_nom>.+?)\s+\((?P<att_id>\d+)\)'
   battleEvent_def: '(?s)Défenseur\s*-\s*(Suivant\s*-\s*)?(?P<type>.+?)\s+(de|d'')(?P<att_nom>.+?)\s+\((?P<att_id>\d+)\)'
   battleEvent_balayage_att: '(?s)(?P<type>Balayage)\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\)'
+  battleEvent_abordement_subi: '\]\s*(?P<type>Abordement)\s*$'
+  battleEvent_balayage_subi: '\]\s*(?P<type>Balayage)\s*$'
   battleEvent_balayage_def: '(?s)Résultat du (?P<type>balayage)\s+d.une*\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'
   battleEvent_insulte: '(?s)(?P<flag_he_insulte>(?P<type>Insultes?))\s*(?P<comp_niv>\d)\s*sur\s*(?P<def_nom>.+)\s+\((?P<def_id>\d+)\)'
   battleEvent_he: '(?s)(?P<flag_he_insulte>(?P<type>Hurlement Effrayant))\s*sur\s*(?P<def_nom>.+)\s+\((?P<def_id>\d+)\)'
@@ -83,11 +98,12 @@ subjects:
   battleEvent_baroufle_def: '(?P<type>Baroufle)\s+de\s+(?P<att_nom>.+)'
   battleEvent_baroufle_att: '(?P<type>Baroufle)'
   battleEvent_neige: '(?s)((?P<type>Lancer\s+de\s+Boule\s+de\s+Neige)\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\))'
-  battleEvent_painthure: '(?P<type>Painthure de Guerre)'
+  battleEvent_painthure: '^(?!.*Tr.llcante)(?:.*?)(?P<type>Painthure de Guerre)'   # pas les ventes d'objets « [Painthure de Guerre] »
   battleEvent_dressage: '(?s)(Compétence\s*:\s*(?P<type>Dressage)\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\))'
   battleEvent_abordement: '(?s)(Compétence\s*:\s*(?P<type>Abordement)\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\))'
   battleEvent_objet_mort: '(?s)(\]\s*(?P<type>.+?)\s+(?P<flag_dead>mortel(le)?)\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\))'
-  moveEvent_portail: '(?is)(?P<type>Prendre un portail)\s*:\s*(\[(?P<portail_id>\d+)\]\s*)?.*?en\s+X\s*=\s*(?P<src_x>-?\d+)\s*\|\s*Y\s*=\s*(?P<src_y>-?\d+)\s*\|\s*N\s*=\s*(?P<src_n>-?\d+)'
+  moveEvent_portail: '(?is)(?P<type>Prendre un portail)\s*:\s*(\[(?P<portail_id>\d+)\]\s*)?(?:.*?en\s+X\s*=\s*(?P<src_x>-?\d+)\s*\|\s*Y\s*=\s*(?P<src_y>-?\d+)\s*\|\s*N\s*=\s*(?P<src_n>-?\d+))?'
+  moveEvent_demon: '(?i)(?P<type>Prendre\s+un\s+Portail\s+D(é|e)moniaque)'
 
 # Regexps for the forwarding confirmation mails
 MailHelper:
@@ -108,6 +124,10 @@ common:
 
 # Regexps for userEvent
 userEvent:
+  re_entr_pi: 'converti\s+avec\s+succ.s\s+(?P<px_convertis>\d+)\s+PX\s+en\s+(?P<pi_gagnes>\d+)\s+PI'
+  re_entr_total: 'Vous\s+avez\s+maintenant\s+(?P<pi_dispo>\d+)\s+PI\s+et\s+il\s+vous\s+reste\s+(?P<px_perso>\d+)\s+PX\s+personnels\s+et\s+(?P<px_distrib>\d+)\s+PX\s+distribuables'
+  re_entr_niveau: 'pass.\s+au\s+niveau\s+(?P<niveau>\d+)'
+  re_entr_mouche: 'gagn.\s+une\s+mouche\s+apprivois.e\s*:\s*(?P<mouche>[^.\n]+)'
   re_time: 'précédente\s+Date\s+Limite\s+d''Action\s+est\s+dépassée\s+\((?P<time>.+?)\)'
   re_time_report_activation: 'Date\s+Limite\s+d''Action\s+précédente\s+était\s+le\s+(?P<old_dla>.+)(\.|$)'
   re_pa: 'reste\s+(?P<pa>\d)\s+(P|p)oints?\s+d''(A|a)ctions?'
@@ -142,9 +162,9 @@ userEventDla:
 
 # Regexps for moveEvent (Déplacement, Déplacement Éclair, saut de portail, TGV)
 moveEvent:
-  re_pos: '(nouvelle\s+position\s+a\s+été\s+calculée|avez\s+été\s+téléporté\s+en)\s*:?\s*X\s*=\s*(?P<pos_x>-?\d+)\s*\|\s*Y\s*=\s*(?P<pos_y>-?\d+)\s*\|\s*N\s*=\s*(?P<pos_n>-?\d+)'
-  re_pa: 'Cette\s+action\s+vous\s+a\s+coûté\s+(?P<pa>\d+)\s+PA'
-  re_pa_zero: 'Cette\s+action\s+ne\s+vous\s+a\s+coûté\s+(?P<pa_zero>aucun)\s+PA'
+  re_pos: '(nouvelle\s+position\s+a\s+été\s+calculée|avez\s+.t.\s+t.l.port.\s+en)\s*:?\s*X\s*=\s*(?P<pos_x>-?\d+)\s*\|\s*Y\s*=\s*(?P<pos_y>-?\d+)\s*\|\s*N\s*=\s*(?P<pos_n>-?\d+)'
+  re_pa: 'Cette\s+action\s+vous\s+a\s+co.t.\s+(?P<pa>\d+)\s+PA'
+  re_pa_zero: 'Cette\s+action\s+ne\s+vous\s+a\s+co.t.\s+(?P<pa_zero>aucun)\s+PA'
   re_desorientation: 'malus\s+suivants\s+pendant\s+(?P<capa_tour>\d+)\s+tours?\s*:\s*(?P<capa_effet>[^\n]+)'
 
 # Regexps for followerEvent
@@ -153,6 +173,8 @@ followerEvent:
 
 # Regexps for aaEvent
 aaEvent:
+  re_pa_depense: 'Cette\s+action\s+vous\s+a\s+co.t.\s+(?P<pa>\d+)\s+PA'
+  re_pa_zero: 'Cette\s+action\s+ne\s+vous\s+a\s+co.t.\s+(?P<pa_zero>aucun)\s+PA'
   re_niv: 'Niveau.*?(?P<niv>\d+)'
   re_pv: '.*Points de Vie.*(\(entre (?P<pdv_min>\d+) et (?P<pdv_max>\d+)\)|supérieure*s* à (?P<pdv_sup>\d+)|inférieure*s* à (?P<pdv_inf>\d+)|égal à (?P<pdv_eq>\d+)).*'
   re_blessure: '.*Blessure[^\d]*(?P<blessure>\d+).*'
@@ -165,6 +187,8 @@ aaEvent:
 
 # Regexps for cdmEvent
 cdmEvent:
+  re_pa_depense: 'Cette\s+action\s+vous\s+a\s+co.t.\s+(?P<pa>\d+)\s+PA'
+  re_pa_zero: 'Cette\s+action\s+ne\s+vous\s+a\s+co.t.\s+(?P<pa_zero>aucun)\s+PA'
   re_type: 'Famille du monstre\s+:\s+(?P<mob_race>.+)'
   re_niv: 'Niveau.*(\(entre (?P<niv_min>\d+) et (?P<niv_max>\d+)\)|supérieure?s? à (?P<niv_sup>\d+)|inférieure?s? à (?P<niv_inf>\d+)|égale?s? à (?P<niv_eq>\d+))'
   re_pv: '.*Points de Vie.*(\(entre (?P<pdv_min>\d+) et (?P<pdv_max>\d+)\)|supérieure?s? à (?P<pdv_sup>\d+)|inférieure?s? à (?P<pdv_inf>\d+)|égale?s? à (?P<pdv_eq>\d+)).*'
@@ -195,16 +219,22 @@ cdmEvent:
 
 # Regexps for tpEvent
 tpEvent:
+  re_pa_depense: 'Cette\s+action\s+vous\s+a\s+co.t.\s+(?P<pa>\d+)\s+PA'
+  re_pa_zero: 'Cette\s+action\s+ne\s+vous\s+a\s+co.t.\s+(?P<pa_zero>aucun)\s+PA'
   re_pos: '(?s)(créé un Portail de Téléportation \((?P<portail_id>\d+)\) en X\s*=\s*(?P<pos_x>\-?\d+)\s*\|\s*Y\s*=\s*(?P<pos_y>\-?\d+)\s*\|\s*N\s*=\s*(?P<pos_n>\-?\d+))'
   re_dst: '(?s)(conduit en : X\s*=\s*(?P<pos_x_dst>\-?\d+)\s*\|\s*Y\s*=\s*(?P<pos_y_dst>\-?\d+)\s*\|\s*N\s*=\s*(?P<pos_n_dst>\-?\d*))'
   re_disp: '(?s)(Erreur de calcul : X\s*=\s*(?P<pos_x_disp>(\-|\+)?\d+)\s*\|\s*Y\s*=\s*(?P<pos_y_disp>(\-|\+)?\d+)\s*\|\s*N\s*=\s*(?P<pos_n_disp>(\-|\+)?\d+))'
 
 # Regexps for cpEvent
 cpEvent:
+  re_pa_depense: 'Cette\s+action\s+vous\s+a\s+co.t.\s+(?P<pa>\d+)\s+PA'
+  re_pa_zero: 'Cette\s+action\s+ne\s+vous\s+a\s+co.t.\s+(?P<pa_zero>aucun)\s+PA'
   re_pose: '(?s)(un\s+Piège\s+à\s+(?P<piege_type>.+?)\s+\((?P<piege_id>\d+)\)\s+en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s*\|\s*Y\s*=\s*(?P<pos_y>\-?\d+)\s*\|\s*N\s*=\s*(?P<pos_n>\-?\d+)\s+dont\s+la\s+Maîtrise\s+Magique\s+est\s+de\s+(?P<piege_mm>\-?\d+))'
 
 # Regexps for champiEvent
 champiEvent:
+  re_pa_depense: 'Cette\s+action\s+vous\s+a\s+co.t.\s+(?P<pa>\d+)\s+PA'
+  re_pa_zero: 'Cette\s+action\s+ne\s+vous\s+a\s+co.t.\s+(?P<pa_zero>aucun)\s+PA'
   #re_idc_ramassage: '(reconnu le|cueillir? un) (c|C)hampignon( :)? (?P<nom>.+)\s+(?P<qualite>.+?)\s+\((?P<champi_id>\d+)\)'
   re_idc_ramassage: '(?i)(reconnu le|cueillir? un) (c|C)hampignon[\s:]+\[(?P<champi_id>\d+)\](\s+(?P<nom>.+)\s+(?P<qualite>(Acide|Salé|Sucré|Mielleux)))?'
   re_inconnu: 'cueillir? un (c|C)hampignon (i|I)nconnu \((?P<champi_id>\d+)\)'
@@ -213,17 +243,31 @@ champiEvent:
 
 # Regexps for tresorEvent
 tresorEvent:
+  re_pa_depense: 'Cette\s+action\s+vous\s+a\s+co.t.\s+(?P<pa>\d+)\s+PA'
+  re_pa_zero: 'Cette\s+action\s+ne\s+vous\s+a\s+co.t.\s+(?P<pa_zero>aucun)\s+PA'
   re_idt: 'le résultat suivant\s*:(\s*\[(?P<tresor_id>\d+)\])?\s*(?P<nom>[^\(\[\*]+?)(\s*(?P<mithril>en\sMithril))?(\s*(\(|\[)(?P<effet>[^\)\]]+)(\)|\]))?\n{1,}'
+  re_idt_masse: '(?m)(?:identification\s+de\s+masse\s+a\s+donné\s+le\s+résultat\s+suivant\s*:\s*|^)\[(?P<tresor_id>\d+)\]\s*(?P<nom>[^\(\[\n]+?)(\s*(?P<mithril>en\sMithril))?(\s*\((?P<effet>[^\n]+)\))?[ \t]*$'
   re_idt_maudite: '(?s)(En identifiant ce parchemin tu viens de subir une (?P<nom>Malédiction))'
   re_idt_pos: 'en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s*,\s*Y\s*=\s*(?P<pos_y>\-?\d+)\s*,\s*N\s*=\s*(?P<pos_n>\-?\d+)'
+  re_grattage: '(?m)parchemin\s+devient\s*:\s*\[(?P<tresor_id>\d+)\]\s*(?P<nom>[^|\n]+?)\s*\|\s*(?P<effet>[^\n]+?)\s*\|\s*(?P<etat>[^|\n]+?)\s*\|\s*(?P<poids>[^|\n]+?)\s*$'
+  re_melange: '(?m)beau\s+m.lange\s*:\s*-\s*\[(?P<tresor_id>\d+)\]\s*(?P<nom>[^\n]+?)(?:\s+-\s+(?P<effet>[^\n]+?))?\s*$'
+  re_concassage: 'Recyclé\s+en\s+(?P<effet>\d+)\s+de\s+(?P<materiau>[^\s(]+)(?:\s+\((?:entassage\s+avec\s+le\s+matériau\s+)?(?P<materiau_id>\d+)\))?'
+  re_pierre_trace: 'retrouvé\s+la\s+trace\s+d.un\s+filon\s+de\s+(?P<nom>[^.\n]+?)\.\s*Il\s+se\s+trouve\s+(?P<effet>[^\t\n]+?)\s*(?:\t|\n|$)'
+  re_pierre_aucun: 'Aucun\s+filon\s+de\s+(?P<nom>[^\n]+?)\s+n.est\s+à\s+votre\s+portée'
+  re_pierre_extrait: 'Vous\s+sortez\s+du\s+sol\s+une?\s+\[(?P<tresor_id>\d+)\]\s+(?P<nom>[^(\n]+?)\s+\((?P<effet>\d+\s+unités?)\)'
+  re_pierre_taille: 'Vous\s+taillez\s+à\s+partir\s+du\s+matériau\s+brut,\s*une?\s+\[(?P<tresor_id>\d+)\]\s+(?P<nom>[^(\n]+?)\s+\((?P<effet>\d+\s+unités?)\)'
+  re_pierre_casse: '(?s)se\s+casse\s+sous\s+vos\s+doigts.*?Un\s+morceau\s+\(unité\(s\)\s+(?P<morceau>\d+)\)'   # Tailler raté
+  re_melange_explosion: 'BOU+M\s*!.*?occasionn.\s+(?P<degats>\d+)\s+points?\s+de\s+d.g.ts'
   re_telek: 'avez (déplacé|ramassé)\s+:(\s*\[(?P<tresor_id>\d+)\])?\s*(?P<nom>[^\(\[\*]+?)(\s*(?P<mithril>en\sMithril))?(\s*(\(|\[)(?P<effet>[^\)\]]+)(\)|\]))?(\s*de\s+(?P<templates>Qualité\s+.+))?(en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s+et\s+Y\s*=\s*(?P<pos_y>\-?\d+))?\n{1,}'
   #re_telek_pos: 'en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s+et\s+Y\s*=\s*(?P<pos_y>\-?\d+)'
 
 # Regexps for every other events (kind of battle related)
 battleEvent:
+  re_pa_depense: 'Cette\s+action\s+vous\s+a\s+co.t.\s+(?P<pa>\d+)\s+PA'
+  re_pa_zero: 'Cette\s+action\s+ne\s+vous\s+a\s+co.t.\s+(?P<pa_zero>aucun)\s+PA'
   # Those have to be first in line, excludes are necessary for capa_dead logic
   re_att_sort_dead: '(?s)((?P<flag_resist>(sortilège a donc (un ?))(EFFET REDUIT)|(AUCUN EFFET))|(subit donc pleinement l''effet du sortilège))([^\n]+\n[^\n]+(?P<flag_dead_mult>a été tué))?([^\n]*?\n+?(?P<FLAG_EXCLUDE>(?P<capa_dead>A sa mort),\s+il\s+déclenche\s+:\s+(?P<capa_dead_desc>.+?)(\s*:\s*(?P<capa_dead_subdesc>[^\n\(]*\n?[^\n]+?))?((\s+.*?Elle a pour effet (?P<capa_dead_resist>REDUIT\s+)?: (?P<capa_dead_effet>.+?)\s+Pour une durée de (?P<capa_dead_tour>\d+) tour.*?\s+Seuil de Résistance.*?(?P<capa_dead_sr>\d+).*?\s+Jet de Résistance.*?(?P<capa_dead_resi>\d+).*?\s+.*?((EFFET REDUIT)|(AUCUN EFFET)|(subit donc pleinement)))|\n)))?'
-  re_deg_dead: '(?s)((infligé|subi)\s+(?P<deg>\d+) points? de dégâts|Son effet est le suivant[^\n]+\n[^\n]+)([^\n]*\n[^\n]*(?P<flag_dead_mult>a été tué))?([^\n]*?\n+?(?P<FLAG_EXCLUDE>(?P<capa_dead>A sa mort),\s+il\s+déclenche\s+:\s+(?P<capa_dead_desc>.+?)(\s*:\s*(?P<capa_dead_subdesc>[^\n\(]*\n?[^\n]+?))?((\s+.*?Elle a pour effet (?P<capa_dead_resist>REDUIT\s+)?: (?P<capa_dead_effet>.+?)\s+Pour une durée de (?P<capa_dead_tour>\d+) tour.*?\s+Seuil de Résistance.*?(?P<capa_dead_sr>\d+).*?\s+Jet de Résistance.*?(?P<capa_dead_resi>\d+).*?\s+.*?((EFFET REDUIT)|(AUCUN EFFET)|(subit donc pleinement)))|\n)))?'
+  re_deg_dead: '(?s)((infligé|subi)\s+(?P<deg>\d+) points? de dégâts|Son effet est le suivant[^\n]+\n[^\n]+)([^\n]*?(?:\n[^\n]*?)?(?P<flag_dead_mult>a(?:vez)? été tué))?([^\n]*?\n+?(?P<FLAG_EXCLUDE>(?P<capa_dead>A sa mort),\s+il\s+déclenche\s+:\s+(?P<capa_dead_desc>.+?)(\s*:\s*(?P<capa_dead_subdesc>[^\n\(]*\n?[^\n]+?))?((\s+.*?Elle a pour effet (?P<capa_dead_resist>REDUIT\s+)?: (?P<capa_dead_effet>.+?)\s+Pour une durée de (?P<capa_dead_tour>\d+) tour.*?\s+Seuil de Résistance.*?(?P<capa_dead_sr>\d+).*?\s+Jet de Résistance.*?(?P<capa_dead_resi>\d+).*?\s+.*?((EFFET REDUIT)|(AUCUN EFFET)|(subit donc pleinement)))|\n)))?'
   re_dead: '(?s)(Il\s+vous\s+a|Vous\s+l''avez|Votre poison a)\s+(?P<flag_dead>(TUÉ|tué))(.+?(?P<FLAG_EXCLUDE>(?P<capa_dead>A sa mort),\s+il\s+déclenche\s+:\s+(?P<capa_dead_desc>.+?)(\s*:\s*(?P<capa_dead_subdesc>[^\n\(]*\n?[^\n]+?))?((\s+.*?Elle a pour effet (?P<capa_dead_resist>REDUIT\s+)?: (?P<capa_dead_effet>.+?)\s+Pour une durée de (?P<capa_dead_tour>\d+) tour.*?\s+Seuil de Résistance.*?(?P<capa_dead_sr>\d+).*?\s+Jet de Résistance.*?(?P<capa_dead_resi>\d+).*?\s+.*?((EFFET REDUIT)|(AUCUN EFFET)|(subit donc pleinement)))|\n)))?'
   re_sr: '(?i)(?P<FLAG_CHECK_EXCLUDES>Seuil\s+de\s+Résistance[^:\n]*:\s*(?P<sr>\d+))'
   re_resi: '(?P<FLAG_CHECK_EXCLUDES>Jet de Résistance.*:\s*?(?P<resi>\d+))'
@@ -244,28 +288,28 @@ battleEvent:
   re_stab: 'stabilité.*:\s*?(?P<stab>\d+)'
   re_pv: 'perdr(a|ez) que (?P<pdv>\d+) points? de vie'
   re_soin_vampi_ra: 'gagn(é|er) (?P<soin>\d+) (p|P)oints? de Vie'
-  re_am: 'avez sacrifié (?P<blessure>\d+) PV et il vous en reste (?P<vie>\d+)\.'
+  re_am: 'avez sacrifié (?P<blessure>\d+) PV(?:\s+et\s+il\s+vous\s+en\s+reste|\.\s*Il\s+vous\s+reste\s+actuellement)\s+(?P<vie>\d+)'
   re_am_dla: 'permis de gagner (?P<capa_effet>\d+ minutes)'
   re_am_dla2: 'votre date limite\s+d''action au (?P<dla>.+)\.'
   re_soin_sacro: '(?s)(soigné ((?P<def_nom>.+) \((?P<def_id>\d+)\) )?de\s+(?P<soin>\d+) Points de Vie)'
   re_blessure: 'Vous avez perdu (?P<blessure>\d+) (P|p)oints? de Vie'
   re_vie: '(reste actuellement|avez maintenant)\s+(?P<vie>\d+)\s+(p|P)oints? de (v|V)ie'
-  re_sort: '(?s)(effet\s+(théorique\s+)?suivant\s*(\(hors\s+décumul\)\s+)?:\s+(?P<capa_effet>([^\n]+\n?[^\n]+\|)*[^\(]+?\d+(D\d)?\s*%?)?(\s*\(\-(?P<pdv>\d+)\))?[\*\n]*((?P<def_nom>.{1,90}?)\s+\((?P<def_id>\d+)\))?(\n| a été influencé))'
+  re_sort_cible: '(?s)(?P<FLAG_EXCLUDE>(?:^|(?<=\n))[ \t]*(?P<def_nom>[^\n]{1,90}?)\s+\((?P<def_id>\d+)\)\s+a\s+été\s+influencé\s+par\s+l.effet\s+du\s+sortilège(?:(?:(?!\n[^\n]{1,90}?\(\d+\)\s+a\s+été\s+influencé|effet\s+(?:théorique\s+)?suivant).)*effet\s+(?:théorique\s+)?suivant\s*(?:\(hors\s+décumul\)\s+)?:\s+(?P<capa_effet>(?:[^\n]+\n?[^\n]+\|)*[^\(]+?\d+(?:D\d)?(?:\\[-+]?\d+(?:D\d)?)?\s*%?)?(?:\s*\(\-(?P<pdv>\d+)\))?[\*\n]*)?(?:[ \t]*[^\n]{1,90}?\((?P=def_id)\)\s+a\s+été\s+(?P<flag_dead_mult>tué))?)'   # une cible de sortilège et son effet, bloc par bloc (avant re_sort)
+  re_sort: '(?s)(?P<FLAG_CHECK_EXCLUDES>)(effet\s+(théorique\s+)?suivant\s*(\(hors\s+décumul\)\s+)?:\s+(?P<capa_effet>([^\n]+\n?[^\n]+\|)*[^\(]+?\d+(D\d)?(\\[-+]?\d+(D\d)?)?\s*%?)?(\s*\(\-(?P<pdv>\d+)\))?[\*\n]*)'
   # re_fracassage doit être après re_sort car re_sort efface capa_effet
   re_fracassage: '(?s)(?i)(Le Sortilège FRACASSAGE a eu l.effet suivant).*\s+(?P<capa_effet>Arm\s*:\s*-\d+D\d+)'
-  re_paralysie: '(?s)(?i)Cette attaque provoque un malus dû à la (?P<capa_effet>paralysie\s+de\s+\d+D\d+\smin\spour.*tours*)'
   re_def_sort_resi: 'Vous (n'')?(?P<flag_resist>avez) (?!pas )?réussi à y résister'
-  re_piege_pose: '(?s)(((?P<flag_att>votre)|(?P<flag_def>un))\s+(?P<type>Piège\s+à\s+.+)\s+situé\s+en\s+X\s*=\s*(?P<pos_x>-?\d+)\s*,\s*Y\s*=\s*(?P<pos_y>-?\d+)\s*,\s*N\s*=\s*(?P<pos_n>-?\d+))'
-  re_piege: '(?s)(\n\s*\-\s*(?P<def_nom>.+?)\s+\((?P<def_id>\d+)\)\s+a\s+été\s+victime)'
+  re_piege_pose: '(?s)(((?P<flag_att>votre)|(?P<flag_def>un))\s+(?P<type>Piège\s+à\s+.+)\s+situé\s+en\s+X\s*=\s*(?P<pos_x>-?\d+)\s*[,|]\s*Y\s*=\s*(?P<pos_y>-?\d+)\s*[,|]\s*N\s*=\s*(?P<pos_n>-?\d+))'
+  re_piege: '(?s)(\n\s*\-\s*(?:(?P<def_nom>[^\n]+?)\s+\((?P<def_id>\d+)\)\s+a|(?P<piege_soi>Vous\s+avez))\s+été\s+victime)'
   re_inter_def: '(?s)(a\s+attaqué\s+(?!grâce)(?P<autre_nom>.+?)\s+\((?P<autre_id>\d+)\))'
   re_glue_suiv: '(?s)\n(?P<def_nom>[^\n]+)\s+a été la cible du Sortilège Glu.+Il (?P<flag_resist>a\sréu)?'
   re_glue: '(?P<capa_effet>(immobilisé|englué))e? (pendant|pour) (?P<capa_tour>\d+) tours?'
   re_gds: '(?s)(provoque\s+un\s+(?P<capa_desc>Venin\s+(Insidieux|Virulent))\s+de\s+(?P<capa_effet>\d+ PV)\s+pour\s+(vos|ses|son)(\s+(?P<capa_tour>\d+))?\s+prochains?\s+tours?)'
   re_ronfle: '\(\d+\)\s+(?P<type>ronfle)\.'
+  re_flagellage: 'pouvoir\s+de\s+(?P<type>Psychophagie)\s+vous\s+fait\s+perdre\s+(?P<capa_effet>\d+\s*%\s+de\s+ma[iî]trise\s+de\s+votre\s+(?:Sortilège|Compétence)\s+[^\n]+?)\.?\s*(?:\n|$)'
   re_enfume: 'vous a (?P<type>enfumé)'
-  re_enfume_effet: '(?i)enfumé\.*\s*l.effet\s+est\s*(«|"|'')\s*(?P<capa_effet>.*)(»|"|'')'
+  re_enfume_effet: '(?i)enfumé\.*\s*l.effet\s+est\s*[«"'']?\s*(?P<capa_effet>[^\n«»"]+?)\s*[»"'']?(?:\s+pour\s+\d+\s+tours?)?\.?\s*(?:\n|$)'
   re_fatigue: 'fatigue (est|a) augmentée? de (?P<fatigue>\d+)'
-  re_bam_bum: '(?s)votre\s+(?P<capa_effet>(R|M)M\s+sera\s+égale\s+à\s+\-?\d+\s+\(\+?\-?\d+\))\s+pendant\s+(?P<capa_tour>\d+)\s+tour'
   re_bam_bum_effet: '(?m)^\s*(?P<capa_effet>(R|M)M\s*\:\s*\+?\-?\d+\s*\%)'
   re_bam_portail: '(?s)spatio-magicielle\s+qui\s+a\s+(?P<capa_desc>(altéré|détruit)\s+le\s+portail\s+de\s+téléportation\s+(arrivant|situé))'
   re_def_parcho_potion: '(?P<flag_def>été\s+influencé\s+par\s+l'')\s*effet\s+((du\s+Parchemin)|(de\s+la\s+Potion))\s+:\s+\[(?P<tresor_id>\d+)\]\s+(?P<type>.+)'
@@ -276,15 +320,18 @@ battleEvent:
   re_siphon: '(?s)(malus\s+d''attaque\s+d(û|ü|u)\s+à\s+la\s+nécrose\s+de\s+(?P<capa_effet>\d+)\s+points?)'
   re_rafale: '(?s)(malus\s+de\s+\-?(?P<capa_effet>\d+)\s+points?\s+pour\s+.*\s+régénérations)'
   re_rafale_resist: '(?s)(malus\s+de\s+\-?(?P<capa_effet>\d+)\s+points\s+pour\s+(?P<capa_tour>sa)\s+prochaine\s+régénération)'
-  re_ca: 'programmé une (?P<ca>CONTRE-ATTAQUE)'
   re_ca_bis: '(?s)(contre-attaqué\s+(?P<def_nom>.+?)\s+\((?P<def_id>\d+)\))'
+  re_balayage_subi: '\n\s*(?P<att_nom>[^\n]+?)\s+\((?P<att_id>\d+)\)\s+vous\s+a\s+balayé'
+  re_abordement_subi: '\n\s*(?P<att_nom>[^\n]+?)\s+\((?P<att_id>\d+)\)\s+vous\s+a\s+sauté'
+  re_paralysie: 'malus\s+dû\s+à\s+la\s+paralysie\s+de\s+(?P<paralysie>\d+\s*D\d+)\s+min\s+pour\s+ses\s+(?P<paralysie_tours>\w+)\s+prochains?\s+tours?'
+  re_mortifie: '\(\d+\)\s+a\s+été\s+(?P<capa_effet>mortifiée?)'
+  re_roulade_pos: 'Roulade\s+réussie,\s+vous\s+vous\s+retrouvez\s+en\s+X\s*=\s*(?P<pos_x>-?\d+)\s*[,|]\s*Y\s*=\s*(?P<pos_y>-?\d+)\s*[,|]\s*N\s*=\s*(?P<pos_n>-?\d+)'
   #re_att_balayage: '(?s)(avez\s+balayé\s+le\s+(Monstre|Tr.ll)\s+(?P<def_nom>.+?)\s+\((?P<def_id>\d+)\))'
   #re_def_balayage: '(?s)(Tr.ll\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)\s+(l''|vous\s+)a\s+balayé)'
   re_insulte_ok: '(?s)(?P<flag_insulte_ok>yeux\s+que\s+pour\s+vous)'
   re_insulte_nok: '(?s)(?P<flag_insulte_nok>Néanmoins\s+le\s+regard\s+de\s+celui-ci\s+se\s+porte)'
   re_insulte_meh: '(?s)(?P<flag_insulte_meh>semble\s+avoir\s+entendu\s+votre\s+insulte)'
   re_insulte_meute: '(?s)(?P<flag_insulte_meute>instinct\s+de\s+meute\s+ne\s+prend\s+pas\s+le\s+dessus)'
-  re_he: '(?s)(Votre\s+cible\s+(n'')?est( pas)?\s+(?P<he>Effrayée))'
   re_retraite: 'un mouvement de (?P<dir_for>retraite) vers l(e |'')(?P<direction>\w+)'
   re_pistage_pos: 'Vous\s+êtes\s+en\s+X\s*=\s*(?P<pos_x>-?\d+)\s*[,|]\s*Y\s*=\s*(?P<pos_y>-?\d+)\s*[,|]\s*N\s*=\s*(?P<pos_n>-?\d+)'
   re_pistage_a_portee: '(?m)Elle\s+se\s+trouve\s+(?P<dir_for>[^:\n]+?)\s*:\s*(?P<direction>[^\n]+?)\s*$'
@@ -310,9 +357,12 @@ battleEvent:
   re_baroufle_effet_ghimighimighimi: '(?s)(?P<flag_baroufle_ghimighimighimi>Quel\s+son\s+du\s+tonnerre)'
   re_baroufle_def: '(?s)\n((Le\s+troll)?\s*(?P<att_nom>[^\n]+)\s+\((?P<att_id>\d+)\)\s+a\s+barouflé)'
   re_boule_def: '(?s)((?P<att_nom>[^\n]+)\s+\((?P<att_id>\d+)\)\s+vous\s+a\s+lancé\s+une\s+boule\s+de\s+neige)'
-  re_painthure: '(?s)(Le\s+troll\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)\s+a\s+réalisé\s+une\s+painthure\s+de\s+guerre\s+sur\s+le\s+visage\s+de\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\))'
-  re_painthure_face: 'Il\s+a\s+painthuré\s*:\s*(?P<capa_desc>.+)'
+  re_painthure: '(?s)(Le\s+troll\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)+\s+a\s+réalisé\s+une\s+painthure\s+de\s+guerre\s+sur\s+le\s+visage\s+de\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\))'
+  re_painthure_cible: 'Le\s+troll\s+(?P<att_nom>[^\n]+?)\s+\((?P<att_id>\d+)\)+\s+a\s+réalisé\s+une\s+painthure\s+de\s+guerre\s+sur\s+votre\s+visage'   # mail de la cible
+  re_painthure_face: '(?m)Il\s+a\s+painthuré\s*(?::|une?\b)?\s*(?P<capa_desc>[^\n]+?)\.?\s*$'   # « : Face… » (témoin) ou « une Face… . » (cible)
   re_painthure_effet: '(?s)(Cette\s+painthure\s+de\s+guerre\s+a\s+pour\s+effet\s*:\s*\[(?P<capa_effet>.+)\]\s+pendant\s+(?P<capa_tour>\d+)\s+DLA)'
+  re_painthure_auteur: 'Vous\s+réalisez\s+une\s+(?P<capa_desc>.+?)\s+sur\s+(?P<def_nom>.+?)\s+\((?P<def_id>\d+)\)'
+  re_painthure_bonus: '(?s)octroie\s+les\s+bonus\s+suivants\s*:\s*(?P<capa_effet>[^\n]+?)\s*\n\s*pour\s+une\s+durée\s+de\s+(?P<capa_tour>\d+)\s+DLA'
   re_dressage_nok_hit: '(?s)(?P<flag_dressage_nok_hit>semble\s+effrayé\s+par\s+vos\s+paroles)'
   re_dressage_nok_sr: '(?s)(?P<flag_dressage_nok_sr>tourne\s+.a\s+tête\s+visiblement\s+inquiet\s+de\s+quelque\s+chose)'
   re_dressage_nok_mouchoo: '(?s)(?P<flag_dressage_nok_mouchoo>avait\s+quelques\s+mouches\s+à\s+vous\s+peut\s+être\s+que)'
@@ -328,7 +378,38 @@ battleEvent:
   re_vl_cachette: '(?i)Zone\s*centrale\s*ciblée\s*:\s*X\s*=\s*(?P<pos_x>\-?\d+)\s*\|\s*Y\s*=\s*(?P<pos_y>\-?\d+)\s*\|\s*N\s*=\s*(?P<pos_n>\-?\d+) *\[\d+\] *(?P<capa_desc>cachette)'
   re_vl_tp: '(?is)Zone\s*centrale\s*ciblée\s*:\s*X\s*=\s*(?P<pos_x>\-?\d+)\s*\|\s*Y\s*=\s*(?P<pos_y>\-?\d+)\s*\|\s*N\s*=\s*(?P<pos_n>\-?\d+) *\[\d+\] *(?P<capa_desc>Portail de Téléportation).*(?P<destTP>X\s*=\s*[-+\d]+.*Y\s*=\s*[-+\d]+.*N\s*=\s*[-+\d]+)'
   re_vt: '(?i)(?P<def_nom>.*) +\((?P<def_id>\d+)\).*Vue Troubl.e[, ]*pour'
-  re_saisie: '(?i)tentez de saisir *(?P<def_nom>.*) +\((?P<def_id>\d+)\).*comp'
+  re_saisie_jets: 'Votre\s+jet\s+est\s+de\s*:\s*(?P<att>\d+)\s+Le\s+jet\s+de\s+votre\s+adversaire\s+est\s+de\s*:\s*(?P<esq>\d+)'   # saisie / résistance (lanceur)
+  re_saisie_jets_subi: 'Son\s+jet\s+est\s+de\s*:\s*(?P<att>\d+)\s+Votre\s+jet\s+est\s+de\s*:\s*(?P<esq>\d+)'   # saisie / résistance (saisi)
+  re_saisie: '(?i)tentez de saisir +(?:le\s+Trõll\s+)?(?P<def_nom>.*) +\((?P<def_id>\d+)\).*comp'
   re_percution: '(?i)avez lanc. *(?P<autre_nom>.*) +\((?P<autre_id>\d+)\) sur (?P<def_nom>.*) +\((?P<def_id>\d+)\)'
   re_abordement: '(?i)(?s)avez saut[^\(]*\s*sur (un|une|le Trõll)\s+(?P<def_nom>[^\(]*) +\((?P<def_id>\d+)\)([.]*.*inflig. )?((?P<pdv>\d+))?'
   re_attaque_assourdisante: '(?is)(?P<capa_effet>Concentration.*)\s+Pour un'
+
+  # Pièges fixes des donjons (« Un piège a été déclenché dans votre caverne ») : sans auteur
+  re_caverne_pos: 'caverne\s+(?:située\s+)?en\s+X\s*=\s*(?P<pos_x>-?\d+)\s*\|\s*Y\s*=\s*(?P<pos_y>-?\d+)\s*\|\s*N\s*=\s*(?P<pos_n>-?\d+)'
+  re_caverne_stab: 'jet\s+de\s+déstabilisation\s+est\s+de\s*:\s*(?P<destab>\d+)\s+Votre\s+jet\s+de\s+stabilité\s+est\s+de\s*:\s*(?P<stab>\d+)'
+  re_caverne_jets: 'jet\s+d.attaque\s+est\s+de\s*:\s*(?P<att>\d+)\s+Votre\s+jet\s+d.esquive\s+est\s+de\s*:\s*(?P<esq>\d+)'
+  re_caverne_deg: 'vous\s+inflige\s+(?P<deg>\d+)\s+points?\s+de\s+dégâts?(?:.*?ne\s+perdez\s+que\s+(?P<pdv>\d+)\s+points?\s+de\s+vie)?'
+  re_caverne_vie: 'Il\s+vous\s+reste\s+actuellement\s+(?P<vie>\d+)\s+points\s+de\s+vie'
+# Objets consommés par une action d'artisanat (lus par Event.lire_objets, pas par le découpage des mails)
+# Chaque expression capture nom (et id pour un trésor) ; un même objet trouvé plusieurs fois est compté (×n).
+# Suffixe _detruit : le trésor est consommé par l'action et marqué détruit (tresor.destroyed).
+objets:
+  re_composant: '(?m)Utilisation\s+de\s+\[(?P<id>\d+)\]\s*(?P<nom>[^\n]+?)\s*$'
+  re_encre_detruit: '(?m)^\s*L.(?:encre|agent\s+fixant)\s+utilisée?\s+est\s*:\s*\[(?P<id>\d+)\]\s*(?P<nom>[^\n]+?)\s*$'
+  re_ingredient_detruit: '(?m)^\s*-\s*\[(?P<id>\d+)\]\s*(?P<nom>.+?)(?:\s+-\s+[^\n]*)?\s*$'
+  re_outil: 'L.utilisation\s+du\s+tr.sor\s+\[(?P<id>\d+)\]\s*(?P<nom>.+?)\s+a\s+rendu'
+  re_gg: 'Vous\s+grattez\s+pour\s+(?P<nom>\d+\s+GG)'
+
+# Piège fixe de donjon : type et effet, lus par battleEvent.build_caverne
+caverne:
+  type: '(?:impliqué\s+dans\s+un\s+événement\s*:\s*(PIÈGE\s+À\s+[^.\n]+?)\.|victime\s+d.un\s+(piège\s+(?:à|de|du)\s+[^.\n]+?)\s+en\s+entrant|piège\s+suivant\s*:\s*(Piège\s+à\s+[A-ZÉ][a-zéèêàç]+))'
+  effets:
+    - ['Votre\s+esquive\s+est\s+fragilisée', 'ESQ fragilisée']
+    - ['Armure\s+-\s*(\d+)', 'ARM -\1']
+    - ['vue\s+-\s*(\d+)', 'VUE -\1']
+    - ['vous\s+êtes\s+invisible', 'Invisible']
+    - ['Vous\s+chutez\s+au\s+sol', 'À terre']
+    - ['poison[^:\n]*:\s*PV\s+-\s*(\d+)', 'Poison PV -\1']
+    - ['Vous\s+avez\s+résisté\s+à\s+ce\s+liquide', 'Résisté']
+  duree: 'pendant\s+(\d+)\s+tours?'
