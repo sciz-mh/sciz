@@ -149,6 +149,9 @@ class cdmEvent(Event):
         mob = sg.db.session.get(Mob, self.mob_id)
         if mob is not None and mob.nom:
             self.mob_nom, self.mob_age, self.mob_tag = mob.nom, mob.age, mob.tag
+        else:
+            self.mob_nom = re.sub(r'^une?\s+', '', self.mob_nom or '')   # « un Démon Flou » → « Démon Flou »
+        self.mob_age, self.mob_tag = self.mob_age or '', self.mob_tag or ''   # pas d'âge dans une CdM floue (colonne obligatoire)
 
     # Additional build logics
     def build(self):
