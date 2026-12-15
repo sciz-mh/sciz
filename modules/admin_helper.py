@@ -76,8 +76,16 @@ class AdminHelper:
                     except Exception as e:
                         sg.db.session.rollback()
                         sg.logger.exception(e)
-        # Watchdog start
+        # Au démarrage, traite les boîtes qui ont déjà du courrier en attente : l'observateur ne voit que
+        # les nouveaux mails, et ceux en file au moment d'un redémarrage resteraient bloqués.
+        # shortcut: un mail arrivé pendant ce parcours dans une boîte déjà vue attend le mail suivant de la boîte
         mfh, obs = MailFileHandler(self.mailDirPath), Observer()
+        for box in sorted(os.listdir(self.mailDirPath)):
+            new_dir = os.path.join(self.mailDirPath, box, 'new')
+            pending = os.listdir(new_dir) if os.path.isdir(new_dir) else []
+            if pending:
+                mfh.process(os.path.join(new_dir, pending[0]))
+        # Watchdog start
         obs.schedule(mfh, self.mailDirPath, recursive=True)
         print('Start file observer')
         obs.start()
