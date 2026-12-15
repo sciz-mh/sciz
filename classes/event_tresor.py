@@ -26,7 +26,7 @@ class tresorEvent(Event):
     etat = Column(String(50))
     poids = Column(String(50))
     # Treasure identifier
-    tresor_id = Column(Integer, ForeignKey('tresor.id'), nullable=False)
+    tresor_id = Column(Integer, ForeignKey('tresor.id'))   # vide : Renifler, Miner sans résultat, Tailler raté
     # Event type
     type = Column(String(50), nullable=False)
     # Name
