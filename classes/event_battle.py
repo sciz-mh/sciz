@@ -617,8 +617,11 @@ def upsert_privates(mapper, connection, target):
 
 
 # Combats au contact (même case) : attaquant et cible partagent leur position
-CONTACT = ('Attaquer', 'Attaque précise', 'Coup de butoir', 'Botte secrète', 'Charge', 'Frénésie', 'Rotobaffe', 'Fracassage',
-           'Balayage', 'Vampirisme', 'Siphon des âmes', 'Griffe du sorcier')
+# Actions d'un trõll sur une cible de sa case (pas le Projectile magique ni les attaques à distance)
+CONTACT = ('Attaquer', 'Attaque précise', 'Coup de butoir', 'Botte secrète', 'Frénésie', 'Rotobaffe', 'Fracassage',
+           'Balayage', 'Vampirisme', 'Siphon des âmes', 'Griffe du sorcier', 'Rafale', 'Explosion')
+# Actions où le trõll arrive sur la case de sa cible (niveau compris, l'Abordement pouvant descendre d'un niveau)
+ARRIVEE = ('Charge', 'Abordement')
 
 
 def _private(being_id, viewer_id):
@@ -642,11 +645,17 @@ def deduce_positions(mapper, connection, target):
             if p.last_seen_at is None or p.last_seen_at < target.time:
                 _place(p, (target.pos_x, target.pos_y, target.pos_n), target.time, target.owner_id, 'Piège')
         return
-    # trõll qui frappe un monstre au contact (pas le Projectile magique ni les attaques à distance)
-    if target.att_id is None or target.def_id is None or Mob.is_mob(target.att_id) or not Mob.is_mob(target.def_id) \
-            or not t.startswith(CONTACT) or 'distance' in t.lower():
+    # trõll qui agit sur un monstre ou un autre trõll
+    if target.att_id is None or target.def_id is None or Mob.is_mob(target.att_id) or 'distance' in t.lower():
         return
     a, d = _private(target.att_id, target.owner_id), _private(target.def_id, target.owner_id)
+    if t.startswith(ARRIVEE):
+        # sa position d'avant ne vaut plus : il est sur la case de sa cible au moment de l'action
+        if d.pos_x is not None and (a.last_seen_at is None or a.last_seen_at < target.time):
+            _place(a, (d.pos_x, d.pos_y, d.pos_n), target.time, target.owner_id, t.split()[0])
+        return
+    if not t.startswith(CONTACT):
+        return
     # la position la plus récente des deux donne celle de l'autre
     src, dst = (a, d) if (a.last_seen_at or datetime.datetime.min) >= (d.last_seen_at or datetime.datetime.min) else (d, a)
     if src.pos_x is None or src.last_seen_at is None or (dst.last_seen_at is not None and dst.last_seen_at >= src.last_seen_at):
