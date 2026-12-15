@@ -24,7 +24,7 @@ def _members(coterie):
     return events, events | view
 
 
-def recent_mobs(coterie, limit=25, days=30):
+def recent_mobs(coterie, limit=25, days=10):
     """Monstres des événements récents des membres (combats, CdM), du plus récent au plus ancien : [(id, nom, âge)]."""
     events, _ = _members(coterie)
     if not events:
@@ -47,7 +47,7 @@ def recent_mobs(coterie, limit=25, days=30):
 def search_mobs(coterie, text, limit=25):
     """Recherche parmi les monstres des événements récents de la coterie (nom contenant chaque mot tapé, ou
     numéro commençant par les chiffres tapés) ; un numéro complet trouve aussi un monstre connu autrement (vue).
-    shortcut: nom limité aux 30 derniers jours d'événements, la base est trop lente pour chercher dans toutes les vues."""
+    shortcut: limité aux 10 derniers jours d'événements, la base est trop lente pour chercher dans toutes les vues."""
     text = (text or '').strip()
     words = [w for w in (sg.flatten(p) for p in re.split(r'\W+', text)) if w]
     if not words:

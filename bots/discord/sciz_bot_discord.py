@@ -7,6 +7,7 @@
 # IMPORTS
 from modules.sql_helper import SqlHelper, unaccent
 import modules.globals as sg
+import time
 from modules.requester import Requester
 from modules.notifier import Notifier
 import modules.troll_lookup as troll_lookup
@@ -71,6 +72,23 @@ def _db_job(func, args):
 
 async def run_db(func, *args):
     return await asyncio.get_running_loop().run_in_executor(_db_executor, _db_job, func, args)
+
+# Auto-complétion : son propre thread (lectures seules, session propre au thread), pour ne pas attendre derrière
+# les notifications ; Discord abandonne la réponse au bout de 3 s, donc une demande déjà périmée (l'utilisateur
+# a continué de taper) n'est pas exécutée et une demande trop lente rend une liste vide.
+_ac_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix='sciz-ac')
+AC_DELAI = 2.5
+
+def _ac_job(func, args, deadline):
+    return [] if time.monotonic() > deadline else _db_job(func, args)
+
+async def run_ac(func, *args):
+    try:
+        return await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(
+            _ac_executor, _ac_job, func, args, time.monotonic() + AC_DELAI), AC_DELAI)
+    except asyncio.TimeoutError:
+        log('auto-complétion trop lente : %s %r' % (func.__name__, args), err=True)
+        return []
 
 def db_list_hook_ids():
     rows = sg.db.session.query(Hook.id).filter(Hook.channel_id != None, Hook.type == HOOK_TYPE).order_by(Hook.id).all()
@@ -533,7 +551,7 @@ async def autocomplete_monstre(interaction: discord.Interaction, current: str):
     if len(current.strip()) < 2:
         return []
     try:
-        names = await run_db(db_search_mobs, current)
+        names = await run_ac(db_search_mobs, current)
     except Exception:
         log('exception dans l\'auto-complétion du bestiaire', err=True)
         traceback.print_exc()
@@ -695,7 +713,7 @@ async def autocomplete_troll(interaction: discord.Interaction, current: str):
     if len(current) < 2:
         return []
     try:
-        rows = await run_db(db_search_trolls, current)
+        rows = await run_ac(db_search_trolls, current)
     except Exception:
         log('exception dans l\'auto-complétion des trõlls', err=True)
         traceback.print_exc()
@@ -779,7 +797,7 @@ def mob_embed(f):
 
 async def autocomplete_mob(interaction: discord.Interaction, current: str):
     try:
-        rows = await run_db(db_mob_choices, interaction.channel_id, current.strip())
+        rows = await run_ac(db_mob_choices, interaction.channel_id, current.strip())
     except Exception:
         log('exception dans l\'auto-complétion des monstres', err=True)
         traceback.print_exc()
