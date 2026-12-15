@@ -10,6 +10,7 @@ import modules.globals as sg
 from modules.requester import Requester
 from modules.notifier import Notifier
 import modules.troll_lookup as troll_lookup
+import modules.mob_lookup as mob_lookup
 from classes.coterie import Coterie
 from classes.coterie_hook import Hook
 from classes.event import Event
@@ -245,6 +246,35 @@ def db_troll_fiche(channel_id, troll_id):
         text, troll, capas, sources = troll_lookup.troll_fiche(coterie, troll_id)
         if text:
             return text, (troll.blason_uri or None), troll.link, capas, sources
+    return None
+
+def db_mob_choices(channel_id, text):
+    """Propositions pour /sciz monstre : derniers monstres de la coterie si rien n'est tapé, sinon recherche."""
+    coteries = db_channel_coteries(channel_id)
+    if not coteries:
+        return []
+    seen, out = set(), []
+    for c in coteries:
+        for r in (mob_lookup.search_mobs(c, text, AUTOCOMPLETE_MAX) if text else mob_lookup.recent_mobs(c, AUTOCOMPLETE_MAX)):
+            if r[0] not in seen:
+                seen.add(r[0]); out.append(r)
+    return out[:AUTOCOMPLETE_MAX]
+
+def db_mob_fiche(channel_id, mob_id):
+    """Fiche du monstre (dict) d'après la première coterie du salon qui le connaît, None sinon ;
+    False si le salon n'est associé à aucune coterie."""
+    coteries = db_channel_coteries(channel_id)
+    if not coteries:
+        return False
+    for c in coteries:
+        f = mob_lookup.mob_fiche(c, mob_id)
+        if f:
+            if f['pos']:
+                t = sg.db.session.get(Being, f['pos'][4])
+                f['vu_par'] = t.nom if t is not None else None
+            f['blason'] = f['mob'].blason_uri
+            f['titre'], f['lien'] = f['mob'].nom_complet, f['mob'].link
+            return f
     return None
 
 def db_coterie_status(channel_id):
@@ -704,6 +734,87 @@ async def slash_troll(interaction: discord.Interaction, troll: str):
         return
     log('command PROCESSED from discord /sciz troll ' + troll)
     await interaction.followup.send(embed=troll_embed(*res))
+
+def _range(r, unit=''):
+    lo, hi = r
+    if lo is None and hi is None:
+        return None
+    if lo == hi:
+        return str(lo) + unit
+    return (str(lo) if lo is not None else '?') + '-' + (str(hi) if hi is not None else '?') + unit
+
+MOB_FIELDS = (('Niveau', 'niv', ''), ('PV', 'pdv', ''), ('ATT', 'att', 'D6'), ('ESQ', 'esq', 'D6'), ('DEG', 'deg', 'D3'),
+              ('REG', 'reg', 'D3'), ('ARM', 'arm', 'D3'), ('ARMP', 'arm_phy', ''), ('ARMM', 'arm_mag', ''), ('VUE', 'vue', ''),
+              ('MM', 'mm', ''), ('RM', 'rm', ''))
+
+def mob_embed(f):
+    m = f['mob']
+    embed = discord.Embed(title=f['titre'][:256], url=f['lien'] or None, colour=0x8c2f39)
+    if f.get('blason') and f['blason'].startswith('http'):
+        embed.set_thumbnail(url=f['blason'])
+    if m.race:
+        embed.description = m.race
+    if f['blessure'] is not None:
+        vie = _range(f['vie']) if f['vie'] else None
+        embed.add_field(name='Blessure', value=str(f['blessure']) + '%' + (' · vie ' + vie if vie else ''), inline=True)
+    if f['pos']:
+        x, y, n, at, by, with_ = f['pos']
+        embed.add_field(name='Position', value='%s · %s · %s\nvu le %s%s' % (x, y, n, at.strftime('%d/%m %Hh%M'),
+                        (' par ' + f['vu_par']) if f.get('vu_par') else ''), inline=True)
+    for label, attr, unit in MOB_FIELDS:
+        v = _range(f[attr], unit)
+        if v:
+            embed.add_field(name=label, value=v, inline=True)
+    if f['capa_desc']:
+        capa = f['capa_desc'] + (' — ' + f['capa_effet'].strip() if f['capa_effet'] else '') + (' · %s tours' % f['capa_tour'] if f['capa_tour'] else '')
+        embed.add_field(name='Capacité spéciale', value=format_capacite(capa)[:1024] or capa[:1024], inline=False)
+    autres = [(k, f[a]) for k, a in (('Attaques/tour', 'nb_att_tour'), ('Vitesse', 'vit_dep'), ('Voit le caché', 'vlc'),
+                                     ('Attaque à distance', 'att_dist'), ('Attaque magique', 'att_mag'), ('Vole', 'vole'))] 
+    autres = [k + ' : ' + ('oui' if v is True else 'non' if v is False else str(v)) for k, v in autres if v not in (None, '')]
+    if autres:
+        embed.add_field(name='Divers', value='\n'.join(autres)[:1024], inline=False)
+    if f['maj']:
+        embed.set_footer(text='CdM et événements de la coterie, dernière mise à jour le ' + f['maj'].strftime('%d/%m/%Y %Hh%M'))
+    return embed
+
+async def autocomplete_mob(interaction: discord.Interaction, current: str):
+    try:
+        rows = await run_db(db_mob_choices, interaction.channel_id, current.strip())
+    except Exception:
+        log('exception dans l\'auto-complétion des monstres', err=True)
+        traceback.print_exc()
+        return []
+    return [app_commands.Choice(name=('%s [%s] (%s)' % (nom, age, mid) if age else '%s (%s)' % (nom, mid))[:100], value=str(mid))
+            for mid, nom, age in rows]
+
+@sciz_group.command(name='monstre', description='Fiche d\'un monstre, d\'après ce que sait la coterie de ce salon')
+@app_commands.describe(monstre='Derniers monstres de la coterie, ou tapez un nom ou un numéro')
+@app_commands.autocomplete(monstre=autocomplete_mob)
+async def slash_monstre(interaction: discord.Interaction, monstre: str):
+    await interaction.response.defer(thinking=True)
+    monstre = monstre.strip()
+    if not monstre.isdigit():
+        rows = await run_db(db_mob_choices, interaction.channel_id, monstre)
+        if len(rows) != 1:
+            await interaction.followup.send('Monstre introuvable : commencez à taper son nom ou son numéro et choisissez-le dans la liste.'
+                                            if not rows else 'Plusieurs monstres correspondent : choisissez-le dans la liste.', ephemeral=True)
+            return
+        monstre = str(rows[0][0])
+    try:
+        f = await run_db(db_mob_fiche, interaction.channel_id, int(monstre))
+    except Exception:
+        log('exception dans la fiche du monstre ' + monstre, err=True)
+        traceback.print_exc()
+        await interaction.followup.send('Erreur à la lecture de la fiche.', ephemeral=True)
+        return
+    if f is False:
+        await interaction.followup.send('Ce salon n\'est associé à aucune coterie : utilisez d\'abord /sciz register.', ephemeral=True)
+        return
+    if f is None:
+        await interaction.followup.send('Aucune donnée de coterie pour ce monstre (' + monstre + ').', ephemeral=True)
+        return
+    log('command PROCESSED from discord /sciz monstre ' + monstre)
+    await interaction.followup.send(embed=mob_embed(f))
 
 def _pv_mark(pdv, pdv_max):
     if pdv is None or not pdv_max:
