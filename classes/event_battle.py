@@ -423,6 +423,18 @@ class battleEvent(Event):
         self.att_id, self.att_nom = self.owner_id, getattr(self, 'owner_nom', None)
         self.def_id = self.def_nom = self.autre_id = self.autre_nom = self.capa_effet = None
 
+    def build_caverne(self):
+        # Piège fixe de donjon, sans auteur ; la victime est le trõll du sujet (« … dans votre caverne par X (id) »)
+        c, body = sg.regex['caverne'], self.mail_body or ''
+        m = re.search(c['type'], body)
+        self.type = next((g for g in m.groups() if g), 'Piège').strip().capitalize() if m else 'Piège de caverne'
+        self.build()
+        self.att_id = self.att_nom = None
+        effets = [x.expand(r) for p, r in c['effets'] for x in [re.search(p, body)] if x]
+        self.capa_effet = ' '.join(effets) or None
+        d = re.search(c['duree'], body)
+        self.capa_tour = int(d.group(1)) if d and effets else None
+
     def build_reverse(self):
         # Zero out everything not needed
         ATTR_TO_KEEP = ['time', 'type', 'owner_id', 'owner_nom', 'att_id', 'att_nom', 'def_id', 'def_nom', 'mh_type', 'sciz_type', 'mail_subject', 'mail_body']
@@ -562,11 +574,15 @@ def upsert_targetted_beings(mapper, connection, target):
 @event.listens_for(battleEvent, 'before_insert')
 def mark_old_piege_destroyed_and_link(mapper, connection, target):
     # If a battle event is of trap type its a trigger (a creation is a cp event)
-    if ('piège' in target.type.lower() or 'piege' in target.type.lower()):
+    if ('piège' in target.type.lower() or 'piege' in target.type.lower()) and 'caverne' not in (target.mail_subject or ''):   # piège fixe de donjon : jamais détruit
         # FIXME: don't destroy the trap if levitating?
+        if target.pos_x is None: return
+        # un piège posé après ce déclenchement, au même endroit, n'est pas concerné
         pieges = sg.db.session.query(Piege).filter(and_(Piege.pos_x == target.pos_x,
                                                        Piege.pos_y == target.pos_y,
-                                                       Piege.pos_n == target.pos_n)).all()
+                                                       Piege.pos_n == target.pos_n,
+                                                       Piege.destroyed.isnot(True),
+                                                       (Piege.creation_datetime.is_(None)) | (Piege.creation_datetime <= target.time))).all()
         for piege in pieges:
             target.lieu_id = piege.id
             piege.destroyed = True
@@ -598,6 +614,44 @@ def upsert_privates(mapper, connection, target):
             tresor_private = TresorPrivate(tresor_id=target.tresor_id, viewer_id=target.owner_id)
             tresor_private.nom = target.tresor_nom
             sg.db.upsert(tresor_private)
+
+
+# Combats au contact (même case) : attaquant et cible partagent leur position
+CONTACT = ('Attaquer', 'Attaque précise', 'Coup de butoir', 'Botte secrète', 'Charge', 'Frénésie', 'Rotobaffe', 'Fracassage',
+           'Balayage', 'Vampirisme', 'Siphon des âmes', 'Griffe du sorcier')
+
+
+def _private(being_id, viewer_id):
+    cls, key = (MobPrivate, 'mob_id') if Mob.is_mob(being_id) else (TrollPrivate, 'troll_id')
+    return sg.db.session.get(cls, (being_id, viewer_id)) or cls(**{key: being_id, 'viewer_id': viewer_id})
+
+
+def _place(p, pos, at, by, with_):
+    p.pos_x, p.pos_y, p.pos_n = pos
+    p.last_seen_at, p.last_seen_by, p.last_seen_with = at, by, with_
+    sg.db.upsert(p)
+
+
+@event.listens_for(battleEvent, 'before_insert')
+def deduce_positions(mapper, connection, target):
+    t = target.type or ''
+    if 'piège' in t.lower():
+        # victime d'un piège : sur la case du piège au moment du déclenchement
+        if target.def_id is not None and target.pos_x is not None:
+            p = _private(target.def_id, target.owner_id)
+            if p.last_seen_at is None or p.last_seen_at < target.time:
+                _place(p, (target.pos_x, target.pos_y, target.pos_n), target.time, target.owner_id, 'Piège')
+        return
+    # trõll qui frappe un monstre au contact (pas le Projectile magique ni les attaques à distance)
+    if target.att_id is None or target.def_id is None or Mob.is_mob(target.att_id) or not Mob.is_mob(target.def_id) \
+            or not t.startswith(CONTACT) or 'distance' in t.lower():
+        return
+    a, d = _private(target.att_id, target.owner_id), _private(target.def_id, target.owner_id)
+    # la position la plus récente des deux donne celle de l'autre
+    src, dst = (a, d) if (a.last_seen_at or datetime.datetime.min) >= (d.last_seen_at or datetime.datetime.min) else (d, a)
+    if src.pos_x is None or src.last_seen_at is None or (dst.last_seen_at is not None and dst.last_seen_at >= src.last_seen_at):
+        return
+    _place(dst, (src.pos_x, src.pos_y, src.pos_n), src.last_seen_at, src.last_seen_by, 'Combat')
 
 
 @event.listens_for(battleEvent, 'before_insert')

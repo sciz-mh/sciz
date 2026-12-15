@@ -50,6 +50,7 @@ subjects:
   tresorEvent_melange: '(?P<type>Mélange Magique)'
   tresorEvent_grattage: '(?P<type>Grattage)\s+sur\s+le\s+parchemin\s+\((?P<tresor_id>\d+)\)'
   tresorEvent_bidouille: '(?P<type>Bidouille)\s+sur\s+(\[(?P<tresor_id>\d+)\]\s+)?(\[(?P<tresor_type>Bidouille)\]\s+)?(?P<nom>.+)'
+  battleEvent_caverne: 'Un\s+piège\s+a\s+été\s+déclenché\s+dans\s+votre\s+caverne\s+par\s+(?P<def_nom>.+?)\s+\((?P<def_id>\d+)\)'
   battleEvent_piege: '(?s)(?P<type>Déclenchement d(u|e) (P|p)iège( sur un suivant)?)'
   battleEvent_vl: '(?i)(?P<type>Vision lointaine)'
   battleEvent_saisir: '(?i)(?P<type>Saisie).* d'''
@@ -361,6 +362,12 @@ battleEvent:
   re_abordement: '(?i)(?s)avez saut[^\(]*\s*sur (un|une|le Trõll)\s+(?P<def_nom>[^\(]*) +\((?P<def_id>\d+)\)([.]*.*inflig. )?((?P<pdv>\d+))?'
   re_attaque_assourdisante: '(?is)(?P<capa_effet>Concentration.*)\s+Pour un'
 
+  # Pièges fixes des donjons (« Un piège a été déclenché dans votre caverne ») : sans auteur
+  re_caverne_pos: 'caverne\s+(?:située\s+)?en\s+X\s*=\s*(?P<pos_x>-?\d+)\s*\|\s*Y\s*=\s*(?P<pos_y>-?\d+)\s*\|\s*N\s*=\s*(?P<pos_n>-?\d+)'
+  re_caverne_stab: 'jet\s+de\s+déstabilisation\s+est\s+de\s*:\s*(?P<destab>\d+)\s+Votre\s+jet\s+de\s+stabilité\s+est\s+de\s*:\s*(?P<stab>\d+)'
+  re_caverne_jets: 'jet\s+d.attaque\s+est\s+de\s*:\s*(?P<att>\d+)\s+Votre\s+jet\s+d.esquive\s+est\s+de\s*:\s*(?P<esq>\d+)'
+  re_caverne_deg: 'vous\s+inflige\s+(?P<deg>\d+)\s+points?\s+de\s+dégâts?(?:.*?ne\s+perdez\s+que\s+(?P<pdv>\d+)\s+points?\s+de\s+vie)?'
+  re_caverne_vie: 'Il\s+vous\s+reste\s+actuellement\s+(?P<vie>\d+)\s+points\s+de\s+vie'
 # Objets consommés par une action d'artisanat (lus par Event.lire_objets, pas par le découpage des mails)
 # Chaque expression capture nom (et id pour un trésor) ; un même objet trouvé plusieurs fois est compté (×n).
 # Suffixe _detruit : le trésor est consommé par l'action et marqué détruit (tresor.destroyed).
@@ -370,3 +377,16 @@ objets:
   re_ingredient_detruit: '(?m)^\s*-\s*\[(?P<id>\d+)\]\s*(?P<nom>.+?)(?:\s+-\s+[^\n]*)?\s*$'
   re_outil: 'L.utilisation\s+du\s+tr.sor\s+\[(?P<id>\d+)\]\s*(?P<nom>.+?)\s+a\s+rendu'
   re_gg: 'Vous\s+grattez\s+pour\s+(?P<nom>\d+\s+GG)'
+
+# Piège fixe de donjon : type et effet, lus par battleEvent.build_caverne
+caverne:
+  type: '(?:impliqué\s+dans\s+un\s+événement\s*:\s*(PIÈGE\s+À\s+[^.\n]+?)\.|victime\s+d.un\s+(piège\s+(?:à|de|du)\s+[^.\n]+?)\s+en\s+entrant|piège\s+suivant\s*:\s*(Piège\s+à\s+[A-ZÉ][a-zéèêàç]+))'
+  effets:
+    - ['Votre\s+esquive\s+est\s+fragilisée', 'ESQ fragilisée']
+    - ['Armure\s+-\s*(\d+)', 'ARM -\1']
+    - ['vue\s+-\s*(\d+)', 'VUE -\1']
+    - ['vous\s+êtes\s+invisible', 'Invisible']
+    - ['Vous\s+chutez\s+au\s+sol', 'À terre']
+    - ['poison[^:\n]*:\s*PV\s+-\s*(\d+)', 'Poison PV -\1']
+    - ['Vous\s+avez\s+résisté\s+à\s+ce\s+liquide', 'Résisté']
+  duree: 'pendant\s+(\d+)\s+tours?'

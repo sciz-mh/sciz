@@ -178,6 +178,8 @@ def upsert_troll_private(mapper, connection, target):
         troll_private.pos_x = target.pos_x
         troll_private.pos_y = target.pos_y
         troll_private.pos_n = target.pos_n
+        if target.pos_x is not None:
+            troll_private.last_seen_at, troll_private.last_seen_by, troll_private.last_seen_with = target.time, target.owner_id, 'DLA'
         # FIXME: several DLA of concentration
         troll_private.base_concentration = target.concentration
         troll_private.pdv = target.pdv
