@@ -80,11 +80,12 @@ const props = defineProps({
   hooks: { type: Array, default: () => [] },
   title: { type: String, required: true },
   text: { type: String, default: '' },
+  voliere: { type: Boolean, default: true },   // coterie privée : seules les intégrations se filtrent
 })
 const emit = defineEmits(['update:modelValue'])
 
 const targets = computed(() => [
-  { id: 'voliere', label: 'Volière' },
+  ...(props.voliere ? [{ id: 'voliere', label: 'Volière' }] : []),
   ...props.hooks.map((h) => ({ id: h.id, label: h.type, logo: image('logo-' + h.type.toLowerCase()) })),
 ])
 

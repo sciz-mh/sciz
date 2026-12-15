@@ -125,7 +125,8 @@ class Coterie(sg.sqlalchemybase):
     # Un événement est-il masqué pour la cible ('voliere' ou id de hook) ? Les filtres de la coterie
     # s'ajoutent à ceux de l'auteur. L'auteur voit toujours les siens (viewer_id).
     def masque(self, event, texte, cible, viewer_id=None, partages=None):
-        if not self.grouped or (viewer_id is not None and event.owner_id == viewer_id):
+        # Coterie privée : la Volière n'est jamais filtrée, seules ses intégrations
+        if (not self.grouped and cible == 'voliere') or (viewer_id is not None and event.owner_id == viewer_id):
             return False
         if partages is None:
             partages = {p.user_id: p for p in self.partages_actifs or []}
@@ -149,6 +150,13 @@ class Coterie(sg.sqlalchemybase):
             self.nom = self.nom.strip()
             if 'filtres' in kwargs and self.grouped:
                 self.filtres = kwargs.get('filtres')
+        if 'partages' in kwargs and not self.grouped:
+            # Coterie privée : seul le filtre des intégrations de son propriétaire se règle
+            for user in kwargs['partages']['admins'] + kwargs['partages']['users']:
+                if user['partage']['user_id'] == updater_id and 'filtres' in user['partage']:
+                    for partage in self.partages_actifs:
+                        if partage.user_id == updater_id:
+                            partage.filtres = user['partage']['filtres']
         if 'partages' in kwargs and self.grouped:
             now = datetime.datetime.now()
             partages = kwargs.get('partages')
@@ -179,7 +187,7 @@ class Coterie(sg.sqlalchemybase):
                     partage.sharingProfile = user['partage']['sharingProfile']
                     partage.sharingView = user['partage']['sharingView']
                     partage.hookPropagation = user['partage']['hookPropagation']
-                    if 'filtres' in user['partage'] and self.grouped:
+                    if 'filtres' in user['partage']:
                         partage.filtres = user['partage']['filtres']
 
         return sg.db.upsert(self)

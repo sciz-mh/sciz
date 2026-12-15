@@ -87,7 +87,7 @@
             title="Filtrer les événements de la coterie" text="Réglage des administrateurs, appliqué à tous les membres en plus de leurs propres filtres. Chacun voit toujours ses propres événements."
             @update:model-value="saveCoterieFilters"
           />
-          <v-card v-else-if="!coterie.grouped" class="card-outlined pa-5">
+          <v-card v-if="!coterie.grouped" class="card-outlined pa-5">
             <div class="d-flex ga-3">
               <v-icon :icon="mdiInformationOutline" color="info" />
               <div class="text-body-medium">
@@ -96,6 +96,12 @@
               </div>
             </div>
           </v-card>
+          <ShareFilters
+            v-if="!coterie.grouped && mine && hooks.length"
+            :model-value="mine.partage.filtres" :hooks="hooks" :voliere="false" class="mt-4"
+            title="Filtrer mes événements" text="Ce qui est filtré n'est pas envoyé aux intégrations cochées. Votre Volière garde tout."
+            @update:model-value="saveMineFilters"
+          />
         </v-window-item>
 
         <!-- Membres -->
