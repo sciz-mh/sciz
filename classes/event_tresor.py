@@ -26,7 +26,7 @@ class tresorEvent(Event):
     etat = Column(String(50))
     poids = Column(String(50))
     # Treasure identifier
-    tresor_id = Column(Integer, ForeignKey('tresor.id'))   # vide : Renifler, Miner sans résultat, Tailler raté
+    tresor_id = Column(Integer, ForeignKey('tresor.id'))   # vide : Reniflement, Minage raté, Taille ratée
     # Event type
     type = Column(String(50), nullable=False)
     # Name
@@ -91,13 +91,15 @@ class tresorEvent(Event):
             self.type = 'Grattage sans effet'
             self.tresor_type = 'Parchemin'
         # Travail de la Pierre : Renifler (trace d'un filon, sans trésor), Miner (minerai extrait), Tailler (matériau taillé)
-        if self.type == 'Renifler' and getattr(self, 'nom', None):
-            self.effet = 'filon ' + self.effet if getattr(self, 'effet', None) else 'aucun filon à portée'
-        if self.type == 'Miner' and getattr(self, 'tresor_id', None) is None:
-            self.type = 'Miner sans résultat'
-        if self.type == 'Tailler' and getattr(self, 'tresor_id', None) is None:
-            self.type = 'Tailler raté'   # le matériau se casse
-            if getattr(self, 'morceau', None):
+        if self.type == 'Renifler':
+            self.type = 'Reniflement'
+            if getattr(self, 'nom', None):
+                self.effet = 'filon ' + self.effet if getattr(self, 'effet', None) else 'aucun filon à portée'
+        if self.type == 'Miner':
+            self.type = 'Minage' if getattr(self, 'tresor_id', None) is not None else 'Minage raté'
+        if self.type == 'Tailler':
+            self.type = 'Taille' if getattr(self, 'tresor_id', None) is not None else 'Taille ratée'   # raté : le matériau se casse
+            if self.type == 'Taille ratée' and getattr(self, 'morceau', None):
                 self.effet = 'morceau de %s unités récupérable' % self.morceau
         # Fix Bidouille
         if self.type == 'Bidouille':
