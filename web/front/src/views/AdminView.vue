@@ -10,7 +10,7 @@
       <div class="d-flex align-center flex-wrap ga-2">
         <v-autocomplete
           v-model="asUser" :items="users" item-title="label" item-value="id" :loading="usersLoading"
-          placeholder="Nom ou numéro du trõll inscrit" no-filter clearable density="compact" hide-details class="as-user"
+          placeholder="Nom ou numéro du trõll inscrit" no-data-text="Aucun inscrit trouvé (2 caractères au moins)" no-filter clearable density="compact" hide-details class="as-user"
           @update:search="searchUsers"
         />
         <v-btn color="warning" variant="flat" :disabled="!asUser" :loading="switching" :prepend-icon="mdiIncognito" @click="switchTo">Se connecter</v-btn>

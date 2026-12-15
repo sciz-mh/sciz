@@ -8,7 +8,7 @@
       <v-select v-else v-model="debut" :items="options" density="compact" hide-details class="picker" />
       <v-spacer />
       <div v-if="data" class="text-body-small text-medium-emphasis">
-        Comparé à {{ range(data.precedente.debut, data.precedente.fin) }}
+        Période comparée : {{ range(data.precedente.debut, data.precedente.fin) }}
       </div>
     </div>
 
@@ -50,8 +50,8 @@
           <div class="label">{{ h.type }}</div>
         </div>
         <div class="value">{{ fmt(h.branchees) }} <span class="unit">branchées</span></div>
-        <div class="sub"><span>{{ fmt(h.actives[0]) }} actives</span><Delta :pair="h.actives" /></div>
-        <div class="sub"><span>{{ fmt(h.appels[0]) }} {{ h.type === 'Discord' ? 'commandes' : 'appels' }}</span><Delta :pair="h.appels" /></div>
+        <div class="sub"><span>{{ fmt(h.actives[0]) }} active{{ h.actives[0] > 1 ? 's' : '' }}</span><Delta :pair="h.actives" /></div>
+        <div class="sub"><span>{{ fmt(h.appels[0]) }} {{ h.type === 'Discord' ? 'commande' : 'appel' }}{{ h.appels[0] > 1 ? 's' : '' }}</span><Delta :pair="h.appels" /></div>
         <div v-if="days >= 2" class="text-body-small text-medium-emphasis">{{ fmt(Math.round(h.appels[0] / days)) }} par jour en moyenne</div>
       </v-card>
     </div>
@@ -129,7 +129,8 @@ function range (a, b) {
   const day = { day: 'numeric', month: 'short', year: 'numeric' }
   const withHour = dt(b).getHours() || dt(b).getMinutes()
   const end = withHour ? dt(b).toLocaleString('fr-FR', { ...day, hour: '2-digit', minute: '2-digit' }) : B.toLocaleDateString('fr-FR', day)
-  return iso(A) === iso(B) && !withHour ? 'le ' + A.toLocaleDateString('fr-FR', day) : `du ${A.toLocaleDateString('fr-FR', day)} au ${end}`
+  if (iso(A) === iso(B)) return `le ${A.toLocaleDateString('fr-FR', day)}` + (withHour ? ` jusqu'à ${dt(b).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : '')
+  return `du ${A.toLocaleDateString('fr-FR', day)} au ${end}`
 }
 
 // Variation par rapport à la période précédente
