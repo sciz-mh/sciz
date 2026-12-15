@@ -194,7 +194,7 @@ import EventRow from '../components/EventRow.vue'
 import { getEvents, deleteEvent } from '../lib/api'
 import { EVENT_TYPES, normalizeEvent } from '../lib/events'
 import { groups, loadGroups, allMemberCoteries } from '../lib/coteries'
-import { prefs } from '../lib/prefs'
+import { prefs, REFRESH_OPTIONS } from '../lib/prefs'
 import { copyText, notify } from '../lib/notify'
 import { dayKey, dayLabel, formatDateTime, wallToEpoch } from '../lib/time'
 import { image } from '../lib/images'
@@ -203,13 +203,6 @@ const { mdAndUp } = useDisplay()
 const desktop = computed(() => mdAndUp.value)
 
 const PAGE = 30
-const REFRESH_OPTIONS = [
-  { sec: 0, label: 'Désactivée' },
-  { sec: 30, label: 'Toutes les 30 secondes' },
-  { sec: 60, label: 'Toutes les minutes' },
-  { sec: 120, label: 'Toutes les 2 minutes' },
-  { sec: 300, label: 'Toutes les 5 minutes' },
-]
 const refreshLabel = computed(() => {
   const o = REFRESH_OPTIONS.find((x) => x.sec === prefs.refreshSec)
   return o && o.sec ? 'Actualisation automatique : ' + o.label.toLowerCase() : 'Actualisation automatique désactivée'

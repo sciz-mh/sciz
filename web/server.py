@@ -485,13 +485,27 @@ def admin_stats():
 @webapp.route('/api/admin/events/<int:limit>/<int:last_time>', endpoint='admin_events', methods=('GET',))
 @admin_check
 def admin_events(limit, last_time):
-    """Tous les événements, toutes coteries confondues, du plus récent au plus ancien (curseur : time < last_time)."""
-    params = {'n': min(limit, 100)}
-    cond = ''
+    """Tous les événements, du plus récent au plus ancien (curseur : time <= last_time).
+    Filtres facultatifs : ?type=<sciz_type> (répétable) et ?coterie=<id> (événements de ses membres qui partagent)."""
+    limit, types = min(limit, 100), request.args.getlist('type')
+    coterie_id = request.args.get('coterie', type=int)
+    if coterie_id:
+        coterie = sg.db.session.get(Coterie, coterie_id)
+        return jsonify(events=coterie.get_events(limit, 0, last_time, True, types or None) if coterie else []), 200
+    params, cond = {'n': limit}, ''
     if last_time:
-        cond, params['since'] = 'and time <= :since', datetime.datetime.fromtimestamp(last_time / 1000.0)
+        cond, params['since'] = cond + ' and time <= :since', datetime.datetime.fromtimestamp(last_time / 1000.0)
+    if types:
+        cond, params['types'] = cond + ' and sciz_type = any(:types)', types
+    sg.db.session.execute(text('set local statement_timeout = 20000'))   # un type rare oblige à parcourir loin
     ids = [r[0] for r in sg.db.session.execute(text('select id from sciz.event where time is not null %s order by time desc, id desc limit :n' % cond), params)]
     return jsonify(events=Coterie.render_events(ids) if ids else []), 200
+
+@webapp.route('/api/admin/coteries', endpoint='admin_coteries', methods=('GET',))
+@admin_check
+def admin_coteries():
+    rows = sg.db.session.execute(text('select id, nom from sciz.coterie order by lower(nom)')).fetchall()
+    return jsonify(coteries=[{'id': r[0], 'nom': r[1]} for r in rows]), 200
 
 @webapp.route('/api/events/<int:event_id>', endpoint='delete_user_event', methods=('DELETE',))
 @user_jwt_check

@@ -108,4 +108,9 @@ export const deleteEvent = (id) => del('/events/' + id)
 
 // Administration (le serveur refuse tout autre trõll que le créateur et sa maisonnée)
 export const getAdminStats = () => get('/admin/stats')
-export const getAdminEvents = (limit, lastTime) => get(`/admin/events/${limit}/${Math.max(0, Math.round(lastTime))}`)
+export const getAdminEvents = (limit, lastTime, { types = [], coterie = null } = {}) => {
+  const q = new URLSearchParams(types.map((t) => ['type', t]))
+  if (coterie) q.set('coterie', coterie)
+  return get(`/admin/events/${limit}/${Math.max(0, Math.round(lastTime))}${q.size ? '?' + q : ''}`)
+}
+export const getAdminCoteries = () => get('/admin/coteries')

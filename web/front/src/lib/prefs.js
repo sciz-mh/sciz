@@ -18,6 +18,15 @@ function readMode () {
   return 'system'
 }
 
+// Rythmes d'actualisation automatique proposés (Volière, administration)
+export const REFRESH_OPTIONS = [
+  { sec: 0, label: 'Désactivée' },
+  { sec: 30, label: 'Toutes les 30 secondes' },
+  { sec: 60, label: 'Toutes les minutes' },
+  { sec: 120, label: 'Toutes les 2 minutes' },
+  { sec: 300, label: 'Toutes les 5 minutes' },
+]
+
 export const prefs = reactive({
   mode: readMode(), // 'system' | 'light' | 'dark'
   coterieId: read('coterieID', -1),
