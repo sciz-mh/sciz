@@ -81,10 +81,11 @@
 </template>
 
 <script setup>
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useDisplay } from 'vuetify'
-import { mdiBat, mdiBookOpenPageVariantOutline, mdiAccountGroupOutline, mdiAccountCircleOutline } from '@mdi/js'
+import { mdiBat, mdiBookOpenPageVariantOutline, mdiAccountGroupOutline, mdiAccountCircleOutline, mdiShieldAccountOutline } from '@mdi/js'
+import { getProfil } from '../lib/api'
 import TrollAvatar from './TrollAvatar.vue'
 import UserMenu from './UserMenu.vue'
 import ThemeToggle from './ThemeToggle.vue'
@@ -104,9 +105,14 @@ const nav = computed(() => [
   { to: '/bestiaire', title: 'Bestiaire', icon: mdiBookOpenPageVariantOutline },
   { to: '/coteries', title: 'Coteries', icon: mdiAccountGroupOutline, badge: groups.invitations.length || null },
   { to: '/profil', title: 'Profil', icon: mdiAccountCircleOutline },
+  ...(admin.value ? [{ to: '/admin', title: 'Admin', icon: mdiShieldAccountOutline }] : []),
 ])
+const admin = ref(false)   // affichage seulement : le serveur vérifie lui-même chaque appel d'administration
 
-onMounted(() => { loadGroups().catch(() => {}) })
+onMounted(() => {
+  loadGroups().catch(() => {})
+  getProfil().then((p) => { admin.value = !!p.admin }).catch(() => {})
+})
 </script>
 
 <style scoped>

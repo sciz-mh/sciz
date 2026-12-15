@@ -192,6 +192,11 @@ class Coterie(sg.sqlalchemybase):
         page = events_id[offset:offset + limit]
         if not page:
             return []
+        return Coterie.render_events(page)
+
+    # Events of the given ids, newest first, as the API sends them (also used by the admin page)
+    @staticmethod
+    def render_events(page):
         # The page is already selected: no second offset here
         # One query for the events and all their subclass tables, then the related objects in batches:
         # loading them one by one costs a disk read each when the 12 GB event table is not in cache.
@@ -202,7 +207,7 @@ class Coterie(sg.sqlalchemybase):
         # Some old events have no row in their detail table (mostly traps): their subclass "id" is NULL.
         # Keep them, with the id of the main event row.
         real_ids = {id(r[0]): r[1] for r in rows}
-        preloaded = self._preload_event_relations(events)  # keep a reference: the identity map is weak
+        preloaded = Coterie._preload_event_relations(events)  # keep a reference: the identity map is weak
         #print('**** ' + datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S"))
         # Stringify the events
         res = []

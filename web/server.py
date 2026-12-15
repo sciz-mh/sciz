@@ -27,7 +27,7 @@ from functools import wraps
 from flask import Flask, render_template, jsonify, request, make_response, redirect, session
 from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt_identity, get_jwt
 from flask_jwt_extended.exceptions import NoAuthorizationError
-from sqlalchemy import func, or_, and_, desc
+from sqlalchemy import func, or_, and_, desc, text
 from oauthlib.oauth2 import WebApplicationClient
 import datetime, re, sys, logging
 import modules.globals as sg
@@ -141,6 +141,25 @@ def hook_jwt_check(view_function):
             raise NoAuthorizationError('Non autorisé')
         if sg.db.session.query(Hook).filter(Hook.jwt==request.headers['Authorization']).count() < 1:
             raise NoAuthorizationError('Hook révoqué')
+        return view_function(*args, **kwargs)
+    return wrapper
+
+ADMIN_TROLL_ID = 104126   # créateur de SCIZ : lui et les trõlls de sa maisonnée ont la page d'administration
+
+def is_admin(user_id):
+    if user_id is None:
+        return False
+    if int(user_id) == ADMIN_TROLL_ID:
+        return True
+    admin, me = sg.db.session.get(Troll, ADMIN_TROLL_ID), sg.db.session.get(Troll, int(user_id))
+    return admin is not None and me is not None and admin.maisonnee_id is not None and me.maisonnee_id == admin.maisonnee_id
+
+def admin_check(view_function):
+    @wraps(view_function)
+    @user_jwt_check
+    def wrapper(*args, **kwargs):
+        if not is_admin(get_jwt_identity()):
+            return jsonify(message='Réservé à l\'administrateur'), 403
         return view_function(*args, **kwargs)
     return wrapper
 
@@ -276,7 +295,8 @@ def get_profil():
     res = jsonify(sciz_mail=user.mail, user_mail=user.user_mail,
                   session=user.web_session_duration // 60, pwd_mh=user.mh_api_key,
                   max_sp_dyn=user.max_mh_sp_dynamic, max_sp_sta=user.max_mh_sp_static,
-                  count_sp_dyn=user.nb_calls_today('Dynamique'), count_sp_sta=user.nb_calls_today('Statique'))
+                  count_sp_dyn=user.nb_calls_today('Dynamique'), count_sp_sta=user.nb_calls_today('Statique'),
+                  admin=is_admin(user.id))
     return res, 200
 
 @webapp.route('/api/maisonnee', endpoint='get_maisonnee', methods=('GET',))
@@ -439,6 +459,39 @@ def get_user_events(coterie_id, limit, offset, last_time):
         types = [t for t in request.args.get('types', '').split(',') if t in EVENT_TYPES_FILTERABLE] or None
         return jsonify(events=coterie.get_events(min(limit, 100), offset, abs(last_time), 'revert' in request.url_rule.rule, types)), 200
     return jsonify(message='Autorisation requise'), 401
+
+# ADMINISTRATION (créateur et sa maisonnée seulement)
+@webapp.route('/api/admin/stats', endpoint='admin_stats', methods=('GET',))
+@admin_check
+def admin_stats():
+    q = lambda sql, **p: sg.db.session.execute(text(sql), p)
+    sg.db.session.execute(text('set local statement_timeout = 20000'))
+    stats = {
+        'utilisateurs': q('select count(*) from sciz.user').scalar(),
+        'maisonnees': q('select count(distinct t.maisonnee_id) from sciz.user u join sciz.being_troll t on t.id = u.id').scalar(),
+        'coteries': q('select count(*) from sciz.coterie').scalar(),
+        # estimation (pg_class) : un count(*) sur 12 Go prend des minutes
+        'evenements': int(q("select reltuples from pg_class where oid = 'sciz.event'::regclass").scalar() or 0),
+        'evenements_24h': q("select count(*) from sciz.event where time > now() - interval '1 day'").scalar(),
+        'evenements_7j': q("select count(*) from sciz.event where time > now() - interval '7 days'").scalar(),
+        'actifs_7j': q("select count(distinct owner_id) from sciz.event where time > now() - interval '7 days'").scalar(),
+        'appels_mh_24h': q("select count(*) from sciz.user_mh_call where time > now() - interval '1 day'").scalar(),
+        'canaux_discord': q("select count(*) from sciz.hook where type = 'Discord' and channel_id is not null").scalar(),
+        'types_7j': [{'type': t or '?', 'nombre': n} for t, n in q("select sciz_type, count(*) from sciz.event where time > now() - interval '7 days' group by 1 order by 2 desc")],
+        'top_7j': [{'id': i, 'nom': nom, 'nombre': n} for i, nom, n in q("select e.owner_id, b.nom, count(*) from sciz.event e left join sciz.being b on b.id = e.owner_id where e.time > now() - interval '7 days' group by 1, 2 order by 3 desc limit 10")],
+    }
+    return jsonify(stats), 200
+
+@webapp.route('/api/admin/events/<int:limit>/<int:last_time>', endpoint='admin_events', methods=('GET',))
+@admin_check
+def admin_events(limit, last_time):
+    """Tous les événements, toutes coteries confondues, du plus récent au plus ancien (curseur : time < last_time)."""
+    params = {'n': min(limit, 100)}
+    cond = ''
+    if last_time:
+        cond, params['since'] = 'and time <= :since', datetime.datetime.fromtimestamp(last_time / 1000.0)
+    ids = [r[0] for r in sg.db.session.execute(text('select id from sciz.event where time is not null %s order by time desc, id desc limit :n' % cond), params)]
+    return jsonify(events=Coterie.render_events(ids) if ids else []), 200
 
 @webapp.route('/api/events/<int:event_id>', endpoint='delete_user_event', methods=('DELETE',))
 @user_jwt_check

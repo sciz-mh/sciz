@@ -105,3 +105,7 @@ export function getEvents (coterieId, { limit = 30, offset = 0, lastTime = 0, re
   return get(url)
 }
 export const deleteEvent = (id) => del('/events/' + id)
+
+// Administration (le serveur refuse tout autre trõll que le créateur et sa maisonnée)
+export const getAdminStats = () => get('/admin/stats')
+export const getAdminEvents = (limit, lastTime) => get(`/admin/events/${limit}/${Math.max(0, Math.round(lastTime))}`)
