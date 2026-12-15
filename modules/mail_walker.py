@@ -103,6 +103,7 @@ class MailWalker:
                         archiveType = 'unhandled'
                     elif objs is not None:
                         if not type(objs) is list: objs = [objs]
+                        saved = False
                         with sg.db.sessionMaker() as session:
                             for obj in objs:
                                 if isinstance(obj, MailHelper):
@@ -114,14 +115,17 @@ class MailWalker:
                                     sg.logger.info('avant db ' + obj.__class__.__name__)
                                     obj = sg.db.upsert(obj, session)
                                     sg.logger.info('apres db')
-                                    archiveType = 'archive'
+                                    saved = True
                             if hasattr(self, 'nocommit'):
                                 session.rollback()
                                 sg.logger.info('apres rollback')
                             else:
                                 session.commit()
                                 sg.logger.info('apres commit')
-                            if archiveType == 'error': archiveType = 'empty'
+                            # « archive » seulement après le commit : un échec d'enregistrement doit finir dans error/
+                            # (archive/ est purgé selon la date d'origine du mail, donc aussitôt)
+                            if saved: archiveType = 'archive'
+                            elif archiveType == 'error': archiveType = 'empty'
                     else:
                         archiveType = 'unrecognized'
                 # If anything goes wrong parsing a mail, it will land here (hopefully)
