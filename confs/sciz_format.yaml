@@ -543,8 +543,8 @@ battleEvent:
       Attribut: '{o.def_being.nom_complet}'
       Suffixe: ''
     Autre:
-      Préfixe: 's''interposant pour '
-      Attribut: '{o.autre_being.nom_complet}'
+      Préfixe: ''
+      Attribut: '{o.autre_texte}'
       Suffixe: ''
     Trésor:
       Préfixe: ' affectant '

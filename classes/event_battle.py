@@ -136,6 +136,15 @@ class battleEvent(Event):
             return int(self.esq) + int(self.par) >= int(self.att)
         return False
 
+    @property
+    def autre_texte(self):
+        """Rôle du troisième être : la créature lancée (Percution), la cible visée (Projection) ou celui qui s'interpose."""
+        if self.autre_being is None:
+            return None
+        t = (self.type or '').lower()
+        mot = 'en lançant ' if t.startswith('percution') else 'contre ' if t.startswith('projection') else "s'interposant pour "
+        return mot + self.autre_being.nom_complet
+
     @hybrid_property
     def esquive(self):
         if self.type == 'Prendre un portail': return False
@@ -409,9 +418,37 @@ class battleEvent(Event):
         if hasattr(self, 'massacre') and self.massacre is not None: self.massacre = True
 
     # Mails qui ne donnent qu'un événement, même si une expression y trouve plusieurs résultats
-    ONE_EVENT_PER_MAIL = ('build_prog2',)
+    ONE_EVENT_PER_MAIL = ('build_prog2', 'build_percussion')
 
     # « Programmer deux actions » : un seul événement « Programmation : action et action »
+    def build_percussion(self):
+        """Lancer de Créature : un lanceur saisit une créature (autre) et la lance sur une cible (def).
+        Trois mails : celui du lanceur, celui de la cible percutée, celui de la créature lancée (« Projection »).
+        Un seul événement par mail : le découpage générique en faisait deux (deux lignes de dégâts)."""
+        b = self.mail_body or ''
+        lance = re.search(r'avez\s+lancé\s+(.+?)\s+\((\d+)\)\s+sur\s+(.+?)\s+\((\d+)\)', b)
+        percute = re.search(r'(?:Le\s+Trõll\s+)?([^\n]+?)\s+\((\d+)\)\s+a\s+saisi\s+(.+?)\s+\((\d+)\)\s+pour\s+vous\s+percuter', b)
+        projete = re.search(r'(?:Le\s+Trõll\s+)?([^\n]+?)\s+\((\d+)\)\s+vous\s+a\s+lancé\s+sur\s+(.+?)\s+\((\d+)\)', b)
+        self.type = 'Percution'
+        if lance:
+            self.att_id, self.att_nom = self.owner_id, self.owner_nom
+            self.autre_nom, self.autre_id, self.def_nom, self.def_id = lance.groups()
+            jet = re.search(r'jet\s+de\s+Lancer\s+est\s+de\s*:\s*(\d+)', b)
+            self.att = jet.group(1) if jet else None
+            cible = re.search(r'Et\s+sur\s+[^\n]+?\(\d+\)\s*:\s*Vous\s+lui\s+avez\s+infligé\s+(\d+)', b)
+            self.deg, self.pdv, self.vie = (cible.group(1) if cible else None), None, None   # PV perdus par la cible : non donnés
+            proj = re.search(r'a\s+subi\s+(\d+)\s+points?\s+de\s+dégâts?\.?(?:\s*\n[^\n]*?ne\s+perdra\s+que\s+(\d+)\s+points?\s+de\s+vie)?', b)
+            if proj:
+                self.capa_effet = 'projectile PV -%s' % (proj.group(2) or proj.group(1))   # sans armure, les dégâts sont les PV perdus
+        elif percute:
+            self.att_nom, self.att_id, self.autre_nom, self.autre_id = percute.groups()
+            self.def_id, self.def_nom = self.owner_id, self.owner_nom
+        elif projete:
+            self.type = 'Projection'
+            self.att_nom, self.att_id, self.autre_nom, self.autre_id = projete.groups()
+            self.def_id, self.def_nom = self.owner_id, self.owner_nom
+        self.build()
+
     def build_prog2(self):
         body = self.mail_body or ''
         actions = []
