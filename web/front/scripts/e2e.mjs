@@ -27,6 +27,9 @@ const toast = async (page, text) => {
   await page.locator('.v-snackbar', { hasText: text }).first().waitFor({ timeout: 5000 })
 }
 
+// Données de la fausse API remises à neuf : un passage précédent a accepté l'invitation, créé une coterie…
+await fetch(BASE + '/api/mock/reset', { method: 'POST' })
+
 const page = await newPage()
 
 await step('Garde : /voliere sans session renvoie vers l\'accueil', async () => {

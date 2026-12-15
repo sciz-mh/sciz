@@ -1,6 +1,6 @@
 // Fausse API SCIZ pour le développement : `npm run dev:mock`.
 // Reproduit les routes et les formats de web/server.py avec les données inventées de mock/data.js.
-import { db, ME, TROLLS, MAISONNEE, OTHERS, troll, activeMembers, MOB_LIST, bestiaire, CALLS, httpDate, parisWall, maybeNewEvent } from './data.js'
+import { db, ME, TROLLS, MAISONNEE, OTHERS, troll, activeMembers, MOB_LIST, bestiaire, CALLS, httpDate, parisWall, maybeNewEvent, resetDb } from './data.js'
 
 const b64url = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')
 function fakeJwt (t) {
@@ -20,6 +20,7 @@ const isAdmin = (cid) => !!(myPartage(cid) && myPartage(cid).admin && !myPartage
 const entry = (p) => ({ partage: { ...p }, nom: troll(p.user_id)?.nom || '?', blason_uri: troll(p.user_id)?.blason_uri || null })
 
 const routes = [
+  ['POST', /^\/mock\/reset$/, () => { resetDb(); currentUser = ME; return [200, {}] }, { public: true }],
   ['GET', /^\/login$/, (req, res) => {
     currentUser = ME
     res.setHeader('Set-Cookie', `sciz_session=${fakeJwt(ME)}; Path=/; SameSite=Lax`)
