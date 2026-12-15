@@ -504,7 +504,7 @@ def admin_events(limit, last_time):
 @webapp.route('/api/admin/coteries', endpoint='admin_coteries', methods=('GET',))
 @admin_check
 def admin_coteries():
-    rows = sg.db.session.execute(text('select id, nom from sciz.coterie order by lower(nom)')).fetchall()
+    rows = sg.db.session.execute(text('select id, nom from sciz.coterie where grouped order by lower(nom)')).fetchall()
     return jsonify(coteries=[{'id': r[0], 'nom': r[1]} for r in rows]), 200
 
 @webapp.route('/api/events/<int:event_id>', endpoint='delete_user_event', methods=('DELETE',))
