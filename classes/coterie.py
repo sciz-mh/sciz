@@ -284,7 +284,7 @@ class Coterie(sg.sqlalchemybase):
                 e['troll_link'] = event.troll.link
             if isinstance(event, tresorEvent):
                 e['tresor_nom'] = event.str_nom_complet
-                e['tresor_link'] = event.tresor.link
+                e['tresor_link'] = event.tresor.link if event.tresor is not None else None   # minage raté, reniflement
             if isinstance(event, battleEvent):
                 e['att_blason_uri'] = event.att_being.blason_uri if event.att_being is not None else None
                 e['def_blason_uri'] = event.def_being.blason_uri if event.def_being is not None else None
