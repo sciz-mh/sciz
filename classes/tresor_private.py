@@ -34,9 +34,9 @@ class TresorPrivate(sg.sqlalchemybase):
     # Solidity
     # solidite = Column(String(50))
     # Weight (min)
-    # poids = Column(Integer)
+    poids = Column(String(50))
     # State
-    # etat = Column(String(50))
+    etat = Column(String(50))
     # Mithril ?
     mithril = Column(Boolean, default=False)
     # Effect

@@ -19,6 +19,8 @@ class cpEvent(Event):
 
     # Unique identifier
     id = Column(Integer, ForeignKey('event.id', ondelete='CASCADE'), primary_key=True)
+    # PA dépensés (« Cette action vous a coûté N PA »)
+    pa = Column(Integer)
     # Trap identifier
     piege_id = Column(Integer, ForeignKey('lieu_piege.id'), nullable=False)
     # Type (Glue / Feu)

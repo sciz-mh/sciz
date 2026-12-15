@@ -20,6 +20,11 @@ class tresorEvent(Event):
 
     # Unique identifier
     id = Column(Integer, ForeignKey('event.id', ondelete='CASCADE'), primary_key=True)
+    # PA dépensés (« Cette action vous a coûté N PA »)
+    pa = Column(Integer)
+    # État et poids du trésor (« Intact », « Une Plum' »…)
+    etat = Column(String(50))
+    poids = Column(String(50))
     # Treasure identifier
     tresor_id = Column(Integer, ForeignKey('tresor.id'), nullable=False)
     # Event type
@@ -65,6 +70,10 @@ class tresorEvent(Event):
     # Additional build logics
     def build(self):
         super().build()
+        # Grattage raté ou sans changement : pas de ligne « Le parchemin devient »
+        if self.type == 'Grattage' and getattr(self, 'effet', None) is None:
+            self.type = 'Grattage sans effet'
+            self.tresor_type = 'Parchemin'
         # Fix Bidouille
         if self.type == 'Bidouille':
             self.tresor_type = self.type
@@ -117,7 +126,7 @@ def upsert_tresor_private(mapper, connection, target):
     # Update the owner if any
     if target.pos_x is None: tresor_private.owner_id = target.owner_id
     # Update it from the tresorEvent
-    sg.copy_properties(target, tresor_private, ['nom', 'templates', 'mithril', 'effet', 'pos_x', 'pos_y', 'pos_n'], False)
+    sg.copy_properties(target, tresor_private, ['nom', 'templates', 'mithril', 'effet', 'etat', 'poids', 'pos_x', 'pos_y', 'pos_n'], False)
     tresor_private.last_event_update_at = target.time
     tresor_private.last_event_update_by = target.owner_id
     # Upsert it
@@ -126,4 +135,4 @@ def upsert_tresor_private(mapper, connection, target):
 
 @event.listens_for(tresorEvent, 'before_insert', propagate=True)
 def play(mapper, connection, target):
-    TrollPrivate.spend_pa(target.owner_id, 1)
+    TrollPrivate.spend_pa(target.owner_id, int(target.pa) if target.pa is not None else 1)   # coût du mail, sinon 1 PA

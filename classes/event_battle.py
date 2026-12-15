@@ -26,6 +26,8 @@ class battleEvent(Event):
 
     # Unique identifier
     id = Column(Integer, ForeignKey('event.id', ondelete='CASCADE'), primary_key=True)
+    # PA dépensés (« Cette action vous a coûté N PA »)
+    pa = Column(Integer)
     # Attacker ID
     att_id = Column(Integer, ForeignKey('being.id'))
     # Attacker name
@@ -613,7 +615,9 @@ def play(mapper, connection, target):
         at = sg.db.session.get(TrollPrivate, (target.att_id, target.owner_id))
         if at.pa is None:
             at.pa = 0
-        if capa is not None:
+        if target.pa is not None and not t.startswith('programmation'):
+            at.pa = max(0, int(at.pa) - int(target.pa))   # coût lu dans le mail
+        elif capa is not None:
             at.pa = max(0, int(at.pa) - int(capa.pa))
         elif 'normale' in t:
             at.pa = max(0, int(at.pa) - 4)

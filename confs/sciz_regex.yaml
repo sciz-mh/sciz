@@ -157,6 +157,7 @@ followerEvent:
 
 # Regexps for aaEvent
 aaEvent:
+  re_pa_depense: 'Cette\s+action\s+vous\s+a\s+co.t.\s+(?P<pa>\d+)\s+PA'
   re_niv: 'Niveau.*?(?P<niv>\d+)'
   re_pv: '.*Points de Vie.*(\(entre (?P<pdv_min>\d+) et (?P<pdv_max>\d+)\)|supérieure*s* à (?P<pdv_sup>\d+)|inférieure*s* à (?P<pdv_inf>\d+)|égal à (?P<pdv_eq>\d+)).*'
   re_blessure: '.*Blessure[^\d]*(?P<blessure>\d+).*'
@@ -169,6 +170,7 @@ aaEvent:
 
 # Regexps for cdmEvent
 cdmEvent:
+  re_pa_depense: 'Cette\s+action\s+vous\s+a\s+co.t.\s+(?P<pa>\d+)\s+PA'
   re_type: 'Famille du monstre\s+:\s+(?P<mob_race>.+)'
   re_niv: 'Niveau.*(\(entre (?P<niv_min>\d+) et (?P<niv_max>\d+)\)|supérieure?s? à (?P<niv_sup>\d+)|inférieure?s? à (?P<niv_inf>\d+)|égale?s? à (?P<niv_eq>\d+))'
   re_pv: '.*Points de Vie.*(\(entre (?P<pdv_min>\d+) et (?P<pdv_max>\d+)\)|supérieure?s? à (?P<pdv_sup>\d+)|inférieure?s? à (?P<pdv_inf>\d+)|égale?s? à (?P<pdv_eq>\d+)).*'
@@ -199,16 +201,19 @@ cdmEvent:
 
 # Regexps for tpEvent
 tpEvent:
+  re_pa_depense: 'Cette\s+action\s+vous\s+a\s+co.t.\s+(?P<pa>\d+)\s+PA'
   re_pos: '(?s)(créé un Portail de Téléportation \((?P<portail_id>\d+)\) en X\s*=\s*(?P<pos_x>\-?\d+)\s*\|\s*Y\s*=\s*(?P<pos_y>\-?\d+)\s*\|\s*N\s*=\s*(?P<pos_n>\-?\d+))'
   re_dst: '(?s)(conduit en : X\s*=\s*(?P<pos_x_dst>\-?\d+)\s*\|\s*Y\s*=\s*(?P<pos_y_dst>\-?\d+)\s*\|\s*N\s*=\s*(?P<pos_n_dst>\-?\d*))'
   re_disp: '(?s)(Erreur de calcul : X\s*=\s*(?P<pos_x_disp>(\-|\+)?\d+)\s*\|\s*Y\s*=\s*(?P<pos_y_disp>(\-|\+)?\d+)\s*\|\s*N\s*=\s*(?P<pos_n_disp>(\-|\+)?\d+))'
 
 # Regexps for cpEvent
 cpEvent:
+  re_pa_depense: 'Cette\s+action\s+vous\s+a\s+co.t.\s+(?P<pa>\d+)\s+PA'
   re_pose: '(?s)(un\s+Piège\s+à\s+(?P<piege_type>.+?)\s+\((?P<piege_id>\d+)\)\s+en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s*\|\s*Y\s*=\s*(?P<pos_y>\-?\d+)\s*\|\s*N\s*=\s*(?P<pos_n>\-?\d+)\s+dont\s+la\s+Maîtrise\s+Magique\s+est\s+de\s+(?P<piege_mm>\-?\d+))'
 
 # Regexps for champiEvent
 champiEvent:
+  re_pa_depense: 'Cette\s+action\s+vous\s+a\s+co.t.\s+(?P<pa>\d+)\s+PA'
   #re_idc_ramassage: '(reconnu le|cueillir? un) (c|C)hampignon( :)? (?P<nom>.+)\s+(?P<qualite>.+?)\s+\((?P<champi_id>\d+)\)'
   re_idc_ramassage: '(?i)(reconnu le|cueillir? un) (c|C)hampignon[\s:]+\[(?P<champi_id>\d+)\](\s+(?P<nom>.+)\s+(?P<qualite>(Acide|Salé|Sucré|Mielleux)))?'
   re_inconnu: 'cueillir? un (c|C)hampignon (i|I)nconnu \((?P<champi_id>\d+)\)'
@@ -217,15 +222,17 @@ champiEvent:
 
 # Regexps for tresorEvent
 tresorEvent:
+  re_pa_depense: 'Cette\s+action\s+vous\s+a\s+co.t.\s+(?P<pa>\d+)\s+PA'
   re_idt: 'le résultat suivant\s*:(\s*\[(?P<tresor_id>\d+)\])?\s*(?P<nom>[^\(\[\*]+?)(\s*(?P<mithril>en\sMithril))?(\s*(\(|\[)(?P<effet>[^\)\]]+)(\)|\]))?\n{1,}'
   re_idt_maudite: '(?s)(En identifiant ce parchemin tu viens de subir une (?P<nom>Malédiction))'
   re_idt_pos: 'en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s*,\s*Y\s*=\s*(?P<pos_y>\-?\d+)\s*,\s*N\s*=\s*(?P<pos_n>\-?\d+)'
-  re_grattage: 'parchemin\s+devient\s*:\s*\[(?P<tresor_id>\d+)\]\s*(?P<nom>[^|\n]+?)\s*\|\s*(?P<effet>[^\n]+)'
+  re_grattage: '(?m)parchemin\s+devient\s*:\s*\[(?P<tresor_id>\d+)\]\s*(?P<nom>[^|\n]+?)\s*\|\s*(?P<effet>[^\n]+?)\s*\|\s*(?P<etat>[^|\n]+?)\s*\|\s*(?P<poids>[^|\n]+?)\s*$'
   re_telek: 'avez (déplacé|ramassé)\s+:(\s*\[(?P<tresor_id>\d+)\])?\s*(?P<nom>[^\(\[\*]+?)(\s*(?P<mithril>en\sMithril))?(\s*(\(|\[)(?P<effet>[^\)\]]+)(\)|\]))?(\s*de\s+(?P<templates>Qualité\s+.+))?(en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s+et\s+Y\s*=\s*(?P<pos_y>\-?\d+))?\n{1,}'
   #re_telek_pos: 'en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s+et\s+Y\s*=\s*(?P<pos_y>\-?\d+)'
 
 # Regexps for every other events (kind of battle related)
 battleEvent:
+  re_pa_depense: 'Cette\s+action\s+vous\s+a\s+co.t.\s+(?P<pa>\d+)\s+PA'
   # Those have to be first in line, excludes are necessary for capa_dead logic
   re_att_sort_dead: '(?s)((?P<flag_resist>(sortilège a donc (un ?))(EFFET REDUIT)|(AUCUN EFFET))|(subit donc pleinement l''effet du sortilège))([^\n]+\n[^\n]+(?P<flag_dead_mult>a été tué))?([^\n]*?\n+?(?P<FLAG_EXCLUDE>(?P<capa_dead>A sa mort),\s+il\s+déclenche\s+:\s+(?P<capa_dead_desc>.+?)(\s*:\s*(?P<capa_dead_subdesc>[^\n\(]*\n?[^\n]+?))?((\s+.*?Elle a pour effet (?P<capa_dead_resist>REDUIT\s+)?: (?P<capa_dead_effet>.+?)\s+Pour une durée de (?P<capa_dead_tour>\d+) tour.*?\s+Seuil de Résistance.*?(?P<capa_dead_sr>\d+).*?\s+Jet de Résistance.*?(?P<capa_dead_resi>\d+).*?\s+.*?((EFFET REDUIT)|(AUCUN EFFET)|(subit donc pleinement)))|\n)))?'
   re_deg_dead: '(?s)((infligé|subi)\s+(?P<deg>\d+) points? de dégâts|Son effet est le suivant[^\n]+\n[^\n]+)([^\n]*\n[^\n]*(?P<flag_dead_mult>a été tué))?([^\n]*?\n+?(?P<FLAG_EXCLUDE>(?P<capa_dead>A sa mort),\s+il\s+déclenche\s+:\s+(?P<capa_dead_desc>.+?)(\s*:\s*(?P<capa_dead_subdesc>[^\n\(]*\n?[^\n]+?))?((\s+.*?Elle a pour effet (?P<capa_dead_resist>REDUIT\s+)?: (?P<capa_dead_effet>.+?)\s+Pour une durée de (?P<capa_dead_tour>\d+) tour.*?\s+Seuil de Résistance.*?(?P<capa_dead_sr>\d+).*?\s+Jet de Résistance.*?(?P<capa_dead_resi>\d+).*?\s+.*?((EFFET REDUIT)|(AUCUN EFFET)|(subit donc pleinement)))|\n)))?'

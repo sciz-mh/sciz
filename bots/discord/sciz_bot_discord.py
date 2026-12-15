@@ -123,8 +123,8 @@ def fiche_embed(md_head, text):
     le reste masqué (spoiler Discord, révélé d'un clic). Discord n'a pas de section dépliable."""
     lines = [l.strip() for l in text.split('\n') if l.strip()]
     embed = discord.Embed(description=md_head[:4000], colour=COLOR_FICHE)
-    px = re.search(r'\s*\((PX [-+]?\d+)\)\s*$', lines[-1]) if lines else None
-    if px:   # PX ajoutés en fin de dernière ligne par le format
+    px = re.search(r'\s*\(((?:PA \d+ )?PX [-+]?\d+)\)\s*$', lines[-1]) if lines else None
+    if px:   # PA et PX ajoutés en fin de dernière ligne par le format
         lines[-1] = lines[-1][:px.start()]
         embed.set_footer(text=px.group(1))
     details = []
