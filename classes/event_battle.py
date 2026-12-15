@@ -615,6 +615,11 @@ def play(mapper, connection, target):
     # Attacker is a troll
     if target.att_id is not None and not Being.is_mob(target.att_id):
         at = sg.db.session.get(TrollPrivate, (target.att_id, target.owner_id))
+        # Événement plus ancien que la fiche (mail retraité) : le bloc complète l'événement, mais sur une copie jetable
+        stale = at.is_stale(target.time)
+        if stale:
+            at = TrollPrivate(troll_id=at.troll_id, viewer_id=at.viewer_id, pa=at.pa, pdv=at.pdv, fatigue=at.fatigue,
+                              base_mm_min=at.base_mm_min, base_mm_max=at.base_mm_max)
         if at.pa is None:
             at.pa = 0
         if target.pa is not None and not t.startswith('programmation'):
@@ -673,7 +678,8 @@ def play(mapper, connection, target):
             match = re.search('DLA (.+)', target.capa_effet)
             if match is not None:
                 at.next_dla = datetime.datetime.strptime(match.group(1), '%d/%m/%Y  %H:%M:%S')
-        sg.db.upsert(at)
+        if not stale:
+            sg.db.upsert(at)
     # Defenser is a troll
     if target.def_id is not None and not Being.is_mob(target.def_id):
         dt = sg.db.session.get(TrollPrivate, (target.def_id, target.owner_id))

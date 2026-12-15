@@ -128,4 +128,4 @@ def upsert_troll_private(mapper, connection, target):
 
 @event.listens_for(aaEvent, 'before_insert', propagate=True)
 def play(mapper, connection, target):
-    TrollPrivate.spend_pa(target.owner_id, int(target.pa) if target.pa is not None else 1)   # coût du mail, sinon 1 PA
+    TrollPrivate.spend_pa(target.owner_id, int(target.pa) if target.pa is not None else 1, target.time)   # coût du mail, sinon 1 PA

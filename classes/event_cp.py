@@ -84,4 +84,4 @@ def upsert_troll_private(mapper, connection, target):
 
 @event.listens_for(cpEvent, 'before_insert', propagate=True)
 def spend_pa(mapper, connection, target):
-    TrollPrivate.spend_pa(target.owner_id, 4)
+    TrollPrivate.spend_pa(target.owner_id, 4, target.time)

@@ -148,9 +148,10 @@ def upsert_tresor_private(mapper, connection, target):
 
 @event.listens_for(tresorEvent, 'before_insert', propagate=True)
 def play(mapper, connection, target):
-    TrollPrivate.spend_pa(target.owner_id, int(target.pa) if target.pa is not None else 1)   # coût du mail, sinon 1 PA
-    if target.type == 'Mélange explosé' and getattr(target, 'degats', None) is not None:
+    TrollPrivate.spend_pa(target.owner_id, int(target.pa) if target.pa is not None else 1, target.time)   # coût du mail, sinon 1 PA
+    degats = re.match(r'PV -(\d+)$', target.effet or '') if target.type == 'Mélange explosé' else None
+    if degats is not None:   # depuis effet : degats, posé par build(), ne survit pas au merge
         t = sg.db.session.get(TrollPrivate, (target.owner_id, target.owner_id))
-        if t is not None and t.pdv is not None:
-            t.pdv = max(0, int(t.pdv) - int(target.degats))
+        if t is not None and t.pdv is not None and not t.is_stale(target.time):
+            t.pdv = max(0, int(t.pdv) - int(degats.group(1)))
             sg.db.upsert(t)

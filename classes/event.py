@@ -101,8 +101,12 @@ def upsert_event_owner(mapper, connection, target):
 
 @event.listens_for(Event, 'before_insert', propagate=True)
 def mark_tresors_detruits(mapper, connection, target):
-    # Trésors consommés par l'action (ingrédients, composants, encre…), lus par lire_objets
-    for tid in getattr(target, 'tresors_detruits', ()):
+    # Trésors consommés par l'action (ingrédients, encre…). Relu depuis mail_body : l'enregistrement par merge
+    # crée une nouvelle instance, sans les attributs posés par build(). objets n'est rempli que pour l'artisanat.
+    if target.objets is None:
+        return
+    target.lire_objets(target.mail_body)
+    for tid in target.tresors_detruits:
         tresor = sg.db.session.get(Tresor, tid) or Tresor(id=tid)
         tresor.destroyed = True
         sg.db.upsert(tresor)
