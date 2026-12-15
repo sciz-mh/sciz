@@ -109,7 +109,7 @@ export function getEvents (coterieId, { limit = 30, offset = 0, lastTime = 0, re
 }
 export const deleteEvent = (id) => del('/events/' + id)
 
-// Administration (le serveur refuse tout autre trõll que le créateur et sa maisonnée)
+// Administration (le serveur refuse tout autre trõll que le créateur)
 export const getAdminStats = ({ gran, debut, types = [] }) => {
   const q = new URLSearchParams([['gran', gran], ['debut', debut], ...types.map((t) => ['type', t])])
   return get('/admin/stats?' + q)

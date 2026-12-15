@@ -1,7 +1,7 @@
 <template>
   <div class="page admin">
     <h1 class="page-title">Administration</h1>
-    <div class="page-subtitle mb-4">Statistiques et flux de toutes les notifications, toutes coteries confondues. Réservé au créateur et à sa maisonnée.</div>
+    <div class="page-subtitle mb-4">Statistiques et flux de toutes les notifications, toutes coteries confondues. Réservé au créateur de SCIZ.</div>
 
     <v-alert v-if="error" type="error" variant="tonal" class="mb-4">{{ error }}</v-alert>
 

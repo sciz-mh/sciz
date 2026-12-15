@@ -147,15 +147,10 @@ def hook_jwt_check(view_function):
         return view_function(*args, **kwargs)
     return wrapper
 
-ADMIN_TROLL_ID = 104126   # créateur de SCIZ : lui et les trõlls de sa maisonnée ont la page d'administration
+ADMIN_TROLL_ID = 104126   # créateur de SCIZ : seul à avoir la page d'administration (pas sa maisonnée)
 
 def is_admin(user_id):
-    if user_id is None:
-        return False
-    if int(user_id) == ADMIN_TROLL_ID:
-        return True
-    admin, me = sg.db.session.get(Troll, ADMIN_TROLL_ID), sg.db.session.get(Troll, int(user_id))
-    return admin is not None and me is not None and admin.maisonnee_id is not None and me.maisonnee_id == admin.maisonnee_id
+    return user_id is not None and int(user_id) == ADMIN_TROLL_ID
 
 def admin_check(view_function):
     @wraps(view_function)
@@ -520,7 +515,7 @@ def get_user_events(coterie_id, limit, offset, last_time):
         return jsonify(events=coterie.get_events(min(limit, 100), offset, abs(last_time), 'revert' in request.url_rule.rule, types, get_jwt_identity())), 200
     return jsonify(message='Autorisation requise'), 401
 
-# ADMINISTRATION (créateur et sa maisonnée seulement)
+# ADMINISTRATION (créateur seulement)
 @webapp.route('/api/admin/stats', endpoint='admin_stats', methods=('GET',))
 @admin_check
 def admin_stats():
