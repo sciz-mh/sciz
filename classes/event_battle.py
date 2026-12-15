@@ -167,13 +167,13 @@ class battleEvent(Event):
 
     @property
     def projectile_texte(self):
-        """Mail du lanceur, après les PV de la cible : « (projeté DEG 43 ARM 16) PV -38 (projectile DEG 47 ARM 9) ».
+        """Mail du lanceur, après les PV de la cible : « (cible DEG 43 ARM 16) PV -38 (projeté DEG 47 ARM 9) ».
         capa_effet porte ce que subit la créature lancée : « PV -38 | DEG 47 | ARM 9 »."""
         if not self.lanceur_percution or not self.capa_effet:
             return None
         pv, *reste = self.capa_effet.split(' | ')
-        cible = ['projeté'] + ['%s %s' % (n, v) for n, v in (('DEG', self.deg), ('ARM', self.arm)) if v is not None]
-        return '(%s) %s (%s)' % (' '.join(cible), pv, ' '.join(['projectile'] + reste))
+        cible = ['cible'] + ['%s %s' % (n, v) for n, v in (('DEG', self.deg), ('ARM', self.arm)) if v is not None]
+        return '(%s) %s (%s)' % (' '.join(cible), pv, ' '.join(['projeté'] + reste))
 
     # Déjà donnés par projectile_texte dans le mail du lanceur
     @property
