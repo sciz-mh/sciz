@@ -315,6 +315,8 @@ battleEvent:
   re_ca_bis: '(?s)(contre-attaqué\s+(?P<def_nom>.+?)\s+\((?P<def_id>\d+)\))'
   re_balayage_subi: '\n\s*(?P<att_nom>[^\n]+?)\s+\((?P<att_id>\d+)\)\s+vous\s+a\s+balayé'
   re_abordement_subi: '\n\s*(?P<att_nom>[^\n]+?)\s+\((?P<att_id>\d+)\)\s+vous\s+a\s+sauté'
+  re_paralysie: 'malus\s+dû\s+à\s+la\s+paralysie\s+de\s+(?P<paralysie>\d+\s*D\d+)\s+min\s+pour\s+ses\s+(?P<paralysie_tours>\w+)\s+prochains?\s+tours?'
+  re_mortifie: '\(\d+\)\s+a\s+été\s+(?P<capa_effet>mortifiée?)'
   re_roulade_pos: 'Roulade\s+réussie,\s+vous\s+vous\s+retrouvez\s+en\s+X\s*=\s*(?P<pos_x>-?\d+)\s*[,|]\s*Y\s*=\s*(?P<pos_y>-?\d+)\s*[,|]\s*N\s*=\s*(?P<pos_n>-?\d+)'
   #re_att_balayage: '(?s)(avez\s+balayé\s+le\s+(Monstre|Tr.ll)\s+(?P<def_nom>.+?)\s+\((?P<def_id>\d+)\))'
   #re_def_balayage: '(?s)(Tr.ll\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)\s+(l''|vous\s+)a\s+balayé)'

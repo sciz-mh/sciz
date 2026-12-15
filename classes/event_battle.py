@@ -225,6 +225,10 @@ class battleEvent(Event):
         # Fix att/def_being
         fix_id = self.follower_id if hasattr(self, 'follower_id') else self.owner_id
         fix_nom = self.follower_nom if hasattr(self, 'follower_nom') else self.owner_nom
+        # Paralysie : « malus dû à la paralysie de 142D3 min pour ses deux prochains tours »
+        if getattr(self, 'paralysie', None):
+            self.capa_effet = 'TOUR +%s min' % re.sub(r'\s+', '', self.paralysie)
+            self.capa_tour = {'un': 1, 'deux': 2, 'trois': 3, 'quatre': 4, 'cinq': 5}.get(str(self.paralysie_tours).lower(), getattr(self, 'capa_tour', None))
         if getattr(self, 'piege_soi', None):   # « - Vous avez été victime du piège » : le poseur, victime de son propre piège
             self.att_id, self.att_nom = self.def_id, self.def_nom = fix_id, fix_nom
         if self.att_id is None and self.def_id is None:
