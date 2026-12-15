@@ -619,7 +619,8 @@ def upsert_privates(mapper, connection, target):
 # Combats au contact (même case) : attaquant et cible partagent leur position
 # Actions d'un trõll sur une cible de sa case (pas le Projectile magique ni les attaques à distance)
 CONTACT = ('Attaquer', 'Attaque précise', 'Coup de butoir', 'Botte secrète', 'Frénésie', 'Rotobaffe', 'Fracassage',
-           'Balayage', 'Vampirisme', 'Siphon des âmes', 'Griffe du sorcier', 'Rafale', 'Explosion')
+           'Balayage', 'Vampirisme', 'Siphon des âmes', 'Griffe du sorcier', 'Rafale', 'Explosion', 'Hypnotisme',
+           'Faiblesse passagère', "Sortilège d'obsidienne", 'Paralysie', 'Concassage', 'Contre-attaqu', 'Roulade')
 # Actions où le trõll arrive sur la case de sa cible (niveau compris, l'Abordement pouvant descendre d'un niveau)
 ARRIVEE = ('Charge', 'Abordement')
 
@@ -627,6 +628,15 @@ ARRIVEE = ('Charge', 'Abordement')
 def _private(being_id, viewer_id):
     cls, key = (MobPrivate, 'mob_id') if Mob.is_mob(being_id) else (TrollPrivate, 'troll_id')
     return sg.db.session.get(cls, (being_id, viewer_id)) or cls(**{key: being_id, 'viewer_id': viewer_id})
+
+
+def _sync(a, b, with_):
+    # même case : la position la plus récente des deux donne celle de l'autre, avec sa date
+    # (une date sans position, comme celle d'un appel SP4, ne compte pas)
+    quand = lambda p: p.last_seen_at if p.pos_x is not None and p.last_seen_at is not None else datetime.datetime.min
+    src, dst = (a, b) if quand(a) >= quand(b) else (b, a)
+    if quand(src) > quand(dst):
+        _place(dst, (src.pos_x, src.pos_y, src.pos_n), src.last_seen_at, src.last_seen_by, with_)
 
 
 def _place(p, pos, at, by, with_):
@@ -642,25 +652,33 @@ def deduce_positions(mapper, connection, target):
         # victime d'un piège : sur la case du piège au moment du déclenchement
         if target.def_id is not None and target.pos_x is not None:
             p = _private(target.def_id, target.owner_id)
-            if p.last_seen_at is None or p.last_seen_at < target.time:
+            if p.pos_x is None or p.last_seen_at is None or p.last_seen_at < target.time:
                 _place(p, (target.pos_x, target.pos_y, target.pos_n), target.time, target.owner_id, 'Piège')
         return
-    # trõll qui agit sur un monstre ou un autre trõll
-    if target.att_id is None or target.def_id is None or Mob.is_mob(target.att_id) or 'distance' in t.lower():
+    if target.att_id is None or target.def_id is None or 'programm' in t.lower() or 'distance' in t.lower():
         return
     a, d = _private(target.att_id, target.owner_id), _private(target.def_id, target.owner_id)
+    # interposition exécutée : celui qui s'interpose (défenseur) finit sur la case de la cible défendue
+    if target.autre_id is not None:
+        _sync(d, _private(target.autre_id, target.owner_id), 'Interposition')
+    # attaque parée : la Parade ne se fait qu'au contact, même face à un monstre
+    if target.par is not None:
+        _sync(a, d, 'Combat')
+        return
+    # sinon, un trõll qui agit sur un monstre ou un autre trõll (un monstre peut attaquer à distance sans que le mail le dise)
+    if Mob.is_mob(target.att_id):
+        return
     if t.startswith(ARRIVEE):
         # sa position d'avant ne vaut plus : il est sur la case de sa cible au moment de l'action
-        if d.pos_x is not None and (a.last_seen_at is None or a.last_seen_at < target.time):
+        if d.pos_x is not None and (a.pos_x is None or a.last_seen_at is None or a.last_seen_at < target.time):
             _place(a, (d.pos_x, d.pos_y, d.pos_n), target.time, target.owner_id, t.split()[0])
         return
     if not t.startswith(CONTACT):
         return
-    # la position la plus récente des deux donne celle de l'autre
-    src, dst = (a, d) if (a.last_seen_at or datetime.datetime.min) >= (d.last_seen_at or datetime.datetime.min) else (d, a)
-    if src.pos_x is None or src.last_seen_at is None or (dst.last_seen_at is not None and dst.last_seen_at >= src.last_seen_at):
-        return
-    _place(dst, (src.pos_x, src.pos_y, src.pos_n), src.last_seen_at, src.last_seen_by, 'Combat')
+    _sync(a, d, 'Combat')
+    # Roulade : lancée depuis la case de la cible, elle fait quitter cette case ; le mail donne la case d'arrivée
+    if t.startswith('Roulade') and target.pos_x is not None and (a.pos_x is None or a.last_seen_at is None or a.last_seen_at < target.time):
+        _place(a, (target.pos_x, target.pos_y, target.pos_n), target.time, target.owner_id, 'Roulade')
 
 
 @event.listens_for(battleEvent, 'before_insert')
