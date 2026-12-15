@@ -211,9 +211,5 @@ confs/exploitation/
 # Nouveau front (web/front) : src/lib n'est pas un dossier de build Python
 !web/front/src/lib/
 
-# Sauvegardes et fichiers de déploiement sur le serveur
-bots/discord/backup-*/
-web/dist-public.old-*/
-web/dist-public.refonte/
 # Fichier de redémarrage Passenger (/sciz/tmp/restart.txt)
 /tmp/
