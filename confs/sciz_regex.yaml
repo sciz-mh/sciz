@@ -49,6 +49,7 @@ subjects:
   tresorEvent_idt: '(?P<type>Identification des (t|T)résors)\s*:\s*(\[(?P<tresor_id>\d+)\]\s+)?(?P<tresor_type>.+)'
   tresorEvent_telek: '(?P<type>Télékinésie)(\s*-\s*(\[(?P<tresor_id>\d+)\]\s+)?(?P<tresor_type>.+))?'
   tresorEvent_melange: '(?P<type>Mélange Magique)'
+  tresorEvent_pierre: 'Travail\s+de\s+la\s+Pierre\s*\((?P<type>Renifler|Miner|Tailler)\)'   # Renifler un filon, Miner, Tailler
   tresorEvent_concassage: '(?P<type>Concassage)\s+de\s+\[(?P<tresor_id>\d+)\]\s+(?P<nom>.+)'
   tresorEvent_grattage: '(?P<type>Grattage)\s+sur\s+le\s+parchemin\s+\((?P<tresor_id>\d+)\)'
   tresorEvent_bidouille: '(?P<type>Bidouille)\s+sur\s+(\[(?P<tresor_id>\d+)\]\s+)?(\[(?P<tresor_type>Bidouille)\]\s+)?(?P<nom>.+)'
@@ -59,6 +60,8 @@ subjects:
   battleEvent_percussion: '(?i)(?P<type>Percution).* d'''
   battleEvent_sort: '(?s)Sortilège(\s*sur\s*Suivant)?\s*:\s*(?P<type>.+?)(\s+en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s*,\s*Y\s*=\s*(?P<pos_y>\-?\d+)\s*,\s*N\s*=\s*(?P<pos_n>\-?\d+))?($|\s+lancé\s+par\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)|\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\))'
   battleEvent_sort_cible: '(?s)Sortilège\s+sur\s+(?P<def_nom>.+?)\s+\((?P<def_id>\d+)\)\s*:\s*(?P<type>.+?)(?:\s+(?P<flag_resist>résisté))?\s+lancé\s+par\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'
+  battleEvent_invention_cible: '(?s)Invention\s+extraordinaire\s+sur\s+(?P<def_nom>.+?)\s+\((?P<def_id>\d+)\)\s*:\s*(?P<type>.+?)(?:\s+(?P<flag_resist>résisté))?\s+lancé\s+par\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'   # sort d'un objet (Explosion, Flash Aveuglant)
+  battleEvent_invention: '(?s)Invention\s+extraordinaire\s*:\s*(?P<type>.+?)(?:\s+(?P<flag_resist>résisté))?\s+lancé\s+par\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'
   battleEvent_sort_suivant: '(?s)Sortilège\s+sur\s+Suivant\s*:\s*(?P<type>.+?)\s+lancé\s+par\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'
   battleEvent_pouvoir: '(?s)pouvoir \"(?P<type>.+)\"\s+d''(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'
   battleEvent_pouvoir_alt: '(?s)pouvoir du monstre n°(?P<att_id>\d+)\s+\((?P<att_nom>.+)\)'
@@ -249,6 +252,11 @@ tresorEvent:
   re_grattage: '(?m)parchemin\s+devient\s*:\s*\[(?P<tresor_id>\d+)\]\s*(?P<nom>[^|\n]+?)\s*\|\s*(?P<effet>[^\n]+?)\s*\|\s*(?P<etat>[^|\n]+?)\s*\|\s*(?P<poids>[^|\n]+?)\s*$'
   re_melange: '(?m)beau\s+m.lange\s*:\s*-\s*\[(?P<tresor_id>\d+)\]\s*(?P<nom>[^\n]+?)(?:\s+-\s+(?P<effet>[^\n]+?))?\s*$'
   re_concassage: 'Recyclé\s+en\s+(?P<effet>\d+)\s+de\s+(?P<materiau>[^\s(]+)(?:\s+\((?:entassage\s+avec\s+le\s+matériau\s+)?(?P<materiau_id>\d+)\))?'
+  re_pierre_trace: 'retrouvé\s+la\s+trace\s+d.un\s+filon\s+de\s+(?P<nom>[^.\n]+?)\.\s*Il\s+se\s+trouve\s+(?P<effet>[^\t\n]+?)\s*(?:\t|\n|$)'
+  re_pierre_aucun: 'Aucun\s+filon\s+de\s+(?P<nom>[^\n]+?)\s+n.est\s+à\s+votre\s+portée'
+  re_pierre_extrait: 'Vous\s+sortez\s+du\s+sol\s+une?\s+\[(?P<tresor_id>\d+)\]\s+(?P<nom>[^(\n]+?)\s+\((?P<effet>\d+\s+unités?)\)'
+  re_pierre_taille: 'Vous\s+taillez\s+à\s+partir\s+du\s+matériau\s+brut,\s*une?\s+\[(?P<tresor_id>\d+)\]\s+(?P<nom>[^(\n]+?)\s+\((?P<effet>\d+\s+unités?)\)'
+  re_pierre_casse: '(?s)se\s+casse\s+sous\s+vos\s+doigts.*?Un\s+morceau\s+\(unité\(s\)\s+(?P<morceau>\d+)\)'   # Tailler raté
   re_melange_explosion: 'BOU+M\s*!.*?occasionn.\s+(?P<degats>\d+)\s+points?\s+de\s+d.g.ts'
   re_telek: 'avez (déplacé|ramassé)\s+:(\s*\[(?P<tresor_id>\d+)\])?\s*(?P<nom>[^\(\[\*]+?)(\s*(?P<mithril>en\sMithril))?(\s*(\(|\[)(?P<effet>[^\)\]]+)(\)|\]))?(\s*de\s+(?P<templates>Qualité\s+.+))?(en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s+et\s+Y\s*=\s*(?P<pos_y>\-?\d+))?\n{1,}'
   #re_telek_pos: 'en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s+et\s+Y\s*=\s*(?P<pos_y>\-?\d+)'

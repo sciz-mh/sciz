@@ -60,6 +60,8 @@ Abréviations:
   "Dégâts :": 'DEG :'
   "Régénération :": 'REG :'
   "Vue :": 'VUE :'
+  "Att :": 'ATT :'   # forme courte des mails de Flash Aveuglant
+  "Esq :": 'ESQ :'
   "Armure :": 'ARM :'
   "Points de Vie :": 'PV :'
   "Point de Vie :": 'PV :'

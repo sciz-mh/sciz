@@ -90,6 +90,15 @@ class tresorEvent(Event):
         if self.type == 'Grattage' and getattr(self, 'effet', None) is None:
             self.type = 'Grattage sans effet'
             self.tresor_type = 'Parchemin'
+        # Travail de la Pierre : Renifler (trace d'un filon, sans trésor), Miner (minerai extrait), Tailler (matériau taillé)
+        if self.type == 'Renifler' and getattr(self, 'nom', None):
+            self.effet = 'filon ' + self.effet if getattr(self, 'effet', None) else 'aucun filon à portée'
+        if self.type == 'Miner' and getattr(self, 'tresor_id', None) is None:
+            self.type = 'Miner sans résultat'
+        if self.type == 'Tailler' and getattr(self, 'tresor_id', None) is None:
+            self.type = 'Tailler raté'   # le matériau se casse
+            if getattr(self, 'morceau', None):
+                self.effet = 'morceau de %s unités récupérable' % self.morceau
         # Fix Bidouille
         if self.type == 'Bidouille':
             self.tresor_type = self.type
@@ -130,6 +139,8 @@ class tresorEvent(Event):
 # SQLALCHEMY LISTENERS (same listener types executed in order)
 @event.listens_for(tresorEvent, 'before_insert')
 def upsert_targeted_tresor(mapper, connection, target):
+    if target.tresor_id is None:
+        return   # Renifler, Miner sans résultat, mélange explosé sans ingrédient lu : aucun trésor
     tresor = sg.db.session.get(Tresor, target.tresor_id)
     if tresor is None:
         tresor = Tresor(id=target.tresor_id, type=target.tresor_type)
@@ -138,8 +149,8 @@ def upsert_targeted_tresor(mapper, connection, target):
 
 @event.listens_for(tresorEvent, 'after_insert')
 def upsert_tresor_private(mapper, connection, target):
-    if target.type == 'Mélange explosé':
-        return   # l'ingrédient est détruit : « PV -N » n'est pas son effet
+    if target.type == 'Mélange explosé' or target.tresor_id is None:
+        return   # ingrédient détruit (« PV -N » n'est pas son effet), ou pas de trésor
     # Get or create the TresorPrivate
     tresor_private = sg.db.session.get(TresorPrivate, (target.tresor_id, target.owner_id))
     if tresor_private is None: tresor_private = TresorPrivate(tresor_id=target.tresor_id, viewer_id=target.owner_id)

@@ -46,16 +46,18 @@
         <v-icon :icon="prefs.compact ? mdiViewAgendaOutline : mdiViewHeadline" />
         <v-tooltip activator="parent">{{ prefs.compact ? 'Affichage confortable' : 'Affichage compact' }}</v-tooltip>
       </v-btn>
+      <v-btn icon variant="text" aria-label="Actualiser maintenant" :loading="refreshing" @click="reload">
+        <v-icon :icon="mdiRefresh" />
+        <v-tooltip activator="parent">Actualiser maintenant</v-tooltip>
+      </v-btn>
       <v-menu location="bottom end">
         <template #activator="{ props: p }">
-          <v-btn v-bind="p" icon variant="text" :aria-label="refreshLabel" :loading="refreshing" :color="prefs.refreshSec ? 'primary' : undefined">
-            <v-icon :icon="mdiRefresh" />
+          <v-btn v-bind="p" icon variant="text" :aria-label="refreshLabel" :color="prefs.refreshSec ? 'primary' : undefined">
+            <v-icon :icon="mdiTimerOutline" />
             <v-tooltip activator="parent">{{ refreshLabel }}</v-tooltip>
           </v-btn>
         </template>
         <v-list density="compact" class="card-outlined">
-          <v-list-item title="Actualiser maintenant" @click="reload" />
-          <v-divider />
           <v-list-subheader>Actualisation automatique (page au premier plan)</v-list-subheader>
           <v-list-item v-for="o in REFRESH_OPTIONS" :key="o.sec" :title="o.label" :active="prefs.refreshSec === o.sec" @click="prefs.refreshSec = o.sec" />
         </v-list>
@@ -184,7 +186,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useDisplay } from 'vuetify'
 import {
-  mdiMagnify, mdiCalendarClock, mdiRefresh, mdiClose, mdiArrowUp, mdiHistory, mdiWifiOff, mdiBat,
+  mdiMagnify, mdiCalendarClock, mdiRefresh, mdiTimerOutline, mdiClose, mdiArrowUp, mdiHistory, mdiWifiOff, mdiBat,
   mdiEmailOutline, mdiContentCopy, mdiViewHeadline, mdiViewAgendaOutline,
 } from '@mdi/js'
 import CoterieSelect from '../components/CoterieSelect.vue'
