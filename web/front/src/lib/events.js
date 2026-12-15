@@ -214,7 +214,7 @@ const SPECS = {
     stats: [
       ['PA', val(e.pa)],
       ['PV', isNum(e.pdv) ? (isNum(e.pv_max) ? `${e.pdv} / ${e.pv_max}` : String(e.pdv)) : null],
-      ['Concentration', val(e.concentration)],
+      ['Concentration', isNum(e.concentration) ? `${e.concentration} %` : null],
     ],
     facts: [
       ['Prochaine DLA', val(e.next_dla)],

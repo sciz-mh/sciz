@@ -887,7 +887,7 @@ TrollPrivate:
     BONUS_CONC:
       Préfixe: ''
       Attribut: '{sg.str_phy_mag(o.bonus_concentration_phy, o.bonus_concentration_mag)}'
-      Suffixe: ''
+      Suffixe: '%'
     PDV:
       Préfixe: 'PdV : '
       Attribut: '{sg.str_min_max(o.base_pdv_min, o.base_pdv_max)}'

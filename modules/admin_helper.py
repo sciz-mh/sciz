@@ -159,10 +159,11 @@ class AdminHelper:
         last_vacuum = None
         while True:
             now = datetime.datetime.now()
-            if last_mail_purge is None or (now - last_mail_purge).total_seconds() >= self.mailRetention * 60:
+            if now.hour == 4 and (last_mail_purge is None or last_mail_purge.date() != now.date()):   # une fois par nuit
                 users = sg.db.session.query(User).all()
                 for user in users:
                     sg.wk.purge(user, 'archive')
+                last_mail_purge = now
             if (last_vacuum is None or (now - last_vacuum).total_seconds() >= 36000) and now.hour == 9:
                 sg.db.session.execute(sql.text("delete from event_cp where piege_id in (select id from lieu_piege lp where lp.creation_datetime < (now() - interval '12' month))"))
                 sg.db.session.execute(sql.text("delete from lieu where id in (select id from lieu_piege lp where lp.creation_datetime < (now() - interval '12' month))"))
