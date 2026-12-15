@@ -167,16 +167,37 @@ class battleEvent(Event):
 
     @property
     def projectile_texte(self):
-        """Mail du lanceur : PV perdus par la créature lancée (capa_effet), après ceux de la cible."""
-        return '(projeté) %s (projectile)' % self.capa_effet.split(' | ')[0] if self.lanceur_percution and self.capa_effet else None
+        """Mail du lanceur, après les PV de la cible : « (projeté DEG 43 ARM 16) PV -38 (projectile DEG 47 ARM 9) ».
+        capa_effet porte ce que subit la créature lancée : « PV -38 | DEG 47 | ARM 9 »."""
+        if not self.lanceur_percution or not self.capa_effet:
+            return None
+        pv, *reste = self.capa_effet.split(' | ')
+        cible = ['projeté'] + ['%s %s' % (n, v) for n, v in (('DEG', self.deg), ('ARM', self.arm)) if v is not None]
+        return '(%s) %s (%s)' % (' '.join(cible), pv, ' '.join(['projectile'] + reste))
+
+    # Déjà donnés par projectile_texte dans le mail du lanceur
+    @property
+    def deg_texte(self):
+        return None if self.projectile_texte else self.deg
 
     @property
     def arm_texte(self):
-        """Mail du lanceur : armure de la cible, puis de la créature lancée (capa_effet « PV -38 | ARM 9 »)."""
-        if not self.lanceur_percution:
-            return self.arm
-        proj = re.search(r'\| ARM (\d+)', self.capa_effet or '')
-        return ' ARM '.join(t for t in ('%s projeté' % self.arm if self.arm else None, '%s projectile' % proj.group(1) if proj else None) if t) or None
+        return None if self.projectile_texte else self.arm
+
+    def cout_pa(self, capa):
+        """Coût de l'action quand le mail ne le dit pas (mails d'attaque) ; None si l'action est payée ailleurs."""
+        t, sujet, corps = (self.type or '').lower(), self.mail_subject or '', self.mail_body or ''
+        if self.att_id is None or self.att_id != self.owner_id or not re.search(r'\]\s*(Attaquant|Compétence\s*:)', sujet):
+            return None   # effet reçu, piège déclenché…
+        if t.startswith(('contre-attaqu', 'percution', 'programmation')):
+            return None   # payés à la programmation, ou par la Saisie
+        if re.search(r'Votre\s+(?!première)\S+\s+Attaque\s*Vous', corps):
+            return None   # 2e attaque et suivantes (Frénésie, Rotobaffe) : payées avec la première
+        if t == 'attaquer':
+            return 4
+        nom = {'saisie': 'Lancer de Créatures', 'charge': 'Charger'}.get(t)
+        capa = MetaCapa.find_by_name(nom) if nom else capa
+        return capa.pa if capa is not None else None
 
     @hybrid_property
     def esquive(self):
@@ -476,7 +497,8 @@ class battleEvent(Event):
             proj = re.search(r'a\s+subi\s+(\d+)\s+points?\s+de\s+dégâts?\.?(?:\s*\n[^\n]*?ne\s+perdra\s+que\s+(\d+)\s+points?\s+de\s+vie)?', b)
             if proj:
                 deg, pv = proj.groups()
-                self.capa_effet = 'PV -%s | ARM %d' % (pv, int(deg) - int(pv)) if pv else 'PV -' + deg   # sans armure, les dégâts sont les PV perdus
+                # sans armure, les dégâts sont les PV perdus
+                self.capa_effet = 'PV -%s | DEG %s' % (pv or deg, deg) + (' | ARM %d' % (int(deg) - int(pv)) if pv else '')
         elif percute:
             self.att_nom, self.att_id, self.autre_nom, self.autre_id = percute.groups()
             self.att_nom, self.autre_nom = nettoie(self.att_nom), nettoie(self.autre_nom)
@@ -776,6 +798,9 @@ def play(mapper, connection, target):
     capa = None if t.startswith('programmation') else MetaCapa.find_by_name(target.type)
     if capa is not None:
         target.capa_meta_id = capa.id
+    du_mail = target.pa is not None
+    if not du_mail:
+        target.pa = target.cout_pa(capa)
     # Attacker is a troll
     if target.att_id is not None and not Being.is_mob(target.att_id):
         at = sg.db.session.get(TrollPrivate, (target.att_id, target.owner_id))
@@ -787,12 +812,14 @@ def play(mapper, connection, target):
         if at.pa is None:
             at.pa = 0
         if target.pa is not None and not t.startswith('programmation'):
-            at.pa = max(0, int(at.pa) - int(target.pa))   # coût lu dans le mail
+            at.pa = max(0, int(at.pa) - int(target.pa))   # coût lu dans le mail, sinon celui de la compétence
+        elif target.att_id == target.owner_id:
+            pass   # son propre mail, sans coût : action déjà payée (contre-attaque, effet sur une cible…)
         elif capa is not None:
             at.pa = max(0, int(at.pa) - int(capa.pa))
         elif 'normale' in t:
             at.pa = max(0, int(at.pa) - 4)
-        if 'propulsion réussie' in t:
+        if 'propulsion réussie' in t and not du_mail:
             at.pa += 1
         if target.blessure is not None and at.pdv is not None and int(target.blessure) > 0:
             at.pdv = max(0, int(at.pdv) - int(target.blessure))
