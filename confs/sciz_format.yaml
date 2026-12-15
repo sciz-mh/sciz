@@ -154,11 +154,11 @@ tresorEvent:
       Suffixe: ''
     Identifiant du trésor:
       Préfixe: '('
-      Attribut: '{o.tresor_id}'
+      Attribut: "{o.tresor_id if o.type != 'Mélange explosé' else None}"   # explosion : seuls les PV perdus
       Suffixe: ')'
     Nom du trésor:
       Préfixe: ''
-      Attribut: '{o.str_nom}'
+      Attribut: "{o.str_nom if o.type != 'Mélange explosé' else None}"
       Suffixe: ''
     Templates:
       Préfixe: ''
