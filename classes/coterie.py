@@ -10,7 +10,7 @@ from classes.event_battle import battleEvent
 from classes.user_partage import Partage
 from classes.coterie_hook import Hook
 from operator import itemgetter
-from sqlalchemy import Column, Integer, Boolean, String, desc, text
+from sqlalchemy import Column, Integer, Boolean, String, CheckConstraint, desc, text
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship, with_polymorphic
 from sqlalchemy.dialects.postgresql import JSONB
@@ -76,6 +76,7 @@ class Coterie(sg.sqlalchemybase):
 
     # SQL Table Mapping
     __tablename__ = 'coterie'
+    __table_args__ = (CheckConstraint("btrim(nom) <> ''", name='coterie_nom_non_vide'), )
 
     @hybrid_property
     def mp_link(self):

@@ -48,7 +48,7 @@ class Hook(sg.sqlalchemybase):
 
     # SQL Table Mapping
     __tablename__ = 'hook'
-    __table_args__ = (UniqueConstraint('coterie_id', 'type'), )
+    __table_args__ = (UniqueConstraint('coterie_id', 'type', name='hook_coterie_id_type_key'), )
 
     # Ligne la plus récente par identifiant, en une requête (DISTINCT ON), rendue dans l'ordre demandé
     @staticmethod

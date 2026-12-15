@@ -45,7 +45,7 @@ class battleEvent(Event):
     # Treasure id (if one used or affected)
     tresor_id = Column(Integer, ForeignKey('tresor.id'))
     # Treasure name (if one used or affected)
-    tresor_nom = Column(String(100))
+    tresor_nom = Column(String(255))
     # Mushroom id (if one used)
     champi_id = Column(Integer, ForeignKey('champi.id'))
     # Meta capa id
@@ -81,9 +81,9 @@ class battleEvent(Event):
     # Flag 'resisted' ? (Sometimes no sr/resi, just the flag)
     flag_resist = Column(Boolean)
     # Special ability description
-    capa_desc = Column(String(150))
+    capa_desc = Column(String(5000))
     # Special ability effect
-    capa_effet = Column(String(150))
+    capa_effet = Column(String(5000))
     # Special ability duration (T)
     capa_tour = Column(Integer)
     # X axis position (Trap, tracking, etc.)

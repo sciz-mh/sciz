@@ -7,7 +7,7 @@ from classes.being import Being
 from classes.being_mob import Mob
 from classes.being_mob_private import MobPrivate
 from classes.being_troll_private import TrollPrivate
-from sqlalchemy import event, Column, Integer, String, Boolean, ForeignKey
+from sqlalchemy import event, Column, Integer, String, Boolean, ForeignKey, Index, func
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
 import modules.globals as sg
@@ -121,11 +121,13 @@ class cdmEvent(Event):
     # Associations
     mob = relationship('Mob', primaryjoin='cdmEvent.mob_id == Mob.id')
 
-    # Index
-    #FIXME CREATE INDEX event_cdm_nom_age ON event_cdm USING btree (mob_nom, mob_age);
-
     # SQL Table Mapping
     __tablename__ = 'event_cdm'
+    # Index créés à la main en production, déclarés ici avec les mêmes noms (recherche du bestiaire)
+    __table_args__ = (
+        Index('event_cdm_nom_age', 'mob_nom', 'mob_age', 'id'),
+        Index('cmd_nom_lower_unaccent_idx', func.lower(func.f_unaccent(mob_nom))),
+    )
     __mapper_args__ = {
         'polymorphic_identity': 'Connaissance des Monstres',
         'inherit_condition': id == Event.id
