@@ -16,8 +16,8 @@ Réécritures:
   - ['\bsoin\s+\+?(\d+)', 'SOIN +\1']        # « soin +20 » → « SOIN +20 »
   - ['\s*(?:[,;]|\bet\b)\s+(?=(?:Dé\s+)?(?:[A-Z]{2,}\b|Fat\.|Conc\.|[-+]?\d))', ' ']   # pas de séparateur entre caractéristiques : un espace
   - ['\s+\|\s+', ' ']
-  - ['(?m)(\((?!\d+\)|e\))[^()\n]*)\)\s*\((?!\d+\)|e\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # « (1 PA) (PX +0) » en fin de ligne → « (1 PA PX +0) » (pas les numéros)
-  - ['(?m)(\((?!\d+\)|e\))[^()\n]*)\)\s*\((?!\d+\)|e\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # 2e passe, pour 3 parenthèses ou plus
+  - ['(?m)(\((?!\d+\)|e\)|projectile\))[^()\n]*)\)\s*\((?!\d+\)|e\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # « (1 PA) (PX +0) » en fin de ligne → « (1 PA PX +0) » (pas les numéros)
+  - ['(?m)(\((?!\d+\)|e\)|projectile\))[^()\n]*)\)\s*\((?!\d+\)|e\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # 2e passe, pour 3 parenthèses ou plus
   - ['[ \t]{2,}', ' ']
   - ['\(\s+', '(']
   - ['\s+\)', ')']
@@ -523,7 +523,7 @@ battleEvent:
     Capacité spéciale: '({Capacité spéciale (description)}{Capacité spéciale (effet)}{Capacité spéciale (durée)})'
     Position: '({Position X} {Position Y} {Position N})'
     Direction: '({Motif direction} {Direction X} {Direction Y} {Direction N})'
-    Impact: ' : {PV} {Blessure} {Soin} {Vie} {Capacité spéciale}'
+    Impact: ' : {PV} {Projectile} {Blessure} {Soin} {Vie} {Capacité spéciale}'
     Caractéristiques: '{PA dépensés} {ATT} {DESTAB} {ESQ} {STAB} {PAR} {REF} {DEG} {ARM} {RESI} {SR} {Fatigue} {MM} {RM} {PX}'
   Attributs:
     PA dépensés:
@@ -535,12 +535,16 @@ battleEvent:
       Attribut: '{o.type}'
       Suffixe: ''
     Attaquant:
-      Préfixe: 'de '
-      Attribut: '{o.att_being.nom_complet}'
+      Préfixe: ''
+      Attribut: '{o.att_texte}'
       Suffixe: ''
     Défenseur:
-      Préfixe: 'sur '
-      Attribut: '{o.def_being.nom_complet}'
+      Préfixe: ''
+      Attribut: '{o.def_texte}'
+      Suffixe: ''
+    Projectile:
+      Préfixe: ''
+      Attribut: '{o.projectile_texte}'
       Suffixe: ''
     Autre:
       Préfixe: ''
@@ -631,7 +635,7 @@ battleEvent:
       Suffixe: ''
     Capacité spéciale (effet):
       Préfixe: ''
-      Attribut: "{(' : ' if o.capa_desc else '') + ', '.join([e.strip() for e in o.capa_effet.split('|') if e.strip() and not (o.capa_tour and e.strip().startswith('Durée'))]) if o.capa_effet else None}"   # la durée lue à part n'est pas répétée
+      Attribut: "{(' : ' if o.capa_desc else '') + ', '.join([e.strip() for e in o.capa_effet.split('|') if e.strip() and not (o.capa_tour and e.strip().startswith('Durée'))]) if o.capa_effet and not o.lanceur_percution else None}"   # la durée lue à part n'est pas répétée
       Suffixe: ''
     Capacité spéciale (durée):
       Préfixe: ' pour '

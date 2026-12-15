@@ -136,14 +136,39 @@ class battleEvent(Event):
             return int(self.esq) + int(self.par) >= int(self.att)
         return False
 
+    # Lancer de Créature (type Percution) : att = lanceur, def = celui que le mail blesse, autre = l'autre être.
+    # Mail du lanceur (owner = att) : « de <lancé> sur <cible> » ; autres mails : « de <propriétaire> contre <autre> ».
+    @property
+    def _percution(self):
+        return (self.type or '').lower().startswith('percution') and self.autre_being is not None
+
+    @property
+    def lanceur_percution(self):
+        return self._percution and self.owner_id == self.att_id
+
+    @property
+    def att_texte(self):
+        b = (self.autre_being if self.lanceur_percution else self.def_being) if self._percution else self.att_being
+        return None if b is None else 'de ' + b.nom_complet
+
+    @property
+    def def_texte(self):
+        if self._percution and not self.lanceur_percution:
+            return 'contre ' + self.autre_being.nom_complet
+        return None if self.def_being is None else 'sur ' + self.def_being.nom_complet
+
     @property
     def autre_texte(self):
-        """Rôle du troisième être : la créature lancée (Percution), la cible visée (Projection) ou celui qui s'interpose."""
         if self.autre_being is None:
             return None
-        t = (self.type or '').lower()
-        mot = 'en lançant ' if t.startswith('percution') else 'contre ' if t.startswith('projection') else "s'interposant pour "
-        return mot + self.autre_being.nom_complet
+        if self._percution:
+            return None if self.att_being is None else 'suite au lancé de ' + self.att_being.nom_complet
+        return "s'interposant pour " + self.autre_being.nom_complet
+
+    @property
+    def projectile_texte(self):
+        """Mail du lanceur : PV perdus par la créature lancée (capa_effet), après ceux de la cible."""
+        return '(projeté) %s (projectile)' % self.capa_effet if self.lanceur_percution and self.capa_effet else None
 
     @hybrid_property
     def esquive(self):
@@ -423,29 +448,32 @@ class battleEvent(Event):
     # « Programmer deux actions » : un seul événement « Programmation : action et action »
     def build_percussion(self):
         """Lancer de Créature : un lanceur saisit une créature (autre) et la lance sur une cible (def).
-        Trois mails : celui du lanceur, celui de la cible percutée, celui de la créature lancée (« Projection »).
+        Trois mails : celui du lanceur, celui de la cible percutée, celui de la créature lancée.
         Un seul événement par mail : le découpage générique en faisait deux (deux lignes de dégâts)."""
         b = self.mail_body or ''
         lance = re.search(r'avez\s+lancé\s+(.+?)\s+\((\d+)\)\s+sur\s+(.+?)\s+\((\d+)\)', b)
         percute = re.search(r'(?:Le\s+Trõll\s+)?([^\n]+?)\s+\((\d+)\)\s+a\s+saisi\s+(.+?)\s+\((\d+)\)\s+pour\s+vous\s+percuter', b)
         projete = re.search(r'(?:Le\s+Trõll\s+)?([^\n]+?)\s+\((\d+)\)\s+vous\s+a\s+lancé\s+sur\s+(.+?)\s+\((\d+)\)', b)
         self.type = 'Percution'
+        nettoie = lambda n: re.sub(r"^(?:l[ea]\s+Trõll|une?|l[ea]|l')\s*", '', n.strip())   # « le Trõll X », « une Créature » → nom seul
         if lance:
             self.att_id, self.att_nom = self.owner_id, self.owner_nom
             self.autre_nom, self.autre_id, self.def_nom, self.def_id = lance.groups()
+            self.autre_nom, self.def_nom = nettoie(self.autre_nom), nettoie(self.def_nom)
             jet = re.search(r'jet\s+de\s+Lancer\s+est\s+de\s*:\s*(\d+)', b)
             self.att = jet.group(1) if jet else None
             cible = re.search(r'Et\s+sur\s+[^\n]+?\(\d+\)\s*:\s*Vous\s+lui\s+avez\s+infligé\s+(\d+)', b)
             self.deg, self.pdv, self.vie = (cible.group(1) if cible else None), None, None   # PV perdus par la cible : non donnés
             proj = re.search(r'a\s+subi\s+(\d+)\s+points?\s+de\s+dégâts?\.?(?:\s*\n[^\n]*?ne\s+perdra\s+que\s+(\d+)\s+points?\s+de\s+vie)?', b)
             if proj:
-                self.capa_effet = 'projectile PV -%s' % (proj.group(2) or proj.group(1))   # sans armure, les dégâts sont les PV perdus
+                self.capa_effet = 'PV -%s' % (proj.group(2) or proj.group(1))   # sans armure, les dégâts sont les PV perdus
         elif percute:
             self.att_nom, self.att_id, self.autre_nom, self.autre_id = percute.groups()
+            self.att_nom, self.autre_nom = nettoie(self.att_nom), nettoie(self.autre_nom)
             self.def_id, self.def_nom = self.owner_id, self.owner_nom
         elif projete:
-            self.type = 'Projection'
             self.att_nom, self.att_id, self.autre_nom, self.autre_id = projete.groups()
+            self.att_nom, self.autre_nom = nettoie(self.att_nom), nettoie(self.autre_nom)
             self.def_id, self.def_nom = self.owner_id, self.owner_nom
         self.build()
 
