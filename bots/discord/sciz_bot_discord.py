@@ -7,13 +7,17 @@
 # IMPORTS
 from modules.sql_helper import SqlHelper, unaccent
 import modules.globals as sg
+import time
 from modules.requester import Requester
 from modules.notifier import Notifier
 import modules.troll_lookup as troll_lookup
+from modules import stats
+import modules.mob_lookup as mob_lookup
 from classes.coterie import Coterie
 from classes.coterie_hook import Hook
 from classes.event import Event
 from classes.event_cdm import cdmEvent
+from classes.event_aa import aaEvent
 from classes.event_battle import battleEvent
 from classes.being import Being
 from classes.being_mob import Mob
@@ -30,7 +34,6 @@ from discord import Game, Intents, app_commands
 DEFAULT_CHARSET = 'utf-8'
 SCIZ_INTERVAL = 5                   # secondes entre deux tournées de notifications
 EVENTS_MAX_AGE = datetime.timedelta(hours=24)
-DISCORD_MAX_LEN = 2000              # limite Discord par message
 CONF_FILE = 'sciz_discord.yaml'
 CONF_SCIZ = '../../confs/sciz_main.yaml'
 AUTOCOMPLETE_MAX = 25               # limite Discord des propositions d'auto-complétion
@@ -44,22 +47,6 @@ def log(*parts, err=False):
     prefix = '*** ' if err else ''
     print(prefix + datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), *parts,
           file=sys.stderr if err else sys.stdout, flush=True)
-
-
-# MESSAGES
-def split_message(text, limit=DISCORD_MAX_LEN):
-    """Découpe un texte en morceaux <= limit, de préférence sur les retours à la ligne."""
-    chunks = []
-    text = text.strip('\n')
-    while len(text) > limit:
-        cut = text.rfind('\n', 0, limit + 1)
-        if cut <= 0:
-            cut = limit
-        chunks.append(text[:cut])
-        text = text[cut:].lstrip('\n')
-    if text:
-        chunks.append(text)
-    return chunks
 
 
 # BASE DE DONNÉES
@@ -87,6 +74,23 @@ def _db_job(func, args):
 async def run_db(func, *args):
     return await asyncio.get_running_loop().run_in_executor(_db_executor, _db_job, func, args)
 
+# Auto-complétion : son propre thread (lectures seules, session propre au thread), pour ne pas attendre derrière
+# les notifications ; Discord abandonne la réponse au bout de 3 s, donc une demande déjà périmée (l'utilisateur
+# a continué de taper) n'est pas exécutée et une demande trop lente rend une liste vide.
+_ac_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix='sciz-ac')
+AC_DELAI = 2.5
+
+def _ac_job(func, args, deadline):
+    return [] if time.monotonic() > deadline else _db_job(func, args)
+
+async def run_ac(func, *args):
+    try:
+        return await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(
+            _ac_executor, _ac_job, func, args, time.monotonic() + AC_DELAI), AC_DELAI)
+    except asyncio.TimeoutError:
+        log('auto-complétion trop lente : %s %r' % (func.__name__, args), err=True)
+        return []
+
 def db_list_hook_ids():
     rows = sg.db.session.query(Hook.id).filter(Hook.channel_id != None, Hook.type == HOOK_TYPE).order_by(Hook.id).all()
     return [r[0] for r in rows]
@@ -94,8 +98,18 @@ def db_list_hook_ids():
 # MISE EN FORME DES NOTIFICATIONS
 COLOR_ATTAQUE = 0xc0392b   # un membre attaque
 COLOR_DEFENSE = 0x2e86c1   # un membre est attaqué
+COLOR_FICHE = 0x8c2f39     # CdM et AA, comme /sciz bestiaire et /sciz troll
+# Couleur de la barre des autres notifications, par type d'événement
+COLORS = {'moveEvent': 0x27ae60,      # déplacements
+          'userEvent': 0x7f8c8d,      # DLA et divers
+          'tresorEvent': 0xd4ac0d,    # trésors
+          'champiEvent': 0x935116,    # champignons
+          'followerEvent': 0x16a085,  # suivants
+          'tpEvent': 0x8e44ad,        # portails
+          'cpEvent': 0xd35400}        # pièges
+COLOR_AUTRE = 0x95a5a6
 
-CARAC_RE = re.compile(r'(?<![\w*])(?:(?:Dé )?(?:ATT|ESQ|DEG|REG|VUE|ARM|PV|PVMAX|PX|RM|MM|SR|RESI|REF|STAB|DESTAB|TOUR)\b|Fat\.|Conc\.)(?:\s*[-+]?\d+(?:D\d+)?(?:\s*%)?)?|\d+(?:/\d+)?\s*(?:PA|PV)\b')
+CARAC_RE = re.compile(r'(?<![\w*])(?:(?:Dé )?(?:ATT|ESQ|DEG|REG|VUE|ARM|PV|PVMAX|PA|PX|RM|MM|SR|RESI|REF|STAB|DESTAB|TOUR|SOIN|VIE|Durée)\b|Fat\.|Conc\.)')
 
 def notif_markdown(event, text):
     """Notification en Markdown Discord : noms des trõlls en gras, numéros (trõlls, monstres,
@@ -119,21 +133,46 @@ def notif_markdown(event, text):
             nom_md = discord.utils.escape_markdown(nom)
             text = text.replace('%s (%s)' % (nom_md, i), '**%s** %s' % (nom_md, link))
         text = re.sub(r'(?<![\[\d])\(%s\)' % i, lambda m: link, text)
-    # Caractéristiques en gras, avec leur valeur (« ATT -9 », « Fat. +15 », « 2 PA »)
-    text = CARAC_RE.sub(lambda m: '**' + m.group(0) + '**', text)
+    # Noms des caractéristiques en gras (pas les valeurs, ni dans les CdM et AA)
+    if not isinstance(event, (cdmEvent, aaEvent)):
+        text = CARAC_RE.sub(lambda m: '**' + m.group(0) + '**', text)
     return text
 
+def fiche_embed(md_head, text):
+    """CdM et AA en fiche, comme /sciz bestiaire : 1re ligne en description, une caractéristique par champ."""
+    lines = [l.strip() for l in text.split('\n') if l.strip()]
+    embed = discord.Embed(description=md_head[:4096], colour=COLOR_FICHE)
+    px = re.search(r'\s*\(((?:PA \d+ )?PX [-+]?\d+)\)\s*$', lines[-1]) if lines else None
+    if px:   # PA et PX ajoutés en fin de dernière ligne par le format
+        lines[-1] = lines[-1][:px.start()]
+        embed.set_footer(text=px.group(1))
+    for line in lines[1:]:
+        url = re.search(r'https?://\S+', line)
+        if line.startswith('Blason') and url:
+            embed.set_thumbnail(url=url.group(0))
+            continue
+        if ' : ' in line:
+            label, value = line.split(' : ', 1)
+        elif ' ' in line:
+            label, value = line.split(' ', 1)   # « ATT 3-5D6 »
+        else:
+            embed.description += ' | ' + line   # « Monstre », famille…
+            continue
+        if len(embed.fields) < 25:
+            embed.add_field(name=label[:256], value=value.strip()[:1024] or '-', inline=True)
+    return embed
+
 def notif_payload(event, text):
-    """Message à envoyer : texte Markdown, et pour un combat une carte colorée (attaque ou défense)."""
+    """Carte colorée selon le type d'événement ; CdM et AA en fiche."""
     md = notif_markdown(event, text)
+    if isinstance(event, (cdmEvent, aaEvent)):
+        return {'embed': fiche_embed(md.split('\n', 1)[0], text)}
     if isinstance(event, battleEvent):
         attaque = event.att_id is not None and event.att_id == event.owner_id
-        # Chiffres du combat (dernière parenthèse de la 1re ligne, sans lien) mis en avant en code
-        lines = md.split('\n')
-        lines[0] = re.sub(r'\(([^()\[\]]+)\)\s*$', lambda m: '`' + m.group(1).replace('\\', '').replace('**', '') + '`', lines[0])
-        md = '\n'.join(lines)
-        return {'embed': {'description': md[:4096], 'color': COLOR_ATTAQUE if attaque else COLOR_DEFENSE}}
-    return {'text': md}
+        color = COLOR_ATTAQUE if attaque else COLOR_DEFENSE
+    else:
+        color = COLORS.get(type(event).__name__, COLOR_AUTRE)
+    return {'embed': discord.Embed(description=md[:4096], colour=color)}
 
 def db_pending_events(hook_id):
     """Événements à envoyer pour un hook. Reprend Hook.trigger(), mais sans avancer
@@ -155,9 +194,13 @@ def db_pending_events(hook_id):
         Event.id > info['last_event_id'],
         datetime.datetime.now() - Event.time < EVENTS_MAX_AGE
     ).order_by(asc(Event.time)).all()
+    partages = {p.user_id: p for p in coterie.partages_actifs or []}
     for event in events:
         if event.owner_id in users_id_propagation:
             text = sg.no.stringify(event, sg.no.format_for(hook.type))
+            if coterie.masque(event, text, hook.id, partages=partages):
+                info['events'].append({'id': event.id, 'message': None, 'skip': True})
+                continue
             info['events'].append({'id': event.id, 'message': text, 'payload': notif_payload(event, text) if text and text.strip() else None, 'skip': False})
         else:
             # pas de propagation vers les hooks pour ce membre : consommé sans envoi (comme trigger())
@@ -226,6 +269,96 @@ def db_troll_fiche(channel_id, troll_id):
         text, troll, capas, sources = troll_lookup.troll_fiche(coterie, troll_id)
         if text:
             return text, (troll.blason_uri or None), troll.link, capas, sources
+    return None
+
+LAST_EVENTS_DAYS = 90
+
+def db_last_events(channel_id, being_id, n):
+    """Les n derniers événements (Markdown, du plus récent au plus ancien) où figure ce trõll ou ce monstre,
+    sur LAST_EVENTS_DAYS jours. Mêmes règles que les notifications : membres qui diffusent vers les
+    intégrations, filtres de partage appliqués."""
+    s = sg.db.session
+    since = datetime.datetime.now() - datetime.timedelta(days=LAST_EVENTS_DAYS)
+    # « m » : événements récents des membres, lus dans le seul index event_owner_time. Lire chaque événement
+    # du trõll dans la table event (12 Go) prenait jusqu'à 10 s.
+    mob = Being.is_mob(being_id)
+    src = [('event_battle', 'att_id'), ('event_battle', 'def_id'), ('event_battle', 'autre_id'),
+           ('event_cdm', 'mob_id') if mob else ('event_aa', 'troll_id')]
+    query = ' union '.join('select m.id, m.time from %s x join m on m.id = x.id where x.%s = :b' % z for z in src)
+    if not mob:
+        query += ' union select id, time from m where owner_id = :b'
+    query = ('with m as materialized (select id, time, owner_id from event where owner_id = any(:o) and time >= :t) '
+             'select id, time from (' + query + ') q order by time desc limit :n')
+    found = {}
+    hooks = s.query(Hook).filter(Hook.channel_id == str(channel_id), Hook.type == HOOK_TYPE).order_by(Hook.id).all()
+    for hook in hooks:
+        coterie = hook.coterie
+        members = coterie.members_list_sharing(None, None, True, True) if coterie is not None else []
+        if not members:
+            continue
+        # Marge : des événements peuvent être masqués par les filtres
+        ids = [r[0] for r in s.execute(sql.text(query), {'b': being_id, 'o': members, 't': since, 'n': 3 * n})]
+        partages = {p.user_id: p for p in coterie.partages_actifs or []}
+        for event in s.query(Event).filter(Event.id.in_(ids)).all() if ids else []:
+            text = sg.no.stringify(event, sg.no.format_for(HOOK_TYPE))
+            if text and text.strip() and not coterie.masque(event, text, hook.id, partages=partages):
+                # CdM et AA : la première ligne suffit ici, la fiche est déjà au-dessus
+                line = text.strip().split('\n', 1)[0] if isinstance(event, (cdmEvent, aaEvent)) else ' '.join(text.split())
+                found[event.id] = (event.time, event.id, notif_markdown(event, line))
+    return [md for _, _, md in sorted(found.values(), reverse=True)[:n]]
+
+def last_events_embed(lines):
+    """Derniers événements sous la fiche. Liste trop longue : sans les liens d'abord, puis les plus
+    anciens sont laissés de côté."""
+    if sum(len(l) + 3 for l in lines) > 3500:
+        lines = [re.sub(r'\(\[(\d+)\]\(<[^>]*>\)\)', r'(\1)', l) for l in lines]
+    out, size = [], 0
+    for line in lines:
+        line = '- ' + line
+        if size + len(line) + 1 > 3500:   # 6000 caractères au plus pour tout le message, fiche comprise
+            break
+        out.append(line)
+        size += len(line) + 1
+    return discord.Embed(title='Derniers événements', description='\n'.join(out) or 'Aucun sur les %d derniers jours.' % LAST_EVENTS_DAYS, colour=COLOR_AUTRE)
+
+async def send_fiche(interaction, embed, being_id, n):
+    """Envoie la fiche, suivie des n derniers événements. Leur échec n'empêche pas la fiche."""
+    embeds = [embed]
+    if n:
+        try:
+            embeds.append(last_events_embed(await run_db(db_last_events, interaction.channel_id, being_id, n)))
+        except Exception:
+            log('exception dans les derniers événements de ' + str(being_id), err=True)
+            traceback.print_exc()
+    await interaction.followup.send(embeds=embeds)
+
+def db_mob_choices(channel_id, text):
+    """Propositions pour /sciz monstre : derniers monstres de la coterie si rien n'est tapé, sinon recherche."""
+    coteries = db_channel_coteries(channel_id)
+    if not coteries:
+        return []
+    seen, out = set(), []
+    for c in coteries:
+        for r in (mob_lookup.search_mobs(c, text, AUTOCOMPLETE_MAX) if text else mob_lookup.recent_mobs(c, AUTOCOMPLETE_MAX)):
+            if r[0] not in seen:
+                seen.add(r[0]); out.append(r)
+    return out[:AUTOCOMPLETE_MAX]
+
+def db_mob_fiche(channel_id, mob_id):
+    """Fiche du monstre (dict) d'après la première coterie du salon qui le connaît, None sinon ;
+    False si le salon n'est associé à aucune coterie."""
+    coteries = db_channel_coteries(channel_id)
+    if not coteries:
+        return False
+    for c in coteries:
+        f = mob_lookup.mob_fiche(c, mob_id)
+        if f:
+            if f['pos']:
+                t = sg.db.session.get(Being, f['pos'][4])
+                f['vu_par'] = t.nom if t is not None else None
+            f['blason'] = f['mob'].blason_uri
+            f['titre'], f['lien'] = f['mob'].nom_complet, f['mob'].link
+            return f
     return None
 
 def db_coterie_status(channel_id):
@@ -300,11 +433,7 @@ async def process_hook(hook_id):
                 n_empty += 1
             else:
                 payload = event['payload']
-                if 'embed' in payload:
-                    await channel.send(embed=discord.Embed(**payload['embed']))
-                else:
-                    for chunk in split_message(payload['text']):
-                        await channel.send(chunk)
+                await channel.send(embed=payload['embed'])
                 n_sent += 1
             processed.add(event['id'])
         except (discord.NotFound, discord.Forbidden) as e:
@@ -430,7 +559,7 @@ def parse_mob(value):
 def format_capacite(text):
     """Capacité spéciale -> texte lisible sur plusieurs lignes. Deux formats :
     « Spores ; Esquive | Vue ; 2T ; De zone » (ancien) et
-    « Spores — Esquive, Vue · 2 tours · de zone » (actuel). Durée et portée facultatives."""
+    « Spores : Esquive, Vue | 2 tours | de zone » (actuel). Durée et portée facultatives."""
     text = text.strip()
     if ';' in text:
         parts = [p.strip() for p in text.split(';')]
@@ -438,8 +567,8 @@ def format_capacite(text):
         effets = [e.strip() for e in parts[1].split('|') if e.strip()] if len(parts) > 1 else []
         rest, tour_re = parts[2:], r'^(\d+)\s*T$'
     else:
-        head, *rest = [p.strip() for p in text.split(' · ')]
-        nom, _, eff = head.partition(' — ')
+        head, *rest = [p.strip() for p in text.split(' | ')]
+        nom, _, eff = head.partition(' : ')
         effets = [e.strip() for e in eff.split(',') if e.strip()]
         tour_re = r'^(\d+)\s*tours?$'
     if not nom:
@@ -456,7 +585,7 @@ def format_capacite(text):
         elif p:
             meta.append('Portée : ' + p[0].upper() + p[1:])
     if meta:
-        lines.append(' · '.join(meta))
+        lines.append(' | '.join(meta))
     return '\n'.join(lines)
 
 def bestiaire_embed(text):
@@ -488,7 +617,7 @@ async def autocomplete_monstre(interaction: discord.Interaction, current: str):
     if len(current.strip()) < 2:
         return []
     try:
-        names = await run_db(db_search_mobs, current)
+        names = await run_ac(db_search_mobs, current)
     except Exception:
         log('exception dans l\'auto-complétion du bestiaire', err=True)
         traceback.print_exc()
@@ -549,12 +678,18 @@ def sources_footer(sources):
     return lines
 SKILL_LINE_RE = re.compile(r'^.+? \d+% \(Niveau \d+\)')
 
+# La fiche texte passe par les abréviations du format (« PV 210 », « ATT 3D6… », « Fat. : … ») : libellés complets ici
+FICHE_LABELS = {'PV': 'Points de vie', 'Fat.': 'Fatigue', 'Conc.': 'Concentration', 'ATT': 'Attaque', 'ESQ': 'Esquive',
+                'DEG': 'Dégâts', 'REG': 'Régénération', 'ARM': 'Armure', 'VUE': 'Vue', 'RM': 'Résistance Magique',
+                'MM': 'Maitrise Magique'}
+
 def _label(line):
-    """« Libellé : valeur », ou « Libellé valeur » (« Niveau 52 », « DLA 18h35 | ~04h59 », « PI 8/2220 »)."""
+    """« Libellé : valeur », ou « Libellé valeur » (« Niveau 52 », « DLA 18h35 ~04h59 », « PI 8/2220 »)."""
     if ' : ' in line:
-        return line.split(' : ', 1)
-    head, _, rest = line.partition(' ')
-    return head, rest
+        head, rest = line.split(' : ', 1)
+    else:
+        head, _, rest = line.partition(' ')
+    return FICHE_LABELS.get(head, head), rest
 
 def _chunks(lines, limit=1024):
     out, cur = [], ''
@@ -612,9 +747,9 @@ def troll_embed(text, blason, link, capas, sources):
             desc.append('niveau ' + value)
         elif label in TROLL_HEAD:
             if label == 'Position':
-                value = value.replace(' | ', ' · ')
+                value = value.replace(' | ', ' / ')
             elif label == 'DLA':
-                value = value.replace(' | ~', '\nsuivante ~')
+                value = re.sub(r'\s*\|?\s*~', '\nsuivante ~', value, count=1)
             elif label == 'Concentration':
                 value = value.split(' ')[0]
             head.append((label, value))
@@ -626,7 +761,12 @@ def troll_embed(text, blason, link, capas, sources):
             tour.append(TROLL_TOUR[label] + ' : ' + value)
         # le reste (bonus orphelins « +0/+0 »…) est ignoré
     if desc:
-        embed.description = ' · '.join(desc)
+        embed.description = ' | '.join(desc)
+    # Vie actuelle / totale : total = base + bonus phy + mag de la ligne « PdV : 150 +60/+0 »
+    pdv = next((v for l, v in caracs if l == 'PdV'), '')
+    m = re.match(r'^(\d+)\s*([-+]\d+)/([-+]\d+)', pdv)
+    if m:
+        head = [(l, v + ' / ' + str(sum(int(x) for x in m.groups())) if l == 'Points de vie' and v.isdigit() else v) for l, v in head]
     for label, value in head + caracs:
         embed.add_field(name=label, value=value[:1024], inline=True)
     if tour:
@@ -650,18 +790,19 @@ async def autocomplete_troll(interaction: discord.Interaction, current: str):
     if len(current) < 2:
         return []
     try:
-        rows = await run_db(db_search_trolls, current)
+        rows = await run_ac(db_search_trolls, current)
     except Exception:
         log('exception dans l\'auto-complétion des trõlls', err=True)
         traceback.print_exc()
         return []
-    return [app_commands.Choice(name=(nom + ' (' + str(tid) + ') · ' + (race or '?') + ' ' + str(niv or '?'))[:100], value=str(tid))
+    return [app_commands.Choice(name=(nom + ' (' + str(tid) + ') ' + (race or '?') + ' ' + str(niv or '?'))[:100], value=str(tid))
             for tid, nom, race, niv in rows]
 
 @sciz_group.command(name='troll', description='Fiche d\'un trõll, d\'après ce que sait la coterie de ce salon')
-@app_commands.describe(troll='Nom ou numéro : commencez à taper, puis choisissez dans la liste')
+@app_commands.describe(troll='Nom ou numéro : commencez à taper, puis choisissez dans la liste',
+                       evenements='Nombre de derniers événements affichés (5 par défaut, 0 pour aucun, 25 au plus)')
 @app_commands.autocomplete(troll=autocomplete_troll)
-async def slash_troll(interaction: discord.Interaction, troll: str):
+async def slash_troll(interaction: discord.Interaction, troll: str, evenements: app_commands.Range[int, 0, 25] = 5):
     await interaction.response.defer(thinking=True)
     troll = troll.strip()
     if not troll.isdigit():
@@ -688,7 +829,89 @@ async def slash_troll(interaction: discord.Interaction, troll: str):
         await interaction.followup.send('Aucune donnée de coterie pour ce trõll (' + troll + ').', ephemeral=True)
         return
     log('command PROCESSED from discord /sciz troll ' + troll)
-    await interaction.followup.send(embed=troll_embed(*res))
+    await send_fiche(interaction, troll_embed(*res), int(troll), evenements)
+
+def _range(r, unit=''):
+    lo, hi = r
+    if lo is None and hi is None:
+        return None
+    if lo == hi:
+        return str(lo) + unit
+    return (str(lo) if lo is not None else '?') + '-' + (str(hi) if hi is not None else '?') + unit
+
+MOB_FIELDS = (('Niveau', 'niv', ''), ('PV', 'pdv', ''), ('ATT', 'att', 'D6'), ('ESQ', 'esq', 'D6'), ('DEG', 'deg', 'D3'),
+              ('REG', 'reg', 'D3'), ('ARM', 'arm', 'D3'), ('ARMP', 'arm_phy', ''), ('ARMM', 'arm_mag', ''), ('VUE', 'vue', ''),
+              ('MM', 'mm', ''), ('RM', 'rm', ''))
+
+def mob_embed(f):
+    m = f['mob']
+    embed = discord.Embed(title=f['titre'][:256], url=f['lien'] or None, colour=0x8c2f39)
+    if f.get('blason') and f['blason'].startswith('http'):
+        embed.set_thumbnail(url=f['blason'])
+    if m.race:
+        embed.description = m.race
+    if f['blessure'] is not None:
+        vie = _range(f['vie']) if f['vie'] else None
+        embed.add_field(name='Blessure', value=str(f['blessure']) + '%' + (', vie ' + vie if vie else ''), inline=True)
+    if f['pos']:
+        x, y, n, at, by, with_ = f['pos']
+        embed.add_field(name='Position', value='%s / %s / %s\nvu le %s%s' % (x, y, n, at.strftime('%d/%m %Hh%M'),
+                        (' par ' + f['vu_par']) if f.get('vu_par') else ''), inline=True)
+    for label, attr, unit in MOB_FIELDS:
+        v = _range(f[attr], unit)
+        if v:
+            embed.add_field(name=label, value=v, inline=True)
+    if f['capa_desc']:
+        capa = f['capa_desc'] + (' : ' + f['capa_effet'].strip() if f['capa_effet'] else '') + (' | %s tours' % f['capa_tour'] if f['capa_tour'] else '')
+        embed.add_field(name='Capacité spéciale', value=format_capacite(capa)[:1024] or capa[:1024], inline=False)
+    autres = [(k, f[a]) for k, a in (('Attaques/tour', 'nb_att_tour'), ('Vitesse', 'vit_dep'), ('Voit le caché', 'vlc'),
+                                     ('Attaque à distance', 'att_dist'), ('Attaque magique', 'att_mag'), ('Vole', 'vole'))] 
+    autres = [k + ' : ' + ('oui' if v is True else 'non' if v is False else str(v)) for k, v in autres if v not in (None, '')]
+    if autres:
+        embed.add_field(name='Divers', value='\n'.join(autres)[:1024], inline=False)
+    if f['maj']:
+        embed.set_footer(text='CdM et événements de la coterie, dernière mise à jour le ' + f['maj'].strftime('%d/%m/%Y %Hh%M'))
+    return embed
+
+async def autocomplete_mob(interaction: discord.Interaction, current: str):
+    try:
+        rows = await run_ac(db_mob_choices, interaction.channel_id, current.strip())
+    except Exception:
+        log('exception dans l\'auto-complétion des monstres', err=True)
+        traceback.print_exc()
+        return []
+    return [app_commands.Choice(name=('%s [%s] (%s)' % (nom, age, mid) if age else '%s (%s)' % (nom, mid))[:100], value=str(mid))
+            for mid, nom, age in rows]
+
+@sciz_group.command(name='monstre', description='Fiche d\'un monstre, d\'après ce que sait la coterie de ce salon')
+@app_commands.describe(monstre='Derniers monstres de la coterie, ou tapez un nom ou un numéro',
+                       evenements='Nombre de derniers événements affichés (5 par défaut, 0 pour aucun, 25 au plus)')
+@app_commands.autocomplete(monstre=autocomplete_mob)
+async def slash_monstre(interaction: discord.Interaction, monstre: str, evenements: app_commands.Range[int, 0, 25] = 5):
+    await interaction.response.defer(thinking=True)
+    monstre = monstre.strip()
+    if not monstre.isdigit():
+        rows = await run_db(db_mob_choices, interaction.channel_id, monstre)
+        if len(rows) != 1:
+            await interaction.followup.send('Monstre introuvable : commencez à taper son nom ou son numéro et choisissez-le dans la liste.'
+                                            if not rows else 'Plusieurs monstres correspondent : choisissez-le dans la liste.', ephemeral=True)
+            return
+        monstre = str(rows[0][0])
+    try:
+        f = await run_db(db_mob_fiche, interaction.channel_id, int(monstre))
+    except Exception:
+        log('exception dans la fiche du monstre ' + monstre, err=True)
+        traceback.print_exc()
+        await interaction.followup.send('Erreur à la lecture de la fiche.', ephemeral=True)
+        return
+    if f is False:
+        await interaction.followup.send('Ce salon n\'est associé à aucune coterie : utilisez d\'abord /sciz register.', ephemeral=True)
+        return
+    if f is None:
+        await interaction.followup.send('Aucune donnée de coterie pour ce monstre (' + monstre + ').', ephemeral=True)
+        return
+    log('command PROCESSED from discord /sciz monstre ' + monstre)
+    await send_fiche(interaction, mob_embed(f), int(monstre), evenements)
 
 def _pv_mark(pdv, pdv_max):
     if pdv is None or not pdv_max:
@@ -720,7 +943,7 @@ def coterie_line(r, now):
         parts.append('Conc. ' + str(r['concentration']) + ' %')
     if r['states']:
         parts.append(', '.join(r['states']))
-    line = ' · '.join(parts)
+    line = ' | '.join(parts)
     cur, nxt = troll_lookup.bm_totals(r, malus_only=True)
     fmt = lambda items: ', '.join(label + ' ' + value for label, value in items)
     if cur or nxt:
@@ -810,6 +1033,13 @@ async def sciz_group_error(interaction: discord.Interaction, error: app_commands
         pass
 
 
+def db_count_command(channel_id):
+    # Une commande / compte comme un appel de la première intégration Discord du salon
+    hook = sg.db.session.query(Hook.id).filter(Hook.channel_id == str(channel_id), Hook.type == HOOK_TYPE).order_by(Hook.id).first()
+    if hook is not None:
+        stats.count_call(HOOK_TYPE, hook.id)
+
+
 class ScizBot(discord.Client):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -825,6 +1055,9 @@ class ScizBot(discord.Client):
             traceback.print_exc()
         self.sciz_task = asyncio.create_task(sciz_fetch_events(SCIZ_INTERVAL))
         self.sciz_task.add_done_callback(_on_fetch_task_done)
+
+    async def on_app_command_completion(self, interaction, command):
+        await run_db(db_count_command, interaction.channel_id)
 
 
 # MAIN
