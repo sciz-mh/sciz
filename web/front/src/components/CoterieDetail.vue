@@ -75,6 +75,18 @@
               <ShareSwitch :model-value="mine.partage.hookPropagation" @update:model-value="saveMine('hookPropagation', $event)" :icon="mdiBroadcast" title="Diffusion" text="Mes événements sont relayés par les intégrations (Discord, Miaou…)." />
             </div>
           </v-card>
+          <ShareFilters
+            v-if="coterie.grouped && mine && mine.partage.sharingEvents"
+            :model-value="mine.partage.filtres" :hooks="hooks" class="mt-4"
+            title="Filtrer mes événements" :text="`Ce qui est filtré n'est pas montré aux autres membres de « ${coterie.nom} ». Vous le voyez toujours.`"
+            @update:model-value="saveMineFilters"
+          />
+          <ShareFilters
+            v-if="coterie.grouped && isAdmin"
+            :model-value="coterieFiltres" :hooks="hooks" class="mt-4"
+            title="Filtrer les événements de la coterie" text="Réglage des administrateurs, appliqué à tous les membres en plus de leurs propres filtres. Chacun voit toujours ses propres événements."
+            @update:model-value="saveCoterieFilters"
+          />
           <v-card v-else-if="!coterie.grouped" class="card-outlined pa-5">
             <div class="d-flex ga-3">
               <v-icon :icon="mdiInformationOutline" color="info" />
@@ -242,6 +254,7 @@ import {
 } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
 import ShareSwitch from './ShareSwitch.vue'
+import ShareFilters from './ShareFilters.vue'
 import ShareIcon from './ShareIcon.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import { getPartages, getInvitableUsers, setGroup, acceptInvite, declineInvite, deleteOwnShare, deleteGroup, renewHook } from '../lib/api'
@@ -370,6 +383,24 @@ async function saveMine (key, value) {
   m.partage[key] = value
   const list = m.partage.admin ? 'admins' : 'users'
   await persist('mine', { partages: { ...NO_CHANGE(), [list]: [m] } }, `${SHARE_LABELS[key]} ${value ? 'activé' : 'désactivé'}`)
+}
+
+// Les clics rapides s'enregistrent l'un après l'autre : deux envois simultanés pouvaient arriver dans le désordre
+let filterQueue = Promise.resolve()
+const queued = (job) => (filterQueue = filterQueue.then(job, job))
+function saveMineFilters (filtres) {
+  const m = mine.value
+  if (!m) return
+  m.partage.filtres = filtres
+  const list = m.partage.admin ? 'admins' : 'users'
+  const data = { partages: { ...NO_CHANGE(), [list]: [{ ...m, partage: { ...m.partage } }] } }
+  return queued(() => persist('mine', data, 'Filtres enregistrés'))
+}
+const coterieFiltres = ref(null)
+watch(() => props.coterie, (c) => { coterieFiltres.value = c.filtres || null }, { immediate: true })
+function saveCoterieFilters (filtres) {
+  coterieFiltres.value = filtres
+  return queued(async () => { if (await persist('filtres', { filtres }, 'Filtres de la coterie enregistrés')) emit('changed') })
 }
 
 function canManage (m) { return isAdmin.value && props.coterie.grouped }

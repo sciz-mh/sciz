@@ -70,6 +70,7 @@ const routes = [
     const c = db.coteries.find((x) => x.id === +id)
     const admin = isAdmin(+id)
     if (admin) for (const k of ['nom', 'desc', 'blason_uri']) if (body[k] != null) c[k] = body[k]
+    if (admin && 'filtres' in body && c.grouped) c.filtres = body.filtres
     if (body.partages && c.grouped) {
       const P = body.partages
       if (admin) {
@@ -92,7 +93,7 @@ const routes = [
           if (!(p.admin && admins.length <= 1)) p.admin = u.partage.admin
           p.hookPropagation = u.partage.hookPropagation
         }
-        if (p.user_id === currentUser.id) Object.assign(p, { sharingEvents: u.partage.sharingEvents, sharingProfile: u.partage.sharingProfile, sharingView: u.partage.sharingView, hookPropagation: u.partage.hookPropagation })
+        if (p.user_id === currentUser.id) Object.assign(p, { sharingEvents: u.partage.sharingEvents, sharingProfile: u.partage.sharingProfile, sharingView: u.partage.sharingView, hookPropagation: u.partage.hookPropagation, ...('filtres' in u.partage ? { filtres: u.partage.filtres } : {}) })
       }
     }
     return [200, { message: 'Coterie mise à jour' }]

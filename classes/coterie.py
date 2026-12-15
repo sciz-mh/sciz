@@ -13,10 +13,35 @@ from operator import itemgetter
 from sqlalchemy import Column, Integer, Boolean, String, desc, text
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship, with_polymorphic
+from sqlalchemy.dialects.postgresql import JSONB
+import unicodedata
 import datetime
 import modules.globals as sg
 import sys
 
+
+def _norm(s, casse, accents):
+    if not accents:
+        s = ''.join(c for c in unicodedata.normalize('NFD', s) if unicodedata.category(c) != 'Mn')
+    return s if casse else s.casefold()
+
+def filtre_masque(filtres, event, texte, cible):
+    """Vrai si ces filtres masquent l'événement pour cette cible. Sans « cibles », ils s'appliquent partout."""
+    if not filtres:
+        return False
+    cibles = filtres.get('cibles')
+    if cibles is not None and cible not in cibles:
+        return False
+    if event.sciz_type in (filtres.get('types_exclus') or []):
+        return True
+    texte = texte or ''
+    return any(m.get('mot') and _norm(m['mot'], m.get('casse'), m.get('accents')) in _norm(texte, m.get('casse'), m.get('accents'))
+               for m in filtres.get('mots') or [])
+
+class _Ev:
+    """Vue minimale d'un événement déjà rendu (dict) pour les filtres."""
+    def __init__(self, e):
+        self.owner_id, self.sciz_type = e.get('owner_id'), e.get('sciz_type')
 
 # CLASS DEFINITION
 class Coterie(sg.sqlalchemybase):
@@ -33,6 +58,8 @@ class Coterie(sg.sqlalchemybase):
     blason_uri = Column(String(500))
     # Type of Coterie, can be personnal or grouped
     grouped = Column(Boolean, default=True)
+    # Filtres de la coterie (même forme que Partage.filtres), réglés par ses admins, en plus de ceux des membres
+    filtres = Column(JSONB)
 
     # Associations
     if 'iscord' in sys.argv[0]:
@@ -94,6 +121,16 @@ class Coterie(sg.sqlalchemybase):
             return list(filter(lambda x: x.pending and ((x.start is None or x.start < now) and (x.end is None or now < x.end)), self.partages))
         return None
 
+    # Un événement est-il masqué pour la cible ('voliere' ou id de hook) ? Les filtres de la coterie
+    # s'ajoutent à ceux de l'auteur. L'auteur voit toujours les siens (viewer_id).
+    def masque(self, event, texte, cible, viewer_id=None, partages=None):
+        if viewer_id is not None and event.owner_id == viewer_id:
+            return False
+        if partages is None:
+            partages = {p.user_id: p for p in self.partages_actifs or []}
+        p = partages.get(event.owner_id)
+        return filtre_masque(self.filtres, event, texte, cible) or (p is not None and filtre_masque(p.filtres, event, texte, cible))
+
     def has_partage(self, user_id, admin=False):
         return any(p.user_id == user_id and (not admin or p.admin) for p in self.partages_actifs)
 
@@ -106,6 +143,11 @@ class Coterie(sg.sqlalchemybase):
             for attr in ['nom', 'desc', 'blason_uri']:
                 if attr in kwargs and kwargs.get(attr) is not None:
                     setattr(self, attr, kwargs.get(attr))
+            if not (self.nom or '').strip():
+                raise ValueError('Le nom de la coterie ne peut pas être vide')
+            self.nom = self.nom.strip()
+            if 'filtres' in kwargs and self.grouped:
+                self.filtres = kwargs.get('filtres')
         if 'partages' in kwargs and self.grouped:
             now = datetime.datetime.now()
             partages = kwargs.get('partages')
@@ -136,11 +178,16 @@ class Coterie(sg.sqlalchemybase):
                     partage.sharingProfile = user['partage']['sharingProfile']
                     partage.sharingView = user['partage']['sharingView']
                     partage.hookPropagation = user['partage']['hookPropagation']
+                    if 'filtres' in user['partage']:
+                        partage.filtres = user['partage']['filtres']
 
         return sg.db.upsert(self)
 
     @classmethod
     def create(cls, user_id, nom, blason_uri, desc, grouped=True):
+        nom = (nom or '').strip()
+        if not nom:
+            raise ValueError('Le nom de la coterie ne peut pas être vide')
         coterie = Coterie(nom=nom, blason_uri=blason_uri, desc=desc, grouped=grouped)
         coterie = sg.db.upsert(coterie)
         # Create the hooks for this group
@@ -152,7 +199,7 @@ class Coterie(sg.sqlalchemybase):
         return sg.db.upsert(partage)
 
     # Get the events, version Python "UNION" because Postgresql is too bad
-    def get_events(self, limit, offset, last_time, revert=False, types=None):
+    def get_events(self, limit, offset, last_time, revert=False, types=None, viewer_id=None):
         # Build the list of active users
         users_id = self.members_list_sharing(None, None, True)
         # Find the events: the newest (offset + limit) dated events of each member,
@@ -192,7 +239,12 @@ class Coterie(sg.sqlalchemybase):
         page = events_id[offset:offset + limit]
         if not page:
             return []
-        return Coterie.render_events(page)
+        res = Coterie.render_events(page)
+        if viewer_id is None:
+            return res
+        # shortcut: une page peut compter moins de lignes que demandé quand des événements sont masqués
+        partages = {p.user_id: p for p in self.partages_actifs or []}
+        return [r for r in res if not self.masque(_Ev(r['event']), r['repr'], 'voliere', viewer_id, partages)]
 
     # Events of the given ids, newest first, as the API sends them (also used by the admin page)
     @staticmethod

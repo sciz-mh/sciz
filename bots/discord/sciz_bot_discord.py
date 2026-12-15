@@ -193,9 +193,13 @@ def db_pending_events(hook_id):
         Event.id > info['last_event_id'],
         datetime.datetime.now() - Event.time < EVENTS_MAX_AGE
     ).order_by(asc(Event.time)).all()
+    partages = {p.user_id: p for p in coterie.partages_actifs or []}
     for event in events:
         if event.owner_id in users_id_propagation:
             text = sg.no.stringify(event, sg.no.format_for(hook.type))
+            if coterie.masque(event, text, hook.id, partages=partages):
+                info['events'].append({'id': event.id, 'message': None, 'skip': True})
+                continue
             info['events'].append({'id': event.id, 'message': text, 'payload': notif_payload(event, text) if text and text.strip() else None, 'skip': False})
         else:
             # pas de propagation vers les hooks pour ce membre : consommé sans envoi (comme trigger())

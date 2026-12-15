@@ -382,7 +382,11 @@ def get_coterie(id):
 def set_coterie(id):
     data = request.get_json()
     coterie = sg.db.session.get(Coterie, id)
-    coterie.update(get_jwt_identity(), **data) # Admin check is done in routine
+    try:
+        coterie.update(get_jwt_identity(), **data) # Admin check is done in routine
+    except ValueError as e:
+        sg.db.session.rollback()
+        return jsonify(message=str(e)), 400
     return jsonify(message='Coterie mise à jour'), 200
 
 @webapp.route('/api/group/<int:id>', endpoint='delete_coterie', methods=('DELETE',))
@@ -420,17 +424,26 @@ def accept_or_refuse_invite(id):
 @user_jwt_check
 def create_coterie():
     data = request.get_json()
-    Coterie.create(get_jwt_identity(), data['nom'], data['blason_uri'], data['desc'])
+    try:
+        Coterie.create(get_jwt_identity(), data.get('nom'), data.get('blason_uri'), data.get('desc'))
+    except ValueError as e:
+        return jsonify(message=str(e)), 400
     return jsonify(message='Coterie créée'), 200
 
 @webapp.route('/api/shares/<int:id>', endpoint='get_partages', methods=('GET',))
 @user_jwt_check
 def get_partages(id):
     coterie = sg.db.session.get(Coterie, id)
-    if coterie.has_partage(get_jwt_identity()) or coterie.has_pending_partage(get_jwt_identity()):
-        return jsonify(admins=[{'partage': sg.row2dict(p), 'nom': p.user.nom, 'blason_uri': p.user.blason_uri} for p in coterie.partages_admins],
-                       users=[{'partage': sg.row2dict(p), 'nom': p.user.nom, 'blason_uri': p.user.blason_uri} for p in coterie.partages_utilisateurs],
-                       pending=[{'partage': sg.row2dict(p), 'nom': p.user.nom, 'blason_uri': p.user.blason_uri} for p in coterie.partages_invitations]), 200
+    me = get_jwt_identity()
+    if coterie.has_partage(me) or coterie.has_pending_partage(me):
+        def item(p):
+            d = sg.row2dict(p)
+            if p.user_id != me:
+                d.pop('filtres', None)   # les mots masqués d'un membre ne regardent que lui
+            return {'partage': d, 'nom': p.user.nom, 'blason_uri': p.user.blason_uri}
+        return jsonify(admins=[item(p) for p in coterie.partages_admins],
+                       users=[item(p) for p in coterie.partages_utilisateurs],
+                       pending=[item(p) for p in coterie.partages_invitations]), 200
     return jsonify(message='Autorisation requise'), 401
 
 @webapp.route('/api/shares/<int:id>', endpoint='delete_partage', methods=('DELETE',))
@@ -457,7 +470,7 @@ def get_user_events(coterie_id, limit, offset, last_time):
     if coterie is not None and coterie.has_partage(get_jwt_identity(), False):
         # Optional filter on event types: ?types=Combat,Analyse Anatomique
         types = [t for t in request.args.get('types', '').split(',') if t in EVENT_TYPES_FILTERABLE] or None
-        return jsonify(events=coterie.get_events(min(limit, 100), offset, abs(last_time), 'revert' in request.url_rule.rule, types)), 200
+        return jsonify(events=coterie.get_events(min(limit, 100), offset, abs(last_time), 'revert' in request.url_rule.rule, types, get_jwt_identity())), 200
     return jsonify(message='Autorisation requise'), 401
 
 # ADMINISTRATION (créateur et sa maisonnée seulement)
