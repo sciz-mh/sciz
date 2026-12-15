@@ -612,12 +612,18 @@ def sources_footer(sources):
     return lines
 SKILL_LINE_RE = re.compile(r'^.+? \d+% \(Niveau \d+\)')
 
+# La fiche texte passe par les abréviations du format (« PV 210 », « ATT 3D6… », « Fat. : … ») : libellés complets ici
+FICHE_LABELS = {'PV': 'Points de vie', 'Fat.': 'Fatigue', 'Conc.': 'Concentration', 'ATT': 'Attaque', 'ESQ': 'Esquive',
+                'DEG': 'Dégâts', 'REG': 'Régénération', 'ARM': 'Armure', 'VUE': 'Vue', 'RM': 'Résistance Magique',
+                'MM': 'Maitrise Magique'}
+
 def _label(line):
-    """« Libellé : valeur », ou « Libellé valeur » (« Niveau 52 », « DLA 18h35 | ~04h59 », « PI 8/2220 »)."""
+    """« Libellé : valeur », ou « Libellé valeur » (« Niveau 52 », « DLA 18h35 ~04h59 », « PI 8/2220 »)."""
     if ' : ' in line:
-        return line.split(' : ', 1)
-    head, _, rest = line.partition(' ')
-    return head, rest
+        head, rest = line.split(' : ', 1)
+    else:
+        head, _, rest = line.partition(' ')
+    return FICHE_LABELS.get(head, head), rest
 
 def _chunks(lines, limit=1024):
     out, cur = [], ''
@@ -677,7 +683,7 @@ def troll_embed(text, blason, link, capas, sources):
             if label == 'Position':
                 value = value.replace(' | ', ' / ')
             elif label == 'DLA':
-                value = value.replace(' | ~', '\nsuivante ~')
+                value = re.sub(r'\s*\|?\s*~', '\nsuivante ~', value, count=1)
             elif label == 'Concentration':
                 value = value.split(' ')[0]
             head.append((label, value))
@@ -690,6 +696,11 @@ def troll_embed(text, blason, link, capas, sources):
         # le reste (bonus orphelins « +0/+0 »…) est ignoré
     if desc:
         embed.description = ' | '.join(desc)
+    # Vie actuelle / totale : total = base + bonus phy + mag de la ligne « PdV : 150 +60/+0 »
+    pdv = next((v for l, v in caracs if l == 'PdV'), '')
+    m = re.match(r'^(\d+)\s*([-+]\d+)/([-+]\d+)', pdv)
+    if m:
+        head = [(l, v + ' / ' + str(sum(int(x) for x in m.groups())) if l == 'Points de vie' and v.isdigit() else v) for l, v in head]
     for label, value in head + caracs:
         embed.add_field(name=label, value=value[:1024], inline=True)
     if tour:
