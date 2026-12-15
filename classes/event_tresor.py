@@ -89,7 +89,7 @@ class tresorEvent(Event):
                 self.nom = res.groupdict()['nom']
                 self.effet = res.groupdict()['effet']
         if self.effet is not None:
-            self.effet = re.sub(r'\n', ' ', self.effet).strip()
+            self.effet = re.sub(r'\n', ' ', self.effet).strip()[:250]
             if self.effet == '' or self.effet == u'Spécial':
                 del self.effet
         if hasattr(self, 'mithril'): self.mithril = self.mithril is not None
