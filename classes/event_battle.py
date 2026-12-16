@@ -265,6 +265,29 @@ class battleEvent(Event):
         return ', '.join(filter(None, (dit, ('camouflage perdu' if perdu.group(1) == 'camouflage' else 'invisibilité perdue') if perdu else None))) or None
 
     @property
+    def aggro(self):
+        """(monstre, trõll visé, nom, source) si le mail le dit, sinon None. Les pouvoirs, souvent de zone, ne disent rien."""
+        if self.att_id is None or self.def_id is None:
+            return None
+        if Mob.is_mob(self.att_id):
+            vise = (self.def_id, self.def_nom) if self.autre_id is None else (self.autre_id, self.autre_nom)   # autre : celui pour qui on s'est interposé
+            frappe = re.search(r'D.fenseur\s+-\s+Attaque', self.mail_subject or '') and not Mob.is_mob(vise[0])
+            return (self.att_id, *vise, 'frappe') if frappe else None
+        dit = self.insulte_texte or ''
+        if not Mob.is_mob(self.def_id):
+            return None
+        source = 'insulte ' + ''.join(re.findall(r'\(\d\)', self.type)[:1])
+        if dit.startswith('efficace'):
+            return self.def_id, self.att_id, self.att_nom, source + (', sauf instinct de meute' if 'meute' in dit else '')
+        m = re.search(r"(?:mais vise|ce sera) (?:(l'insulteur)|(un autre Trõll)|(.+) \((\d+)\))", dit)
+        if m is None:
+            return None
+        source += ", s'il attaque" if 'incertain' in dit else ''
+        if m.group(2):
+            return self.def_id, None, 'un autre Trõll que %s (%s)' % (self.att_nom, self.att_id), source
+        return (self.def_id, self.att_id, self.att_nom, source) if m.group(1) else (self.def_id, int(m.group(4)), m.group(3), source)
+
+    @property
     def effets_texte(self):
         """capa_effet pour l'affichage : (effets, durée, suite). La suite (zone, effet immédiat, nombre de cibles) vient après la durée, qui ne la concerne pas."""
         if self.insulte_texte:
@@ -1026,6 +1049,7 @@ def upsert_privates(mapper, connection, target):
         if Mob.is_mob(being):
             mob_private = sg.db.session.get(MobPrivate, (being, target.owner_id))
             if mob_private is None: mob_private = MobPrivate(mob_id=being, viewer_id=target.owner_id)
+            if target.aggro and target.aggro[0] == being: mob_private.noter_aggro(target.time, *target.aggro[1:])
             sg.touch(mob_private, target.time, target.owner_id)
             sg.db.upsert(mob_private)
         else:

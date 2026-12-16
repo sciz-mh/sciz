@@ -904,6 +904,9 @@ def mob_embed(f):
         x, y, n, at, by, with_ = f['pos']
         embed.add_field(name='Position', value='%s / %s / %s\nvu le %s%s' % (x, y, n, at.strftime('%d/%m %Hh%M'),
                         (' par ' + f['vu_par']) if f.get('vu_par') else ''), inline=True)
+    if f['aggro']:
+        at, troll_id, nom, source, _ = f['aggro']
+        embed.add_field(name='Aggro', value='%s\n%s le %s' % (nom if troll_id is None else '%s (%s)' % (nom, troll_id), source, at.strftime('%d/%m %Hh%M')), inline=True)
     for label, attr, unit in MOB_FIELDS:
         v = _range(f[attr], unit)
         if v:

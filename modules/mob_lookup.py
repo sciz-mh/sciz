@@ -3,12 +3,12 @@
 #
 # Monstres connus d'une coterie : derniers rencontrés, recherche (auto-complétion) et fiche.
 # Comme pour les trõlls (troll_lookup), on lit les lignes des membres qui partagent :
-# - caractéristiques (CdM), blessure, capacité : membres qui partagent leurs événements ;
+# - caractéristiques (CdM), blessure, capacité, aggro : membres qui partagent leurs événements ;
 # - position : membres qui partagent leur vue ou leurs événements, vue par un membre de la coterie.
 
 # IMPORTS
 from classes.being_mob import Mob
-from classes.being_mob_private import MobPrivate
+from classes.being_mob_private import MobPrivate, aggro_retenue
 from modules.troll_lookup import coterie_sharers
 from sqlalchemy import text as sql_text
 import math, re
@@ -91,4 +91,5 @@ def mob_fiche(coterie, mob_id):
     seen = sorted((r for r in rows if r.pos_x is not None and r.last_seen_at and r.last_seen_by in members),
                   key=lambda r: r.last_seen_at, reverse=True)
     f['pos'] = (seen[0].pos_x, seen[0].pos_y, seen[0].pos_n, seen[0].last_seen_at, seen[0].last_seen_by, seen[0].last_seen_with) if seen else None
+    f['aggro'] = None if mob.mort else aggro_retenue([r.aggro for r in cdm if r.aggro])
     return f
