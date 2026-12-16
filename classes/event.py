@@ -39,7 +39,7 @@ def evenements(body):
 
 
 def sortilege_texte(body):
-    """Sortilège lancé grâce à une rune ou un ogham : « Ogham : apprentissage 32,3%, reste 23 usages », « Sortilège appris », « Sortilège perdu »"""
+    """Sortilège lancé grâce à une rune ou un ogham : « Ogham 32,3%, 23 usages », « Sortilège appris », « Sortilège perdu »"""
     body, dits = body or '', []
     if re.search(r'Vous\s+avez\s+appris\s+ce\s+sortil.ge', body):
         dits.append('Sortilège appris')
@@ -48,9 +48,8 @@ def sortilege_texte(body):
     m = re.search(r'Il\s+vous\s+reste\s+(\d+)\s+usages?\s+de\s+cet(?:te)?\s+(ogham|rune)(\s+avec\s+bonus)?', body)
     a = re.search(r'Votre\s+apprentissage\s+est\s+maintenant\s+.\s+([\d.]+)\s*%', body)
     if m or a:
-        dits.append((m.group(2).capitalize() if m else 'Ogham') + ' : ' + ', '.join(filter(None, (
-            'apprentissage %s%%' % ('%.1f' % float(a.group(1))).replace('.0', '').replace('.', ',') if a else None,
-            'reste %s usage%s%s' % (m.group(1), 's' if int(m.group(1)) > 1 else '', ' avec bonus' if m.group(3) else '') if m else None))))
+        dits.append((m.group(2).capitalize() if m else 'Ogham') + (' %s%%' % ('%.1f' % float(a.group(1))).replace('.0', '').replace('.', ',') if a else '')
+                    + (', %s usage%s%s' % (m.group(1), 's' if int(m.group(1)) > 1 else '', ' avec bonus' if m.group(3) else '') if m else ''))
     return ' ; '.join(dits) or None
 
 
