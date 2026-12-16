@@ -58,7 +58,7 @@ class moveEvent(Event):
             self.capa_effet = self.capa_effet.strip().rstrip('.')[:250]
 
     def icon(self):
-        return 'troll-map-icon.svg'
+        return 'deplacement.svg'
 
 
 # SQLALCHEMY LISTENERS (same listener types executed in order)

@@ -182,7 +182,7 @@ class cdmEvent(Event):
             setattr(self, attr + '_max', getattr(self, attr + '_max', None) or getattr(self, attr + '_inf', None) or getattr(self, attr + '_eq', None))
 
     def icon(self):
-        return 'monster-map-icon.svg'
+        return 'cdm.svg'
 
 
 # SQLALCHEMY LISTENERS (same listener types executed in order)

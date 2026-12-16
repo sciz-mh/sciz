@@ -119,7 +119,9 @@ class userEvent(Event):
                             setattr(self, k, self.dla_mail[k])
 
     def icon(self):
-        return 'troll-map-icon.svg'
+        if (self.type or '').startswith('DLA'):
+            return 'dla.svg'
+        return {'Entraînement': 'entrainement.svg', 'Concentration': 'concentration.svg'}.get(self.type, 'troll-map-icon.svg')
 
 
 def lire(body):
