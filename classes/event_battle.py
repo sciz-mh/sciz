@@ -781,8 +781,8 @@ class battleEvent(Event):
         Un seul événement par mail : le découpage générique en faisait deux (deux lignes de dégâts)."""
         b = self.mail_body or ''
         lance = re.search(r'avez\s+lancé\s+(.+?)\s+\((\d+)\)\s+sur\s+(.+?)\s+\((\d+)\)', b)
-        percute = re.search(r'(?:Le\s+Trõll\s+)?([^\n]+?)\s+\((\d+)\)\s+a\s+saisi\s+(.+?)\s+\((\d+)\)\s+pour\s+vous\s+percuter', b)
-        projete = re.search(r'(?:Le\s+Trõll\s+)?([^\n]+?)\s+\((\d+)\)\s+vous\s+a\s+lancé\s+sur\s+(.+?)\s+\((\d+)\)', b)
+        percute = re.search(r'(?:Le\s+Trõll\s+)?([^\n]+?)\s+\((\d+)\)\s+a\s+saisi\s+(.+?)\s+\((\d+)\)\s+pour\s+(?:vous|l[ea])\s+percuter', b)
+        projete = re.search(r'(?:Le\s+Trõll\s+)?([^\n]+?)\s+\((\d+)\)\s+(?:vous\s+a|l.a)\s+lancé\s+sur\s+(.+?)\s+\((\d+)\)', b)
         self.type = 'Percution'
         nettoie = lambda n: re.sub(r"^(?:l[ea]\s+Trõll|une?|l[ea]|l')\s*", '', n.strip())   # « le Trõll X », « une Créature » → nom seul
         if lance:
@@ -807,6 +807,9 @@ class battleEvent(Event):
             self.att_nom, self.att_id, self.autre_nom, self.autre_id = projete.groups()
             self.att_nom, self.autre_nom = nettoie(self.att_nom), nettoie(self.autre_nom)
             self.def_id, self.def_nom = self.owner_id, self.owner_nom
+        suivant = re.search(r'Suivant\s*:\s*(.+?)\s+\((\d+)\)\s*-', self.mail_subject or '')
+        if suivant:   # mail au propriétaire : c'est son suivant qui est blessé, pas lui
+            self.def_nom, self.def_id = suivant.groups()
         self.build()
 
     def build_prog2(self):
