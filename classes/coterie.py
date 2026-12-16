@@ -311,6 +311,7 @@ class Coterie(sg.sqlalchemybase):
                 e['def_link'] = event.def_being.link if e['def_id'] is not None and event.def_being is not None else None
                 e['autre_link'] = event.autre_being.link if event.autre_being is not None else None
                 e['subtype'] = event.subtype
+                e['type'], e['capa_effet'] = event.type_texte, event.nettoie_effet(e['capa_effet'], event.dir_for == 'retraite')
                 e['arm'] = event.arm
             e['owner_blason_uri'] = event.owner.blason_uri
             e['owner_link'] = event.owner.link

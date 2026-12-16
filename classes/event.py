@@ -61,6 +61,12 @@ class Event(sg.sqlalchemybase):
         'polymorphic_on': sciz_type,
     }
 
+    @property
+    def pa_texte(self):
+        """PA dépensés par l'action : « -2 », « 0 »"""
+        pa = getattr(self, 'pa', None)
+        return None if pa is None else '-%s' % pa if int(pa) else '0'
+
     def ligne_seule(self, being_id):
         """Dans l'historique de ce trõll ou monstre : afficher sa ligne à lui plutôt que le texte groupé du mail"""
         return False
@@ -103,8 +109,20 @@ def upsert_event_owner(mapper, connection, target):
         target.owner_nom = owner_troll.nom
 
 
+def detruire(tid):
+    tresor = sg.db.session.get(Tresor, int(tid)) or Tresor(id=int(tid))
+    tresor.destroyed = True
+    sg.db.upsert(tresor)
+
+
 @event.listens_for(Event, 'before_insert', propagate=True)
 def mark_tresors_detruits(mapper, connection, target):
+    # Potion ou parchemin utilisé, lancé ou reçu (pas les objets réutilisables : Lampe Géniale…)
+    for m in re.finditer(r"(?:effet\s+(?:de\s+la\s+Potion|du\s+Parchemin)|réussi\s+à\s+lancer\s+la\s+potion|utilisé\s+un\s+trésor(?=.*?été\s+influencé))\s*:\s*\[(\d+)\]", target.mail_body or '', re.S):
+        detruire(m.group(1))
+    m = re.search(r"votre\s+Lampe\s+Géniale\s+\((\d+)\)(?=.*?se\s+volatilise)", target.mail_body or '', re.S)
+    if m:
+        detruire(m.group(1))
     # Trésors consommés par l'action (ingrédients, encre…). Relu depuis mail_body : l'enregistrement par merge
     # crée une nouvelle instance, sans les attributs posés par build(). objets n'est rempli que pour l'artisanat.
     if target.objets is None:
@@ -113,6 +131,4 @@ def mark_tresors_detruits(mapper, connection, target):
     if target.type == 'Concassage' and getattr(target, 'tresor_id', None):
         target.tresors_detruits.add(int(target.tresor_id))   # le trésor concassé (nommé dans le sujet, pas dans le texte)
     for tid in target.tresors_detruits:
-        tresor = sg.db.session.get(Tresor, tid) or Tresor(id=tid)
-        tresor.destroyed = True
-        sg.db.upsert(tresor)
+        detruire(tid)

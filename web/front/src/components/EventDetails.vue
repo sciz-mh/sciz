@@ -11,7 +11,7 @@
       </div>
       <v-spacer />
       <div v-if="d.gains.length" class="d-flex ga-1 flex-wrap justify-end">
-        <v-chip v-for="g in d.gains" :key="g.label" size="small" variant="tonal" color="success">{{ g.label }} {{ g.value }}</v-chip>
+        <v-chip v-for="g in d.gains" :key="g.label" size="small" variant="tonal" :color="g.cout ? 'warning' : 'success'">{{ g.label }} {{ g.value }}</v-chip>
       </div>
     </div>
 

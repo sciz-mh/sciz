@@ -111,7 +111,7 @@ COLORS = {'moveEvent': 0x27ae60,      # déplacements
           'cpEvent': 0xd35400}        # pièges
 COLOR_AUTRE = 0x95a5a6
 
-CARAC_RE = re.compile(r'(?<![\w*])(?:(?:Dé )?(?:ATT|ESQ|DEG|REG|VUE|ARM|PV|PVMAX|PA|PX|RM|MM|SR|RESI|REF|STAB|DESTAB|TOUR|SOIN|VIE|Durée)\b|Fat\.|Conc\.)')
+CARAC_RE = re.compile(r'(?<![\w*])(?:(?:Dé )?(?:ATT|ESQ|DEG|REG|VUE|ARM|PV|PVMAX|PA|PX|RM|MM|SR|RESI|REF|STAB|DESTAB|TOUR|SOIN|VIE|FAT|CONC|DURÉE|ZONE|LANCER)\b)')
 
 def notif_markdown(event, text):
     """Notification en Markdown Discord : noms des trõlls en gras, numéros (trõlls, monstres,
@@ -150,7 +150,7 @@ def fiche_embed(md_head, text):
     """CdM et AA en fiche, comme /sciz bestiaire : 1re ligne en description, une caractéristique par champ."""
     lines = [l.strip() for l in text.split('\n') if l.strip()]
     embed = discord.Embed(description=md_head[:4096], colour=COLOR_FICHE)
-    px = re.search(r'\s*\(((?:PA \d+ )?PX [-+]?\d+)\)\s*$', lines[-1]) if lines else None
+    px = re.search(r'\s*\((PX [-+]?\d+(?: PA -?\d+)?|PA -?\d+)\)\s*$', lines[-1]) if lines else None
     if px:   # PA et PX ajoutés en fin de dernière ligne par le format
         lines[-1] = lines[-1][:px.start()]
         embed.set_footer(text=px.group(1))

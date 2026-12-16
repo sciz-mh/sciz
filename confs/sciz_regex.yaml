@@ -401,7 +401,8 @@ battleEvent:
 # Chaque expression capture nom (et id pour un trésor) ; un même objet trouvé plusieurs fois est compté (×n).
 # Suffixe _detruit : le trésor est consommé par l'action et marqué détruit (tresor.destroyed).
 objets:
-  re_composant: '(?m)Utilisation\s+de\s+\[(?P<id>\d+)\]\s*(?P<nom>[^\n]+?)\s*$'
+  re_composant: '(?m)Utilisation\s+de\s+\[(?P<id>\d+)\]\s*(?P<nom>[^\n]+?)\s*$(?!\s*le\s+composant\s+a\s+été\s+détruit)'
+  re_composant_detruit: '(?m)Utilisation\s+de\s+\[(?P<id>\d+)\]\s*(?P<nom>[^\n]+?)\s*$\s*le\s+composant\s+a\s+été\s+détruit'
   re_reparation_detruit: 'réparé\s+grâce\s+à\s+\[(?P<id>\d+)\]\s*(?P<nom>[^\n]+?)\s+qui\s+a\s+été\s+détruit'
   re_reparation_materiau: 'réparé\s+grâce\s+à\s+\[(?P<id>\d+)\]\s*(?P<nom>[^\n]+?)\s+\(\d+\s+unités?\)\s+\(\d+\s+unités?\s+restantes?\)'
   re_outil_reparation: '(?:Votre\s+|L.)outil\s+\[(?P<id>\d+)\]\s*(?P<nom>[^\n]+?)\s+a\s+(?:été\s+utilisé|rendu)'

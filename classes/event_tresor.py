@@ -103,6 +103,12 @@ class tresorEvent(Event):
                          for c in self.cibles)
 
     @property
+    def effet_texte(self):
+        """Effet sans ce que dit déjà le nom : « Potion de Pàïntûré (Pàïntûré | Durée : 2 tours) »"""
+        nom = sg.flatten(self.nom or '')
+        return ' | '.join(p.strip() for p in (self.effet or '').split('|') if not nom or re.search(r'\d', p) or sg.flatten(p).strip() not in nom) or None
+
+    @property
     def reparation_texte(self):
         """Réparation : matériau ou objet sacrifié, puis outil (utilisé, détruit ou inadapté), lus dans le mail"""
         if not (self.type or '').startswith('Réparation'):

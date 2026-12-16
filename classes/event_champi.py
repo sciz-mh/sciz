@@ -67,6 +67,7 @@ class champiEvent(Event):
 @event.listens_for(champiEvent, 'before_insert')
 def upsert_targeted_champi(mapper, connection, target):
     champi = Champi(id=target.champi_id)
+    if 'détruit' in (target.type or ''): champi.destroyed = True
     sg.db.upsert(champi)
 
 

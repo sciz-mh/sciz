@@ -46,6 +46,10 @@ class userEvent(Event):
     # {"en_cours": [{"nom", "effets", "tours"}], "a_venir": [...]}
     bms = Column(JSONB)
 
+    @property
+    def desc_texte(self):
+        return re.sub(r'\(PA (\d+)\)', r'(PA -\1)', self.desc) if self.desc else None
+
     @hybrid_property
     def str_pdv(self):
         if self.pdv is None:

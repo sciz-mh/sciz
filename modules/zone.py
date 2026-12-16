@@ -76,8 +76,8 @@ def texte(cibles, effet_mail=None):
             effet = carac(c['effet'] or '')
             detail = ['PV ' + c['pv'] if c['pv'] else '', effet if effet not in (plein or '', reduit) else '',
                       'englué %sT' % c['glue'] if c['glue'] else '',
-                      'pour %sT' % c['tours'] if c['tours'] and int(c['tours']) != tours else '']
-            detail = ' '.join(d for d in detail if d)
+                      '/%sT' % c['tours'] if c['tours'] and int(c['tours']) != tours else '']
+            detail = re.sub(r'^/', 'DURÉE ', ' '.join(d for d in detail if d).replace(' /', '/'))
             jets = ' '.join('%s %s' % (n, v) for n, v in (('RESI', c['resi']), ('SR', c['sr'])) if v is not None)
             lignes.append('- %s (%d)%s%s' % (c['nom'], c['id'], ' : ' + detail if detail else '', ' (%s)' % jets if jets else ''))
     return '\n'.join(lignes)

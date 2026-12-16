@@ -78,7 +78,12 @@ class Notifier:
         # Effet de zone ou bulle : une première ligne commune, puis les cibles (voir battleEvent.resume)
         resume = getattr(o, 'resume', None) if regroupe else None
         if resume is not None:
-            return '\n'.join(filter(None, (self.stringify(resume, json, filters, regroupe=False), o.cibles_texte)))
+            tete = self.stringify(resume, json, filters, regroupe=False)
+            mort = getattr(o, 'pouvoir_mort', None)
+            if mort:   # « (Fureur du Chaos ; PA 4 ATT 77 …) » : en tête des caractéristiques, s'il y en a
+                tete, n = re.subn(r' \((?!\d+\)$)(?=[^()\n]*\)$)', lambda m: ' (%s ; ' % mort, tete)
+                tete += '' if n else ' (%s)' % mort
+            return '\n'.join(filter(None, (tete, o.cibles_texte)))
         notification = ''
         # check we have a format
         if json is None and sg.format is not None:
@@ -127,7 +132,7 @@ class Notifier:
             notification = re.sub(r'\s+\)', ')', notification).strip() # Delete unecessary whitespaces before end parenthesis
             notification = re.sub(r'\(\s+', '(', notification).strip() # Delete unecessary whitespaces after start parenthesis
             notification = re.sub(r'\s+', ' ', notification).strip() # Delete unecessary whitespaces
-            notification = re.sub(r'\s+(\W)+?\s+', r' \1 ', notification) # Delete multiple separators like ;; or ::
+            notification = re.sub(r'\s+(?!%)(\W)+?\s+', r' \1 ', notification) # Delete multiple separators like ;; or ::
             notification = re.sub(r'([^\w\)\s\]\[\+\-\'\!\%])\s*\((.+?)\)', r'\1 \2', notification)  # Delete parenthesis after a separator
             notification = re.sub(r'(\\n\s*(\\n)*)+', os.linesep, notification) # Transform lineseparator and delete unecessary ones
             notification = re.sub(r'\n$', '', notification) # Delete last lineseparator

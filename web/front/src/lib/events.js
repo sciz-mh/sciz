@@ -183,7 +183,7 @@ const SPECS = {
   move: (e) => ({
     title: (e.type || 'Déplacement') + (e.portail_id ? ` (${e.portail_id})` : ''),
     subtitle: '',
-    stats: [['PA', val(e.pa)]],
+    stats: [],
     facts: [
       ['Départ', pos(e.src_x, e.src_y, e.src_n)],
       ['Arrivée', pos(e.pos_x, e.pos_y, e.pos_n)],
@@ -233,6 +233,7 @@ export function eventDetails (item) {
   const gains = [
     ['PX', item.event.px], ['RM', item.event.rm], ['MM', item.event.mm], ['Fatigue', item.event.fatigue],
   ].filter(([, v]) => isNum(v) && v !== 0).map(([label, v]) => ({ label, value: `+${v}` }))
-  const extra = [['État', item.event.etat], ['PA dépensés', item.event.pa], ['Objets utilisés', item.event.objets]]   // communs ; « PA » des DLA et déplacements a déjà son sens (restants / coût)
-  return { ...d, stats: clean(d.stats), facts: clean([...d.facts, ...extra.filter(([l]) => ![...d.facts, ...d.stats].some(([x]) => x === l || (x === 'PA' && l === 'PA dépensés')))]), gains }
+  if (item.type.key !== 'user' && isNum(item.event.pa)) gains.push({ label: 'PA', value: item.event.pa ? `-${item.event.pa}` : '0', cout: true })   // les PA d'une DLA sont ceux qui restent
+  const extra = [['État', item.event.etat], ['Objets utilisés', item.event.objets]]
+  return { ...d, stats: clean(d.stats), facts: clean([...d.facts, ...extra.filter(([l]) => ![...d.facts, ...d.stats].some(([x]) => x === l))]), gains }
 }
