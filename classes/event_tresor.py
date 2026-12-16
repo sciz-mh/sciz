@@ -79,8 +79,9 @@ class tresorEvent(Event):
             first = re.search(sg.regex['objets']['re_ingredient_detruit'], self.mail_body or '')
             if first is not None:
                 self.tresor_id, self.nom = int(first.group('id')), first.group('nom').strip()
-        if self.type == 'Réparation' and not re.search(r'a\s+été\s+réparé', self.mail_body or ''):
-            self.type = 'Réparation ratée'
+        if self.type == 'Réparation':
+            m = re.search(r'a\s+été\s+(partiellement\s+)?réparé', self.mail_body or '')
+            self.type = 'Réparation ratée' if m is None else 'Réparation partielle' if m.group(1) else 'Réparation'
         # Concassage : le trésor est recyclé en matériau (« Recyclé en 2 de Métal (17283962) ») et détruit
         if self.type == 'Concassage':
             if getattr(self, 'effet', None) is None:

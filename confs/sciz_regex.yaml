@@ -403,7 +403,9 @@ battleEvent:
 objets:
   re_composant: '(?m)Utilisation\s+de\s+\[(?P<id>\d+)\]\s*(?P<nom>[^\n]+?)\s*$'
   re_reparation_detruit: 'réparé\s+grâce\s+à\s+\[(?P<id>\d+)\]\s*(?P<nom>[^\n]+?)\s+qui\s+a\s+été\s+détruit'
-  re_outil_reparation: 'Votre\s+outil\s+\[(?P<id>\d+)\]\s*(?P<nom>[^\n]+?)\s+a\s+été\s+utilisé'
+  re_reparation_materiau: 'réparé\s+grâce\s+à\s+\[(?P<id>\d+)\]\s*(?P<nom>[^\n]+?)\s+\(\d+\s+unités?\)\s+\(\d+\s+unités?\s+restantes?\)'
+  re_outil_reparation: '(?:Votre\s+|L.)outil\s+\[(?P<id>\d+)\]\s*(?P<nom>[^\n]+?)\s+a\s+(?:été\s+utilisé|rendu)'
+  re_outil_reparation_detruit: 'Votre\s+outil\s+\[(?P<id>\d+)\]\s*(?P<nom>[^\n]+?)\s+a\s+été\s+détruit'
   re_encre_detruit: '(?m)^\s*L.(?:encre|agent\s+fixant)\s+utilisée?\s+est\s*:\s*\[(?P<id>\d+)\]\s*(?P<nom>[^\n]+?)\s*$'
   re_ingredient_detruit: '(?m)^\s*-\s*\[(?P<id>\d+)\]\s*(?P<nom>.+?)(?:\s+-\s+[^\n]*)?\s*$'
   re_outil: 'L.utilisation\s+du\s+tr.sor\s+\[(?P<id>\d+)\]\s*(?P<nom>.+?)\s+a\s+rendu'
