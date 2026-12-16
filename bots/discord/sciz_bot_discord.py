@@ -11,7 +11,6 @@ import time
 from modules.requester import Requester
 from modules.notifier import Notifier
 import modules.troll_lookup as troll_lookup
-from modules import stats
 import modules.mob_lookup as mob_lookup
 from classes.coterie import Coterie
 from classes.coterie_hook import Hook
@@ -19,6 +18,7 @@ from classes.event import Event
 from classes.event_cdm import cdmEvent
 from classes.event_aa import aaEvent
 from classes.event_battle import battleEvent
+from classes.event_tresor import tresorEvent
 from classes.being import Being
 from classes.being_mob import Mob
 from classes.being_mob_meta import MetaMob
@@ -34,12 +34,14 @@ from discord import Game, Intents, app_commands
 DEFAULT_CHARSET = 'utf-8'
 SCIZ_INTERVAL = 5                   # secondes entre deux tournées de notifications
 EVENTS_MAX_AGE = datetime.timedelta(hours=24)
+REFUS_MAX = 3600                    # secondes de refus continu avant de désinscrire un salon
 CONF_FILE = 'sciz_discord.yaml'
 CONF_SCIZ = '../../confs/sciz_main.yaml'
 AUTOCOMPLETE_MAX = 25               # limite Discord des propositions d'auto-complétion
 CONF_DISCORD_SECTION = 'discord'
 CONF_DISCORD_TOKEN = 'token'
 HOOK_TYPE = 'Discord'
+ICONES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'icones')
 
 
 # LOG
@@ -109,7 +111,7 @@ COLORS = {'moveEvent': 0x27ae60,      # déplacements
           'cpEvent': 0xd35400}        # pièges
 COLOR_AUTRE = 0x95a5a6
 
-CARAC_RE = re.compile(r'(?<![\w*])(?:(?:Dé )?(?:ATT|ESQ|DEG|REG|VUE|ARM|PV|PVMAX|PA|PX|RM|MM|SR|RESI|REF|STAB|DESTAB|TOUR|SOIN|VIE|Durée)\b|Fat\.|Conc\.)')
+CARAC_RE = re.compile(r'(?<![\w*])(?:(?:Dé )?(?:ATT|ESQ|DEG|REG|VUE|ARM|PV|PVMAX|PA|PX|RM|MM|SR|RESI|REF|STAB|DESTAB|TOUR|SOIN|VIE|FAT|CONC|DURÉE|ZONE|LANCER)\b)')
 
 def notif_markdown(event, text):
     """Notification en Markdown Discord : noms des trõlls en gras, numéros (trõlls, monstres,
@@ -124,6 +126,12 @@ def notif_markdown(event, text):
         if i is not None:
             kind = 'mob' if id_attr in ('mob_id', 'follower_id') or Being.is_mob(i) else 'troll'
             known.setdefault(int(i), (kind, getattr(event, nom_attr, None)))
+    for c in getattr(event, 'cibles', None) or []:
+        known.setdefault(c['id'], ('tresor' if isinstance(event, tresorEvent) else 'mob' if Being.is_mob(c['id']) else 'troll', c['nom']))
+    for e in getattr(event, 'freres', None) or []:
+        for i, nom in ((e.att_id, e.att_nom), (e.def_id, e.def_nom)):
+            if i is not None:
+                known.setdefault(i, ('mob' if Being.is_mob(i) else 'troll', nom))
     if getattr(event, 'tresor_id', None) is not None:
         known.setdefault(int(event.tresor_id), ('tresor', None))
     text = discord.utils.escape_markdown(text)
@@ -142,7 +150,7 @@ def fiche_embed(md_head, text):
     """CdM et AA en fiche, comme /sciz bestiaire : 1re ligne en description, une caractéristique par champ."""
     lines = [l.strip() for l in text.split('\n') if l.strip()]
     embed = discord.Embed(description=md_head[:4096], colour=COLOR_FICHE)
-    px = re.search(r'\s*\(((?:PA \d+ )?PX [-+]?\d+)\)\s*$', lines[-1]) if lines else None
+    px = re.search(r"\s*\(((?:[^()]* ; )?(?:PX [-+]?\d+(?: PA -?\d+)?|PA -?\d+))\)\s*$", lines[-1]) if lines else None
     if px:   # PA et PX ajoutés en fin de dernière ligne par le format
         lines[-1] = lines[-1][:px.start()]
         embed.set_footer(text=px.group(1))
@@ -162,9 +170,16 @@ def fiche_embed(md_head, text):
             embed.add_field(name=label[:256], value=value.strip()[:1024] or '-', inline=True)
     return embed
 
+ICONES_VERSION = '_2'   # à augmenter quand les PNG changent : l'ancien emoji reste pour les anciens messages
+EMOJIS = {}   # nom de l'icône -> emoji du compte du bot, rempli par load_emojis()
+
+def emoji_name(icon):
+    """« fight-icon.svg » -> « fight_icon », nom du PNG dans icones/, suivi de la version."""
+    return os.path.splitext(icon)[0].replace('-', '_') + ICONES_VERSION
+
 def notif_payload(event, text):
     """Carte colorée selon le type d'événement ; CdM et AA en fiche."""
-    md = notif_markdown(event, text)
+    md = (EMOJIS.get(emoji_name(event.icon()), '') + ' ' + notif_markdown(event, text)).lstrip()
     if isinstance(event, (cdmEvent, aaEvent)):
         return {'embed': fiche_embed(md.split('\n', 1)[0], text)}
     if isinstance(event, battleEvent):
@@ -172,6 +187,8 @@ def notif_payload(event, text):
         color = COLOR_ATTAQUE if attaque else COLOR_DEFENSE
     else:
         color = COLORS.get(type(event).__name__, COLOR_AUTRE)
+    if len(md) > 4096:   # effet de zone sur des dizaines de cibles : sans les liens, pour toutes les garder
+        md = re.sub(r'\(\[(\d+)\]\(<[^>]*>\)\)', r'(\1)', md)
     return {'embed': discord.Embed(description=md[:4096], colour=color)}
 
 def db_pending_events(hook_id):
@@ -217,6 +234,7 @@ def db_advance_hook(hook_id, last_event_id):
 def db_register(hook_id, token, channel_id):
     # Le jeton doit être exactement celui du hook : un jeton de connexion joueur (même secret,
     # identity = id du joueur) ou un jeton révoqué par « Renouveler » est refusé.
+    REFUS.pop(str(channel_id), None)
     res = sg.db.session.execute(
         sql.text("update hook set channel_id=:c where id=:h and type=:t and jwt=:j"),
         {'c': str(channel_id), 'h': hook_id, 't': HOOK_TYPE, 'j': token})
@@ -300,10 +318,11 @@ def db_last_events(channel_id, being_id, n):
         ids = [r[0] for r in s.execute(sql.text(query), {'b': being_id, 'o': members, 't': since, 'n': 3 * n})]
         partages = {p.user_id: p for p in coterie.partages_actifs or []}
         for event in s.query(Event).filter(Event.id.in_(ids)).all() if ids else []:
-            text = sg.no.stringify(event, sg.no.format_for(HOOK_TYPE))
-            if text and text.strip() and not coterie.masque(event, text, hook.id, partages=partages):
+            # La cible d'un effet de zone : sa ligne à elle, pas la liste de toutes les cibles
+            text = sg.no.stringify(event, sg.no.format_for(HOOK_TYPE), regroupe=not event.ligne_seule(being_id))
+            if text and text.strip() and not coterie.masque(event, text, hook.id, partages=partages, being_id=being_id):
                 # CdM et AA : la première ligne suffit ici, la fiche est déjà au-dessus
-                line = text.strip().split('\n', 1)[0] if isinstance(event, (cdmEvent, aaEvent)) else ' '.join(text.split())
+                line = text.strip().split('\n', 1)[0] if isinstance(event, (cdmEvent, aaEvent)) or getattr(event, 'cibles', None) else ' '.join(text.split())
                 found[event.id] = (event.time, event.id, notif_markdown(event, line))
     return [md for _, _, md in sorted(found.values(), reverse=True)[:n]]
 
@@ -397,6 +416,16 @@ def contiguous_last_id(events, processed_ids, current_last):
         last = eid
     return last
 
+REFUS = {}   # salon -> heure du premier refus (salon supprimé, bot retiré ou sans droit d'écriture)
+
+async def refus_salon(channel_id):
+    """Désinscrit le salon si Discord le refuse depuis REFUS_MAX, sans envoi réussi entre-temps :
+    un incident Discord ou des droits retirés quelques minutes ne suffisent pas."""
+    if time.monotonic() - REFUS.setdefault(channel_id, time.monotonic()) >= REFUS_MAX:
+        log('salon inaccessible depuis trop longtemps, désinscription automatique : ' + str(channel_id))
+        await do_unregister(channel_id)
+        REFUS.pop(channel_id, None)
+
 async def process_hook(hook_id):
     info = await run_db(db_pending_events, hook_id)
     if info is None:
@@ -422,6 +451,7 @@ async def process_hook(hook_id):
         log('canal introuvable ou inaccessible, ' + str(len(to_send)) + ' message(s) abandonné(s) : ' + tag)
         processed.update(e['id'] for e in to_send)
         to_send = []
+        await refus_salon(info['channel_id'])
 
     n_sent = n_empty = n_none = 0
     for event in to_send:
@@ -435,10 +465,12 @@ async def process_hook(hook_id):
                 payload = event['payload']
                 await channel.send(embed=payload['embed'])
                 n_sent += 1
+                REFUS.pop(info['channel_id'], None)
             processed.add(event['id'])
         except (discord.NotFound, discord.Forbidden) as e:
             log('envoi refusé par Discord (' + str(e) + '), messages restants abandonnés : ' + tag)
             processed.update(e2['id'] for e2 in to_send)
+            await refus_salon(info['channel_id'])
             break
         except discord.HTTPException as e:
             log('échec d\'envoi (' + str(e) + '), nouvel essai au prochain tour : ' + tag, err=True)
@@ -455,10 +487,25 @@ async def process_hook(hook_id):
             msg += ', ' + str(n_empty) + ' Empty'
         log(msg)
 
+async def load_emojis():
+    """Ajoute au compte du bot les icônes qui lui manquent. En cas d'échec, les notifications partent sans icône."""
+    try:
+        EMOJIS.update((e.name, str(e)) for e in await bot.fetch_application_emojis())
+        for f in sorted(os.listdir(ICONES_DIR)):
+            name = emoji_name(f)
+            if f.endswith('.png') and name not in EMOJIS:
+                with open(os.path.join(ICONES_DIR, f), 'rb') as png:
+                    EMOJIS[name] = str(await bot.create_application_emoji(name=name, image=png.read()))
+        log(str(sum(n.endswith(ICONES_VERSION) for n in EMOJIS)) + ' icônes prêtes')
+    except Exception:
+        log('exception au chargement des icônes', err=True)
+        traceback.print_exc()
+
 async def sciz_fetch_events(interval):
     log('waiting for bot ready...')
     await bot.wait_until_ready()
     log('got bot ready...')
+    emojis_task = asyncio.create_task(load_emojis())   # en parallèle : le premier envoi peut être ralenti par Discord
     while True:
         try:
             hook_ids = await run_db(db_list_hook_ids)
@@ -857,6 +904,9 @@ def mob_embed(f):
         x, y, n, at, by, with_ = f['pos']
         embed.add_field(name='Position', value='%s / %s / %s\nvu le %s%s' % (x, y, n, at.strftime('%d/%m %Hh%M'),
                         (' par ' + f['vu_par']) if f.get('vu_par') else ''), inline=True)
+    if f['aggro']:
+        at, troll_id, nom, source, _ = f['aggro']
+        embed.add_field(name='Aggro', value='%s\n%s le %s' % (nom if troll_id is None else '%s (%s)' % (nom, troll_id), source, at.strftime('%d/%m %Hh%M')), inline=True)
     for label, attr, unit in MOB_FIELDS:
         v = _range(f[attr], unit)
         if v:
@@ -1033,13 +1083,6 @@ async def sciz_group_error(interaction: discord.Interaction, error: app_commands
         pass
 
 
-def db_count_command(channel_id):
-    # Une commande / compte comme un appel de la première intégration Discord du salon
-    hook = sg.db.session.query(Hook.id).filter(Hook.channel_id == str(channel_id), Hook.type == HOOK_TYPE).order_by(Hook.id).first()
-    if hook is not None:
-        stats.count_call(HOOK_TYPE, hook.id)
-
-
 class ScizBot(discord.Client):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -1055,9 +1098,6 @@ class ScizBot(discord.Client):
             traceback.print_exc()
         self.sciz_task = asyncio.create_task(sciz_fetch_events(SCIZ_INTERVAL))
         self.sciz_task.add_done_callback(_on_fetch_task_done)
-
-    async def on_app_command_completion(self, interaction, command):
-        await run_db(db_count_command, interaction.channel_id)
 
 
 # MAIN
