@@ -35,8 +35,8 @@ Réécritures:
   - ['\bDé (DEG) ([-+]\d+(?:\\[-+]\d+)?%)', '\1 \2D3']
   - ['\b(ATT|ESQ|DEG)( [-+]\d+(?:\\[-+]\d+)?) \1 (?=[-+][\d\\+-]+%D)', '\1\2 ']
   - [' : VIE (\d+(?:/\d+)?) \(([^()]+)\)', ' : \2 (VIE \1)']   # l''effet d''abord, la vie restante ensuite
-  - ['(?m)(\((?!\d+\)|\d+ ;|e\)|projeté\b)[^()\n]*)\)\s*\((?!\d+\)|e\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # « (1 PA) (PX +0) » en fin de ligne → « (1 PA PX +0) » (pas les numéros)
-  - ['(?m)(\((?!\d+\)|\d+ ;|e\)|projeté\b)[^()\n]*)\)\s*\((?!\d+\)|e\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # 2e passe, pour 3 parenthèses ou plus
+  - ['(?m)(\((?!\d+\)|\d+ ;|e\)|projeté\b|suivant de )[^()\n]*)\)\s*\((?!\d+\)|e\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # « (1 PA) (PX +0) » en fin de ligne → « (1 PA PX +0) » (pas les numéros)
+  - ['(?m)(\((?!\d+\)|\d+ ;|e\)|projeté\b|suivant de )[^()\n]*)\)\s*\((?!\d+\)|e\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # 2e passe, pour 3 parenthèses ou plus
   - ['[ \t]{2,}', ' ']
   - ['\(\s+', '(']
   - ['\s+\)', ')']

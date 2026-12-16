@@ -83,7 +83,7 @@ class Notifier:
             tete = self.stringify(resume if resume is not None else o, json, filters, regroupe=False)
             tete, butin, reste = tete.partition(' Butin : ')
             if mort:   # « (Fureur du Chaos ; PA 4 ATT 77 …) » : en tête des caractéristiques, s'il y en a
-                tete, n = re.subn(r' \((?!\d+\)$)(?=[^()\n]*\)$)', lambda m: ' (%s ; ' % mort, tete)
+                tete, n = re.subn(r' \((?!\d+\)$|suivant de )(?=[^()\n]*\)$)', lambda m: ' (%s ; ' % mort, tete)
                 tete += '' if n else ' (%s)' % mort
             return '\n'.join(filter(None, (tete + butin + reste, o.cibles_texte if resume is not None else None)))
         notification = ''

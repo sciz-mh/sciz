@@ -149,19 +149,35 @@ class battleEvent(Event):
         return self._percution and self.owner_id == self.att_id
 
     @property
+    def suivant_id(self):
+        """Numéro du suivant du destinataire du mail : nommé par le sujet, sinon le monstre visé quand le destinataire n'a pas pris part à l'action"""
+        sujet = self.mail_subject or ''
+        m = re.search(r'Suivant\s*:\s.*?\((\d+)\)\s*-', sujet)
+        if m:
+            return int(m.group(1))
+        if re.search(r'Attaquant\s*-\s*Suivant', sujet):
+            return self.att_id
+        if self.def_id is not None and Mob.is_mob(self.def_id) and self.owner_id not in (self.att_id, self.def_id, self.autre_id) \
+                and re.search(r'Sortilège\s+sur\s+(?:une?\s|Suivant)|Résultat\s+(?:de\s+la\s+Potion|du\s+Parchemin)', sujet):
+            return self.def_id
+
+    def nomme(self, b):
+        return b.nom_complet + (' (suivant de %s)' % self.owner.nom if b.id == self.suivant_id and Mob.is_mob(b.id) and self.owner is not None else '')
+
+    @property
     def att_texte(self):
         b = (self.autre_being if self.lanceur_percution else self.def_being) if self._percution else self.att_being
         if b is None:
             b = self.def_being if self.sur_soi else None
-        return None if b is None else ('par ' if re.search(r'programm', self.type_texte or '', re.I) else 'de ') + b.nom_complet
+        return None if b is None else ('par ' if re.search(r'programm', self.type_texte or '', re.I) else 'de ') + self.nomme(b)
 
     @property
     def def_texte(self):
         if self._percution and not self.lanceur_percution:
-            return 'contre ' + self.autre_being.nom_complet
+            return 'contre ' + self.nomme(self.autre_being)
         if self.sur_soi:
             return 'sur soi-même'
-        return None if self.def_being is None else 'sur ' + self.def_being.nom_complet
+        return None if self.def_being is None else 'sur ' + self.nomme(self.def_being)
 
     # Potion ou parchemin pris par le trõll lui-même : deux mails, « Résultat » (affiché) et « Utiliser » (masqué, il n'ajoute que les PA)
     @property
