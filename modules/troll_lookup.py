@@ -398,7 +398,10 @@ def bm_sum(bms, malus_only=False):
             parts.append('%+d\\%+d' % (t['phy'], t['mag']))
         if t['seul']:
             parts.append('%+d' % t['seul'])
-        if parts:
+        if parts and label.startswith('Dé '):   # « DEG +2 » puis « Dé DEG +20 % » : « DEG +2 +20%D3 »
+            label, v = label[3:], ' '.join(p + '%' for p in parts) + ('D3' if label == 'Dé DEG' else 'D6')
+            res.append((label, res.pop()[1] + ' ' + v if res and res[-1][0] == label else v))
+        elif parts:
             res.append((label, ' '.join(parts) + (' ' + unit if unit else '')))
     return res
 
