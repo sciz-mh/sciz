@@ -16,6 +16,7 @@ from sqlalchemy import event, inspect, and_, Column, Integer, String, Boolean, F
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
 from modules import zone
+from modules.mh_caller import MhCaller
 import re, math, datetime
 import modules.globals as sg
 
@@ -900,6 +901,23 @@ class battleEvent(Event):
         return 'fight-icon.svg'
 
 
+def vue_du_mail(body):
+    """Vue donnée par le mail de Vision lointaine, au format du SP Vue2 (« #DEBUT MONSTRES », « id;nom;x;y;n »…)"""
+    body = body or ''
+    out = []
+    centre = re.search(r'Zone centrale ciblée : X = (-?\d+) \| Y = (-?\d+) \| N = (-?\d+)\s*\[(\d+)\]\s*([^\n]+)', body)   # lieu sur la case visée (cachette…)
+    for titre, section in (('TRÕLLS', 'TROLLS'), ('MONSTRES', 'MONSTRES'), ('TRÉSORS', 'TRESORS'), ('CHAMPIGNONS', 'CHAMPIGNONS'), ('LIEUX', 'LIEUX')):
+        lignes = {}
+        bloc = re.search(r'^\s*%s\s*\n(.*?)(?=^\s*[A-ZÕÉ]{5,}\s*$|^\s*Cette action|\Z)' % titre, body, re.M | re.S)
+        for m in re.finditer(r'^[ \t]*\d+(?:\|\s*\S+)?[ \t]+(\d+)[ \t]+(.+?)[ \t]+(-?\d+)[ \t]+(-?\d+)[ \t]+(-?\d+)[ \t\r]*$', bloc.group(1) if bloc else '', re.M):
+            nom = re.sub(r'\s*\[(?:Lévite|à terre)\]|\s*\U0001F6CE.*', '', m[2]).replace(';', ',').strip()   # états du monstre, services du lieu
+            lignes[m[1]] = [m[1]] + ([] if section == 'TROLLS' else [nom]) + [m[3], m[4], m[5]]
+        if section == 'LIEUX' and centre:
+            lignes[centre[4]] = [centre[4], centre[5].replace(';', ',').strip(), centre[1], centre[2], centre[3]]
+        if lignes: out += ['#DEBUT ' + section] + [';'.join(l) for l in lignes.values()] + ['#FIN ' + section]
+    return out
+
+
 # SQLALCHEMY LISTENERS (same listener types executed in order)
 @event.listens_for(battleEvent, 'before_insert')
 def upsert_targetted_beings(mapper, connection, target):
@@ -1152,6 +1170,16 @@ def play(mapper, connection, target):
         dt.immobile = 'glue' in t
         dt.terre = 'balayage' in t and not target.esquive
         sg.db.upsert(dt)
+
+
+@event.listens_for(battleEvent, 'after_insert')
+def store_vision_lointaine(mapper, connection, target):
+    if not (target.type or '').startswith('Vision lointaine'):
+        return
+    try:
+        MhCaller.store_vue(target.owner_id, vue_du_mail(target.mail_body), target.time, 'VL')
+    except Exception as e:   # la vue est un complément : l'événement est gardé
+        sg.logger.error('Vision lointaine de %s non enregistrée' % target.owner_id, exc_info=True)
 
 
 @event.listens_for(battleEvent, 'after_insert')
