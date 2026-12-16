@@ -169,7 +169,7 @@ moveEvent:
 
 # Regexps for followerEvent
 followerEvent:
-  re_deplacement: 'est\s+arrivé\s+en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s+Y\s*=\s*(?P<pos_y>\-?\d+)\s+N\s*=\s*(?P<pos_n>\-?\d+)(?P<type>\s+et\s+s.ébroue)?'
+  re_deplacement: 'est\s+arrivé\s+en\s+X\s*=\s*(?P<pos_x>\-?\d+)[\s|,]+Y\s*=\s*(?P<pos_y>\-?\d+)[\s|,]+N\s*=\s*(?P<pos_n>\-?\d+)(?P<type>\s+et\s+s.ébroue)?'
 
 # Regexps for aaEvent
 aaEvent:
@@ -312,7 +312,7 @@ battleEvent:
   re_fatigue: 'fatigue (est|a) augmentée? de (?P<fatigue>\d+)'
   re_bam_bum_effet: '(?m)^\s*(?P<capa_effet>(R|M)M\s*\:\s*\+?\-?\d+\s*\%)'
   re_bam_portail: '(?s)spatio-magicielle\s+qui\s+a\s+(?P<capa_desc>(altéré|détruit)\s+le\s+portail\s+de\s+téléportation\s+(arrivant|situé))'
-  re_def_parcho_potion: '(?P<flag_def>été\s+influencé\s+par\s+l'')\s*effet\s+((du\s+Parchemin)|(de\s+la\s+Potion))\s+:\s+\[(?P<tresor_id>\d+)\]\s+(?P<type>.+)'
+  re_def_parcho_potion: '(?:-\s*(?P<def_nom>[^\n]+?)\s+\((?P<def_id>\d+)\)\s+a\s+)?(?P<flag_def>été\s+influencé\s+par\s+l'')\s*effet\s+((du\s+Parchemin)|(de\s+la\s+Potion))\s+:\s+\[(?P<tresor_id>\d+)\]\s+(?P<type>.+)'
   #re_parcho_potion_effet: 'effet\s+(est\s+le\s+suivant\s+):\s+(?P<capa_effet>[^\(]+?(\d+\s*(min|D\d)?|Effet\s+de\s+Zone))'
   re_parcho_potion_effet: 'effet\s+(est\s+le\s+suivant\s+):\s+(?P<capa_effet>[^\n]+)'
   re_att_ldp: '(?s)(réussi\s+à\s+lancer\s+la\s+potion\s*:\s+(\[(?P<tresor_id>\d+)\]\s+)?(?P<type_potion>.+?)\s*\()'
