@@ -52,6 +52,7 @@ subjects:
   tresorEvent_perte: '(?P<type>Perte\s+de\s+Trésors\s+à\s+la\s+Mort)'
   tresorEvent_telek: '(?P<type>Télékinésie)(\s*-\s*(\[(?P<tresor_id>\d+)\]\s+)?(?P<tresor_type>.+))?'
   tresorEvent_melange: '(?P<type>Mélange Magique)'
+  tresorEvent_shamaner: 'Compétence\s*:\s*(?P<type>Shamaner)\s*$'   # fabrication d'un baume
   tresorEvent_pierre: 'Travail\s+de\s+la\s+Pierre\s*\((?P<type>Renifler|Miner|Tailler)\)'   # Renifler un filon, Miner, Tailler
   tresorEvent_reparation: '(?P<type>Réparation)\s+de\s+\[(?P<tresor_id>\d+)\]\s+(?P<nom>.+)'
   tresorEvent_concassage: '(?P<type>Concassage)\s+de\s+\[(?P<tresor_id>\d+)\]\s+(?P<nom>.+)'
@@ -105,6 +106,7 @@ subjects:
   battleEvent_neige: '(?s)((?P<type>Lancer\s+de\s+Boule\s+de\s+Neige)\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\))'
   battleEvent_painthure: '^(?!.*Tr.llcante)(?:.*?)(?P<type>Painthure de Guerre)'   # pas les ventes d'objets « [Painthure de Guerre] »
   battleEvent_dressage: '(?s)(Compétence\s*:\s*(?P<type>Dressage)\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\))'
+  battleEvent_shamaner: 'Compétence\s*:\s*(?P<type>Shamaner)\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\)'   # remède
   battleEvent_abordement: '(?s)(Compétence\s*:\s*(?P<type>Abordement)\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\))'
   battleEvent_objet_mort: '(?s)(\]\s*(?P<type>.+?)\s+(?P<flag_dead>mortel(le)?)\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\))'
   moveEvent_portail: '(?is)(?P<type>Prendre un portail)\s*:\s*(\[(?P<portail_id>\d+)\]\s*)?(?:.*?en\s+X\s*=\s*(?P<src_x>-?\d+)\s*\|\s*Y\s*=\s*(?P<src_y>-?\d+)\s*\|\s*N\s*=\s*(?P<src_n>-?\d+))?'
@@ -259,6 +261,7 @@ tresorEvent:
   re_tresor_au_sol: '(?:trésors?\s+se\s+trouve(?:nt)?\s+à\s+vos\s+pieds|trésors\s+perdus)\s+en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s*\|\s*Y\s*=\s*(?P<pos_y>\-?\d+)\s*\|\s*N\s*=\s*(?P<pos_n>\-?\d+)'
   re_grattage: '(?m)parchemin\s+devient\s*:\s*\[(?P<tresor_id>\d+)\]\s*(?P<nom>[^|\n]+?)\s*\|\s*(?P<effet>[^\n]+?)\s*\|\s*(?P<etat>[^|\n]+?)\s*\|\s*(?P<poids>[^|\n]+?)\s*$'
   re_melange: '(?m)beau\s+m.lange\s*:\s*-\s*\[(?P<tresor_id>\d+)\]\s*(?P<nom>[^\n]+?)(?:\s+-\s+(?P<effet>[^\n]+?))?\s*$'
+  re_baume: '(?m)beau\s+baume\s+de\s+\[(?P<tresor_id>\d+)\]\s*(?P<nom>[^\n]+?)\s*$'
   re_concassage: 'Recyclé\s+en\s+(?P<effet>\d+)\s+de\s+(?P<materiau>[^\s(]+)(?:\s+\((?:entassage\s+avec\s+le\s+matériau\s+)?(?P<materiau_id>\d+)\))?'
   re_pierre_trace: 'retrouvé\s+la\s+trace\s+d.un\s+filon\s+de\s+(?P<nom>[^.\n]+?)\.\s*Il\s+se\s+trouve\s+(?P<effet>[^\t\n]+?)\s*(?:\t|\n|$)'
   re_pierre_aucun: 'Aucun\s+filon\s+de\s+(?P<nom>[^\n]+?)\s+n.est\s+à\s+votre\s+portée'

@@ -812,6 +812,18 @@ class battleEvent(Event):
             self.def_nom, self.def_id = suivant.groups()
         self.build()
 
+    def build_shamaner(self):
+        """Remède préparé pour un trõll (ou pour soi) : « remède contre pétrification, trombe mentale avec Bolet Péteur Salé, sans effet »"""
+        b = self.mail_body or ''
+        self.att_id, self.att_nom = self.owner_id, self.owner_nom
+        if str(self.def_id) == str(self.owner_id):
+            self.def_id = self.def_nom = None
+        self.build()
+        m = re.search(r'remède\s+contre\s+les\s+pouvoirs\s*:\s*(.+?)\s+à\s+partir\s+du\s+champignon\s+\[\d+\]\s*([^\n]+?)\s*\n', b, re.S)
+        if m:
+            nul = re.search(r'remède\s+est\s+sans\s+effet', b)
+            self.capa_effet = 'remède contre %s avec %s%s' % (m.group(1).replace('etourd', 'étourd'), m.group(2), ', sans effet' if nul else '')
+
     def build_prog2(self):
         body = self.mail_body or ''
         actions = []
