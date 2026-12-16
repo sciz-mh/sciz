@@ -179,6 +179,14 @@ def copy_properties(src, dst, names, with_none):
                 setattr(dst, n, v)
 
 
+CARACS = {'Attaque': 'ATT', 'Esquive': 'ESQ', 'Dégâts': 'DEG', 'Régénération': 'REG', 'Vue': 'VUE', 'Armure': 'ARM', 'Concentration': 'CONC', 'Fatigue': 'FAT'}
+
+
+def capa_effets(effet):
+    """Ce qu'affecte la capacité d'un monstre : « Attaque | DLA » → « ATT, DLA »"""
+    return ', '.join(CARACS.get(e.strip(), e.strip()) for e in effet.split('|') if e.strip())
+
+
 def stale(private, time):
     """Mail plus ancien que la dernière mise à jour de la fiche (retraitement, retard) : son état ne s'applique pas."""
     return time is not None and getattr(private, 'last_event_update_at', None) is not None and time < private.last_event_update_at

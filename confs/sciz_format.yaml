@@ -25,7 +25,7 @@ Réécritures:
   - ['(?<![\w/.+-])(?<![A-Z]{2} )([-+]?\d+(?:/\d+)?) ?(PA|PV)\b', '\2 \1']   # « 6 PA » « 216/235 PV » « -47PV » → « PA 6 » « PV 216/235 » « PV -47 »
   - ['\breste PV (\d+(?:/\d+)?)', 'VIE \1']   # « reste PV 180 » → « VIE 180 »
   - ['\bsoin\s+\+?(\d+)', 'SOIN +\1']        # « soin +20 » → « SOIN +20 »
-  - ['(?<!ZONE)(?<!/\dT)(?<!/\d\dT)\s*(?:[,;]|\bet\b)\s+(?=(?:Dé\s+)?(?:(?!ZONE)[A-Z]{2,}\b|[-+]?\d))', ' ']   # pas de séparateur entre caractéristiques : un espace (sauf après une durée ou « Effet de zone »)
+  - ['(?<!ZONE)(?<!/\dT)(?<!/\d\dT)(?<!\b[A-Z]{3})(?<!\b(?:RM|MM|PV|PA))\s*(?:[,;]|\bet\b)\s+(?=(?:Dé\s+)?(?:(?!ZONE)[A-Z]{2,}\b|[-+]?\d))', ' ']   # pas de séparateur entre caractéristiques : un espace (sauf après une durée ou « Effet de zone »)
   - ['\s+\|\s+', ' ']
   - ['[ \t]+,', ',']
   - ['([-+]\d+(?:D\d+)?)%', '\1 %']
@@ -155,10 +155,14 @@ Event:
       Valeur: '\n'
 
 tresorEvent:
-  Notification: '{Horodatage} {Type d''événement} de {Troll} {Identifiant du Troll} : {Nom du trésor} {Templates} {Mithril} {Identifiant du trésor} {Effet du trésor} {État du trésor} {Position}{Matériau et outil} {PX} {PA dépensés}'
+  Notification: '{Horodatage} {Type d''événement} de {Troll} {Identifiant du Troll} : {Nom du trésor} {Templates} {Mithril} {Identifiant du trésor} {Effet du trésor} {État du trésor} {Position} {Lieu}{Matériau et outil} {PX} {PA dépensés}'
   Attributs construits:
     Position: 'en {Position X} {Position Y} {Position N}'
   Attributs:
+    Lieu:
+      Préfixe: ''
+      Attribut: '{o.lieu_texte}'
+      Suffixe: ''
     Matériau et outil:
       Préfixe: ' '
       Attribut: '{o.reparation_texte}'
@@ -298,7 +302,7 @@ tpEvent:
       Suffixe: ''
 
 cpEvent:
-  Notification: '{Horodatage} Piège à {Type de piège} {Identifiant du Piège} de {Troll} {Identifiant du Troll} {Position} {Dégâts du piège}{MM du piège} {PX} {PA dépensés}'
+  Notification: '{Horodatage} Piège à {Type de piège} {Identifiant du Piège} de {Poseur}{Troll} {Identifiant du Troll} {Position} {Dégâts du piège}{MM du piège} {PX} {PA dépensés}'
   Attributs construits:
     Position: 'en {Position X} {Position Y} {Position N}'
   Attributs:
@@ -306,6 +310,10 @@ cpEvent:
       Préfixe: '(PA '
       Attribut: '{o.pa_texte}'
       Suffixe: ')'
+    Poseur:
+      Préfixe: ''
+      Attribut: '{o.poseur_texte}'
+      Suffixe: ' appartenant à '
     Identifiant du Piège:
       Préfixe: '('
       Attribut: '{o.piege_id}'
@@ -338,7 +346,7 @@ cpEvent:
 aaEvent:
   Notification: '{Horodatage} Analyse anatomique de {Troll} {Identifiant du Troll} sur {Troll cible} {Identifiant du Troll cible} : {Blessure} {Caractéristiques} {PX} {PA dépensés}'
   Attributs construits:
-    Caractéristiques: '{Délimiteur}{Niveau}{Délimiteur}{PV}{Délimiteur}{Vie restante}{Délimiteur}{ATT}{Délimiteur}{ESQ}{Délimiteur}{DEG}{Délimiteur}{REG}{Délimiteur}{ARM}{Délimiteur}{VUE}'
+    Caractéristiques: '{Délimiteur}{Race}{Délimiteur}{Niveau}{Délimiteur}{PV}{Délimiteur}{Vie restante}{Délimiteur}{ATT}{Délimiteur}{ESQ}{Délimiteur}{DEG}{Délimiteur}{REG}{Délimiteur}{ARM}{Délimiteur}{VUE}'
   Attributs:
     PA dépensés:
       Préfixe: '(PA '
@@ -356,6 +364,10 @@ aaEvent:
       Préfixe: ''
       Attribut: '{o.blessure}'
       Suffixe: '%'
+    Race:
+      Préfixe: ''
+      Attribut: '{o.race}'
+      Suffixe: ''
     Niveau:
       Préfixe: 'Niv '
       Attribut: '{o.niv}'
@@ -481,16 +493,16 @@ cdmEvent:
       Suffixe: ''
     Capacité spéciale (effet):
       Préfixe: ''
-      Attribut: "{(' : ' if o.capa_desc else '') + ', '.join(e.strip() for e in o.capa_effet.split('|') if e.strip()) if o.capa_effet else None}"
+      Attribut: "{(' : ' if o.capa_desc else '') + sg.capa_effets(o.capa_effet) if o.capa_effet else None}"
       Suffixe: ''
     Capacité spéciale (durée):
-      Préfixe: ' | '
+      Préfixe: '/'
       Attribut: "{str(o.capa_tour) + (' tours' if o.capa_tour > 1 else ' tour') if o.capa_tour else None}"
       Suffixe: ''
     Capacité spéciale (portée):
-      Préfixe: ' | '
+      Préfixe: ' ('
       Attribut: "{o.capa_portee.lower() if o.capa_portee else None}"
-      Suffixe: ''
+      Suffixe: ')'
     Nombre d'attaque:
       Préfixe: 'ATT/T : '
       Attribut: '{o.nb_att_tour}'
@@ -1187,16 +1199,16 @@ MobPrivate:
       Suffixe: ''
     Capacité spéciale (effet):
       Préfixe: ''
-      Attribut: "{(' : ' if o.capa_desc else '') + ', '.join(e.strip() for e in o.capa_effet.split('|') if e.strip()) if o.capa_effet else None}"
+      Attribut: "{(' : ' if o.capa_desc else '') + sg.capa_effets(o.capa_effet) if o.capa_effet else None}"
       Suffixe: ''
     Capacité spéciale (durée):
-      Préfixe: ' | '
+      Préfixe: '/'
       Attribut: "{str(o.capa_tour) + (' tours' if o.capa_tour > 1 else ' tour') if o.capa_tour else None}"
       Suffixe: ''
     Capacité spéciale (portée):
-      Préfixe: ' | '
+      Préfixe: ' ('
       Attribut: "{o.capa_portee.lower() if o.capa_portee else None}"
-      Suffixe: ''
+      Suffixe: ')'
     Nombre d'attaque:
       Préfixe: 'Nombre d''attaque par tour : '
       Attribut: '{o.nb_att_tour}'
@@ -1400,7 +1412,7 @@ userEvent:
       Suffixe: ''
 
 followerEvent:
-  Notification: '{Horodatage} {Type d''événement} de {Suivant} appartenant à {Propriétaire} {Position}'
+  Notification: '{Horodatage} {Type d''événement} de {Suivant} appartenant à {Propriétaire} {Description} {Position}'
   Attributs construits:
     Position: 'en {Position X} {Position Y} {Position N}'
   Attributs:

@@ -105,7 +105,7 @@ const SPECS = {
   }),
   aa: (e) => ({
     title: `${e.troll_nom || 'Trõll'}${e.troll_id ? ' (' + e.troll_id + ')' : ''}`,
-    subtitle: [isNum(e.niv) && `niveau ${e.niv}`, isNum(e.blessure) && `blessé à ${e.blessure} %`].filter(Boolean).join(' | '),
+    subtitle: [e.troll_race, isNum(e.niv) && `niveau ${e.niv}`, isNum(e.blessure) && `blessé à ${e.blessure} %`].filter(Boolean).join(' | '),
     link: e.troll_link,
     avatar: e.troll_blason_uri,
     stats: [

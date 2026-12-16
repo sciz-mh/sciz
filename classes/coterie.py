@@ -6,6 +6,7 @@ from classes.event import Event
 from classes.event_cdm import cdmEvent
 from classes.event_aa import aaEvent
 from classes.event_tresor import tresorEvent
+from classes.event_champi import champiEvent
 from classes.event_battle import battleEvent
 from classes.user_partage import Partage
 from classes.coterie_hook import Hook
@@ -300,8 +301,11 @@ class Coterie(sg.sqlalchemybase):
             if isinstance(event, aaEvent):
                 e['troll_blason_uri'] = event.troll.blason_uri
                 e['troll_link'] = event.troll.link
+                e['troll_race'] = event.race or event.troll.race
+            if isinstance(event, champiEvent) and e.get('groupe'):
+                e['nom'] = '%d champignons identifiés' % len(event.cibles)
             if isinstance(event, tresorEvent):
-                e['tresor_nom'] = event.str_nom_complet if not e.get('groupe') else '%d trésors identifiés' % len(event.cibles)
+                e['tresor_nom'] = event.str_nom_complet if not e.get('groupe') else '%d trésors %s' % (len(event.cibles), 'perdus' if event.perte else 'identifiés')
                 e['tresor_link'] = event.tresor.link if event.tresor is not None and not e.get('groupe') else None   # minage raté, reniflement
             if isinstance(event, battleEvent):
                 e['att_blason_uri'] = event.att_being.blason_uri if event.att_being is not None else None

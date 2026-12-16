@@ -35,12 +35,13 @@ class Being(sg.sqlalchemybase):
         if oid is None or nom is None:
             return '', '', ''
         if int(oid) > 300000:
-            res = re.search(r'(?s)(((?P<mob_det>une?)\s+)?(?P<mob_nom>.+)\s+\[(?P<mob_age>.+)\]\s*(?P<mob_tag>.+)?)', nom)
+            res = re.search(r'(?s)(((?P<mob_det>[Uu]ne?)\s+)?(?P<mob_nom>.+)\s+\[(?P<mob_age>.+)\]\s*(?P<mob_tag>.+)?)', nom)
             if res is not None:
                 mob_nom = re.sub(r'\s+', ' ', res.groupdict()['mob_nom']).strip()
                 mob_age = re.sub(r'\s+', ' ', res.groupdict()['mob_age']).strip()
                 mob_tag = re.sub(r'\s+', ' ', res.groupdict()['mob_tag']).strip() if res.groupdict()['mob_tag'] is not None else ''
                 return mob_nom.strip(), mob_age, mob_tag
+            nom = re.sub(r'^\s*[Uu]ne?\s+', '', str(nom))   # « une Créature Floue » : pas d'âge dans le mail
         try:
             # str(nom) because we get an integer with nom=100 and re.sub() fails on an integer :(
             # the only professional languages are those with strong typing, including VB.NET :p

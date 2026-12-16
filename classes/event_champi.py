@@ -6,8 +6,10 @@ from classes.event import Event
 from classes.champi import Champi
 from classes.champi_private import ChampiPrivate
 from classes.being_troll_private import TrollPrivate
-from sqlalchemy import event, Column, Integer, String, ForeignKey
+from sqlalchemy import event, inspect, Column, Integer, String, ForeignKey
 from sqlalchemy.orm import relationship
+from sqlalchemy.orm.attributes import set_committed_value
+import re
 import modules.globals as sg
 
 
@@ -44,6 +46,35 @@ class champiEvent(Event):
         'polymorphic_identity': 'Champignon',
         'inherit_condition': id == Event.id
     }
+
+    # IDENTIFICATION DE PLUSIEURS CHAMPIGNONS : un mail, un événement par champignon en base, un seul affiché (comme tresorEvent)
+    PAR_CIBLE = ('champi_id', 'nom', 'qualite', 'mail_body')
+
+    @property
+    def cibles(self):
+        """Champignons du mail s'il y en a au moins deux, sinon liste vide"""
+        if not (self.type or '').startswith('Identification'):
+            return []
+        c = {int(m['champi_id']): {'id': int(m['champi_id']), 'nom': m['nom'], 'qualite': m['qualite']}
+             for m in re.finditer(sg.regex['champiEvent']['re_idc_ramassage'], self.mail_body or '')}
+        return list(c.values()) if len(c) > 1 and self.champi_id is not None and int(self.champi_id) in c else []
+
+    @property
+    def doublon(self):
+        return bool(self.cibles) and int(self.champi_id) != self.cibles[0]['id']
+
+    @property
+    def resume(self):
+        if self.doublon or not self.cibles:
+            return None
+        r = champiEvent(**{c.key: getattr(self, c.key) for c in inspect(champiEvent).column_attrs if c.key not in self.PAR_CIBLE})
+        set_committed_value(r, 'owner', self.owner)   # nom du trõll, sans rattacher r à la session
+        r.nom = '%d champignons' % len(self.cibles)
+        return r
+
+    @property
+    def cibles_texte(self):
+        return '\n'.join('- %s (%d)' % (' '.join(filter(None, (c['nom'] or 'Champignon Inconnu', c['qualite']))), c['id']) for c in self.cibles)
 
     # Additional build logics
     def build(self):
@@ -93,4 +124,5 @@ def upsert_champi_private(mapper, connection, target):
 
 @event.listens_for(champiEvent, 'before_insert', propagate=True)
 def play(mapper, connection, target):
+    if target.doublon: return   # un seul coût par mail
     TrollPrivate.spend_pa(target.owner_id, int(target.pa) if target.pa is not None else 1, target.time)   # coût du mail, sinon 1 PA

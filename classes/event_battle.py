@@ -882,7 +882,7 @@ class battleEvent(Event):
         if 'Flash' in self.type:
             return 'light-bulb.svg'
         if 'Painthure' in self.type:
-            return 'paintbrush.svg'
+            return 'painthure.svg'
         if 'butoir' in self.type:
             return 'mace.svg'
         if 'Dressage' in self.type:
