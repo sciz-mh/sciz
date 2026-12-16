@@ -67,6 +67,22 @@ class tresorEvent(Event):
         if self.mithril: nom += ' en Mithril'
         return nom
 
+    @property
+    def reparation_texte(self):
+        """Réparation : matériau ou objet sacrifié, puis outil (utilisé, détruit ou inadapté), lus dans le mail"""
+        if not (self.type or '').startswith('Réparation'):
+            return None
+        res = []
+        m = re.search(r'réparé\s+grâce\s+à\s+\[(\d+)\]\s*([^\n]+?)\s*(?:\(\d+\s+unités?\)\s*)?(?:\((\d+\s+unités?)\s+restantes?\)|qui\s+a\s+été\s+détruit)', self.mail_body or '')
+        if m is not None:
+            res.append('%s (%s ; %s)' % (m.group(2), m.group(1), 'reste ' + m.group(3) if m.group(3) else 'détruit'))
+        m = re.search(r"outil\s+\(?\[(\d+)\]\s*([^\n]+?)\)?\s+(a\s+été\s+utilisé|a\s+rendu|a\s+été\s+détruit|n'est\s+pas\s+adapté)", self.mail_body or '')
+        if m is not None:
+            reste = re.search(r'Il\s+vous\s+en\s+reste\s+(\d+)\s+(utilisations?)', self.mail_body[m.end():])
+            etat = 'détruit' if 'détruit' in m.group(3) else 'non adapté' if 'adapté' in m.group(3) else 'reste %s %s' % reste.groups() if reste else 'utilisé'
+            res.append('outil %s (%s ; %s)' % (m.group(2), m.group(1), etat))
+        return 'avec ' + ' et '.join(res) if res else None
+
     # Additional build logics
     def build(self):
         super().build()
