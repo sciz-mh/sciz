@@ -76,6 +76,11 @@ class userEvent(Event):
                      'Niveau %s' % r['niveau'] if r.get('niveau') else None, r.get('mouche'),
                      '(PA %s)' % r['pa_cout'] if r.get('pa_cout') else None]
             self.desc = ' '.join(x for x in parts if x)[:150] or None
+        elif 'concentrer' in self.type.lower():
+            # « Se Concentrer » : 5 % de bonus par PA au prochain jet
+            self.type = 'Concentration'
+            r = lire(self.mail_body)
+            self.desc = '+%s %% (PA %s)' % (r.get('conc_gagnee', '?'), r.get('conc_pa', '?'))
         elif 'relever' in self.type.lower():
             # « Se Relever » : le trõll n'est plus à terre, et a dépensé des PA
             self.type = 'Relevé'
@@ -117,7 +122,7 @@ def lire(body):
     """Valeurs d'un mail de trõll relues dans son texte (entraînement, coût en PA) : l'enregistrement par merge
     perd les attributs posés par build(), le listener relit donc mail_body."""
     r = {}
-    for k in ('re_entr_pi', 're_entr_total', 're_entr_niveau', 're_entr_mouche', 're_pa_cout'):
+    for k in ('re_entr_pi', 're_entr_total', 're_entr_niveau', 're_entr_mouche', 're_pa_cout', 're_conc_gagnee', 're_conc_pa'):
         m = re.search(sg.regex['userEvent'][k], body or '')
         if m: r.update({g: v.strip() for g, v in m.groupdict().items() if v})
     return r
@@ -147,6 +152,15 @@ def upsert_troll_private(mapper, connection, target):
         cout = lire(target.mail_body).get('pa_cout')
         if cout is not None and troll_private.pa is not None:
             troll_private.pa = max(0, troll_private.pa - int(cout))
+        sg.touch(troll_private, target.time, target.owner_id)
+        sg.db.upsert(troll_private)
+        return
+    if target.type == 'Concentration':
+        if troll_private.is_stale(target.time):
+            return
+        r = lire(target.mail_body)
+        troll_private.base_concentration = (troll_private.base_concentration or 0) + int(r.get('conc_gagnee', 0))
+        if troll_private.pa is not None: troll_private.pa = max(0, troll_private.pa - int(r.get('conc_pa', 0)))
         sg.touch(troll_private, target.time, target.owner_id)
         sg.db.upsert(troll_private)
         return

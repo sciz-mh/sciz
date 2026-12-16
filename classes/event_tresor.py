@@ -70,7 +70,7 @@ class tresorEvent(Event):
     # Additional build logics
     def build(self):
         super().build()
-        if self.type in ('Grattage', 'Mélange Magique'):
+        if self.type in ('Grattage', 'Mélange Magique', 'Réparation'):
             self.objets = self.lire_objets(self.mail_body)   # composants, ingrédients
         # Mélange explosé : pas de nouvelle potion, le trõll perd des PV ; l'événement porte le 1er ingrédient détruit
         if self.type == 'Mélange Magique' and getattr(self, 'degats', None) is not None:
@@ -79,6 +79,8 @@ class tresorEvent(Event):
             first = re.search(sg.regex['objets']['re_ingredient_detruit'], self.mail_body or '')
             if first is not None:
                 self.tresor_id, self.nom = int(first.group('id')), first.group('nom').strip()
+        if self.type == 'Réparation' and not re.search(r'a\s+été\s+réparé', self.mail_body or ''):
+            self.type = 'Réparation ratée'
         # Concassage : le trésor est recyclé en matériau (« Recyclé en 2 de Métal (17283962) ») et détruit
         if self.type == 'Concassage':
             if getattr(self, 'effet', None) is None:

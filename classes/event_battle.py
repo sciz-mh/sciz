@@ -446,6 +446,9 @@ class battleEvent(Event):
         # Fix the type
         self.type = self.type.replace('\r', '').replace('\n', ' ').strip().capitalize()
         self.type = re.sub(r'critique|résistée?|mortel(le)?|esquivée?|parfaitement', '', self.type)
+        # « Effet immédiat : PV : +3 D3 » écrit sous l'effet principal d'une potion ou d'un parchemin
+        if getattr(self, 'effet_immediat', None) and self.capa_effet:
+            self.capa_effet = ('%s | %s' % (self.capa_effet.strip(), self.effet_immediat.strip()))[:250]
         # Fix LDP
         if hasattr(self, 'flag_ldp') and self.flag_ldp is not None:
             if hasattr(self, 'type_potion') and self.type_potion is not None:
@@ -472,7 +475,7 @@ class battleEvent(Event):
         if hasattr(self, 'massacre') and self.massacre is not None: self.massacre = True
 
     # Mails qui ne donnent qu'un événement, même si une expression y trouve plusieurs résultats
-    ONE_EVENT_PER_MAIL = ('build_prog2', 'build_percussion')
+    ONE_EVENT_PER_MAIL = ('build_prog2', 'build_percussion', 'build_utiliser')
 
     # « Programmer deux actions » : un seul événement « Programmation : action et action »
     def build_percussion(self):
@@ -523,6 +526,26 @@ class battleEvent(Event):
         self.type = ('Programmation : ' + ' et '.join(actions) if actions else 'Programmation ratée')[:250]
         self.att_id, self.att_nom = self.owner_id, getattr(self, 'owner_nom', None)
         self.def_id = self.def_nom = self.autre_id = self.autre_nom = self.capa_effet = None
+
+    def build_utiliser(self):
+        """Potion ou parchemin utilisé : un seul événement, même pour un effet de zone (des dizaines de cibles)."""
+        b = self.mail_body or ''
+        tresor = re.search(r'avez\s+utilisé\s+un\s+trésor\s*:\s*\[\d+\]\s*([^\n]+)', b)
+        cibles = re.findall(r'-\s*(?:Vous\s+avez|([^\n]+?)\s+\((\d+)\)\s+a)\s+été\s+(influencé|tué)', b)
+        self.type = tresor.group(1).strip() if tresor else self.type
+        self.def_id = self.def_nom = None
+        self.build()
+        self.att_id, self.att_nom, self.vie = self.owner_id, self.owner_nom, None
+        if len(cibles) == 1 and cibles[0][1]:
+            self.def_nom, self.def_id = re.sub(r'^une?\s+', '', cibles[0][0]), cibles[0][1]
+            self.vie = 0 if cibles[0][2] == 'tué' else None
+        else:
+            self.capa_tour = None   # pas un bonus du lanceur : la fiche du trõll ne doit pas le compter
+            if len(cibles) > 1:
+                morts = sum(c[2] == 'tué' for c in cibles)
+                self.capa_effet = ('%s | %d cibles' % (self.capa_effet or '', len(cibles)) + (' dont %d tuées' % morts if morts else '')).strip(' |')
+            else:   # sur soi : le mail « Résultat » donne déjà l'effet. Sans cible : objet spécial (Lampe Géniale…)
+                self.type, self.capa_effet = ('Utilisation : ' + self.type)[:250], None
 
     def build_caverne(self):
         # Piège fixe de donjon, sans auteur ; la victime est le trõll du sujet (« … dans votre caverne par X (id) »)
@@ -612,7 +635,11 @@ class battleEvent(Event):
             return 'levitation.svg'
         if 'Ronflements' in self.type:
             return 'dreaming.svg'
-        if any(w in self.type for w in ['Lancer', 'Baume de', 'Dower', 'Sinne', 'Sang de', 'Elixir', 'Essence', 'Extrait', 'Jus de', 'Conserve', 'Métomol', 'Potion ', 'Pufpuff', 'Toxine', 'Voï\'pu\'rin', 'Zet crakdedand']):
+        if 'Résultat de la Potion' in (self.mail_subject or ''):
+            return 'flask.svg'
+        if 'Résultat du Parchemin' in (self.mail_subject or ''):
+            return 'scroll.svg'
+        if any(w in self.type for w in ['Lancer', 'Dover', 'conserve', 'Baume de', 'Dower', 'Sinne', 'Sang de', 'Elixir', 'Essence', 'Extrait', 'Jus de', 'Conserve', 'Métomol', 'Potion ', 'Pufpuff', 'Toxine', 'Voï\'pu\'rin', 'Zet crakdedand']):
             return 'flask.svg'
         if any(w in self.type for w in ['Idée ', 'Plan ', 'Rune ', 'Traité ', 'Yeu\'ki\'pic']):
             return 'scroll.svg'

@@ -521,7 +521,7 @@ battleEvent:
   Notification: '{Horodatage} {Mort} {Type d''événement} {Esquivé} {Paré} {Critique} {Résisté} {Attaquant} {Défenseur} {Autre} {Trésor} {Impact} {Direction} {Position} ({Caractéristiques})'
   Attributs construits:
     Esquivé: '{Esquivé normalement} {Esquivé parfaitement}'
-    Capacité spéciale: '({Capacité spéciale (description)}{Capacité spéciale (effet)}{Capacité spéciale (durée)})'
+    Capacité spéciale: '({Capacité spéciale (description)}{Capacité spéciale (effet)}{Capacité spéciale (durée)}{Capacité spéciale (effet immédiat)})'
     Position: '({Position X} {Position Y} {Position N})'
     Direction: '({Motif direction} {Direction X} {Direction Y} {Direction N})'
     Impact: ' : {PV} {Projectile} {Blessure} {Soin} {Vie} {Capacité spéciale}'
@@ -636,7 +636,11 @@ battleEvent:
       Suffixe: ''
     Capacité spéciale (effet):
       Préfixe: ''
-      Attribut: "{(' : ' if o.capa_desc else '') + ', '.join([e.strip() for e in o.capa_effet.split('|') if e.strip() and not (o.capa_tour and e.strip().startswith('Durée'))]) if o.capa_effet and not o.lanceur_percution else None}"   # la durée lue à part n'est pas répétée
+      Attribut: "{(' : ' if o.capa_desc else '') + ', '.join([e.strip() for e in o.capa_effet.split('|') if e.strip() and not (o.capa_tour and e.strip().startswith('Durée')) and not ('| Effet immédiat' in o.capa_effet and e.strip().startswith('Effet immédiat'))]) if o.capa_effet and not o.lanceur_percution else None}"   # la durée lue à part n'est pas répétée
+      Suffixe: ''
+    Capacité spéciale (effet immédiat):   # après la durée, qui ne le concerne pas
+      Préfixe: ', '
+      Attribut: "{next((e.strip() for e in o.capa_effet.split('|')[1:] if e.strip().startswith('Effet immédiat')), None) if o.capa_effet else None}"
       Suffixe: ''
     Capacité spéciale (durée):
       Préfixe: ' pour '
@@ -1323,11 +1327,13 @@ moveEvent:
       Suffixe: ''
 
 userEvent:
-  Notification: '{Horodatage} {Type d''événement} pour {Troll} {Identifiant du Troll} {Description} {Nouvelle DLA} {Caractéristiques}'
+  Notification: '{Horodatage} {Type d''événement} {Préposition} {Troll} {Identifiant du Troll} {Description} {Nouvelle DLA} {Caractéristiques}'
   Attributs construits:
     Position: '{Position X} {Position Y} {Position N}'
     Caractéristiques: '({PA} {Points de vie} {Fatigue} {Concentration} {Position})'
   Attributs:
+    Préposition:
+      Attribut: "{'de' if o.type == 'Concentration' else 'pour'}"
     Description:
       Préfixe: ': '
       Attribut: '{o.desc}'
