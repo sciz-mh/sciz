@@ -828,7 +828,7 @@ class battleEvent(Event):
             self.flag_resist = self.capa_dead_resist is not None
 
     ICONES = (('Charge', 'charge.svg'), ('Frénésie', 'frenesie.svg'), ('Balayage', 'balayage.svg'), ('Rotobaffe', 'rotobaffe.svg'), ('Parade', 'parade.svg'), ('Contre-attaqu', 'parade.svg'), ('Interposition', 'parade.svg'),
-              ('Rafale psychique', 'rafale-psychique.svg'), ('Siphon des âmes', 'siphon-des-ames.svg'), ('Faiblesse passagère', 'faiblesse-passagere.svg'),
+              ('Rafale psychique', 'rafale-psychique.svg'), ('Siphon des âmes', 'siphon-des-ames.svg'), ('Griffe du sorcier', 'griffe-du-sorcier.svg'), ('Faiblesse passagère', 'faiblesse-passagere.svg'),
               ('Augmentation de l´attaque', 'augmentation-attaque.svg'), ('Augmentation de l´esquive', 'augmentation-esquive.svg'), ('Augmentation des dégâts', 'augmentation-degats.svg'),
               ('Bulle magique', 'bulle-magique.svg'), ('Bulle anti-magie', 'bulle-anti-magie.svg'), ('Lampe géniale', 'lampe-geniale.svg'), ('Invention extraordinaire', 'invention-extraordinaire.svg'))
 
