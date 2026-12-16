@@ -3,7 +3,7 @@
 
 """Statistiques admin : compteurs par jour dans sciz.stat_jour.
 Clés : « evt » (tous les événements du jour, sert aussi de marqueur de jour rempli),
-« evt:<sciz_type> », « mh » (appels MountyHall), « appel:<type>:<id du hook> »."""
+« evt:<sciz_type> », « mh » (appels MountyHall)."""
 
 # IMPORTS
 from dateutil.relativedelta import relativedelta
@@ -14,17 +14,7 @@ import modules.globals as sg
 UPSERT = ('insert into sciz.stat_jour (jour, cle, n) values (:j, :c, :n) '
           'on conflict (jour, cle) do update set n = excluded.n')
 CHUNK = datetime.timedelta(days=92)
-
-
-def count_call(hook_type, hook_id):
-    """+1 appel du jour pour ce hook. Ne fait jamais échouer l'appel lui-même."""
-    try:
-        with sg.db.engine.begin() as c:
-            c.execute(text('insert into sciz.stat_jour (jour, cle, n) values (:j, :c, 1) '
-                           'on conflict (jour, cle) do update set n = stat_jour.n + 1'),
-                      {'j': datetime.date.today(), 'c': 'appel:%s:%s' % (hook_type, hook_id)})
-    except Exception as e:
-        sg.logger.warning('Statistiques : appel non compté (%s)' % e)
+JOURS_APPELS = 30   # historique des appels MountyHall conservé par trõll
 
 
 def fill_days(session):
@@ -59,6 +49,19 @@ def fill_days(session):
         start = end
 
 
+def purge_mh_calls(session):
+    """Efface les appels MountyHall de plus de JOURS_APPELS jours. Leur nombre reste compté : par jour dans stat_jour,
+    par trõll dans user.nb_mh_calls_purges (même requête que l'effacement : ni perte, ni double compte)."""
+    fill_days(session)
+    n = session.execute(text('with d as (delete from sciz.user_mh_call where time < :a returning user_id), '
+                             'c as (select user_id, count(*) n from d group by 1), '
+                             'u as (update sciz.user set nb_mh_calls_purges = nb_mh_calls_purges + c.n from c where id = c.user_id) '
+                             'select count(*) from d'),
+                        {'a': _midnight(datetime.date.today() - datetime.timedelta(days=JOURS_APPELS))}).scalar()
+    session.commit()
+    return n
+
+
 def _midnight(d):
     return datetime.datetime.combine(d, datetime.time())
 
@@ -89,15 +92,12 @@ def events(session, a, b, types):
 
 
 def mh_calls(session, a, b):
-    return _count(session, ['mh'], 'select count(*) from sciz.user_mh_call where time >= :x and time < :y', {}, a, b)
-
-
-def hook_calls(session, a, b):
-    """{type: (appels, hooks actifs)} sur les jours de [a, b] (compteurs au jour près)."""
-    rows = session.execute(text("select split_part(cle, ':', 2), sum(n), count(distinct cle) from sciz.stat_jour "
-                                "where cle like 'appel:%' and jour >= :a and jour <= :b group by 1"),
-                           {'a': a.date(), 'b': (b - datetime.timedelta(microseconds=1)).date()})
-    return {t: (int(n), int(h)) for t, n, h in rows}
+    jour, reste = _midnight(b.date()), 0
+    if b > jour and b.date() <= datetime.date.today() - datetime.timedelta(days=JOURS_APPELS):
+        # appels de ce jour effacés : sa dernière fraction est estimée au prorata du total du jour
+        reste = round(_count(session, ['mh'], 'select 0', {}, jour, jour + datetime.timedelta(days=1)) * (b - jour) / datetime.timedelta(days=1))
+        b = jour
+    return reste + _count(session, ['mh'], 'select count(*) from sciz.user_mh_call where time >= :x and time < :y', {}, a, b)
 
 
 STEP = {'jour': relativedelta(days=1), 'semaine': relativedelta(weeks=1), 'mois': relativedelta(months=1), 'annee': relativedelta(years=1)}

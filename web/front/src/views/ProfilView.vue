@@ -4,7 +4,7 @@
       <TrollAvatar :src="session.user?.blason_uri" :name="session.user?.nom" :seed="session.user?.id" :size="64" rounded="xl" />
       <div>
         <h1 class="page-title">{{ session.user?.nom }}</h1>
-        <div class="page-subtitle">Trõll n° {{ session.user?.id }}</div>
+        <div class="page-subtitle">Trõll n° {{ session.user?.id }}<template v-if="evenements !== null"> | {{ evenements.toLocaleString('fr-FR') }} événement{{ evenements > 1 ? 's' : '' }} traité{{ evenements > 1 ? 's' : '' }}</template></div>
       </div>
     </div>
 
@@ -77,6 +77,9 @@
             </v-text-field>
             <div class="field-label mt-6">Appels automatiques par jour : <strong>{{ form.max_sp_dyn }}</strong></div>
             <v-slider v-model="form.max_sp_dyn" :min="0" :max="16" :step="1" thumb-label hide-details />
+            <v-alert v-if="profil.desactive" type="info" variant="tonal" density="compact" class="mt-3 text-body-medium">
+              Trõll désactivé côté MountyHall : un seul appel par jour en attendant son retour, puis {{ form.max_sp_dyn }} par jour automatiquement.
+            </v-alert>
             <v-alert type="warning" variant="tonal" density="compact" class="mt-3 text-body-medium" :icon="mdiAlertOutline">
               MountyHall fixe des <a href="https://sp.mountyhall.com" target="_blank" rel="noopener">limites journalières</a> par trõll, tous outils confondus. Ne les dépassez pas.
             </v-alert>
@@ -104,7 +107,7 @@
           <v-icon :icon="mdiHistory" color="primary" />
           <h2 class="card-title">Historique des appels</h2>
           <v-spacer />
-          <span v-if="callsTotal" class="text-body-small text-medium-emphasis">{{ callsTotal }} appel{{ callsTotal > 1 ? 's' : '' }}</span>
+          <span v-if="callsEver" class="text-body-small text-medium-emphasis text-right">{{ callsEver.toLocaleString('fr-FR') }} appel{{ callsEver > 1 ? 's' : '' }} au total<br>Historique conservé {{ callsDays }} jours</span>
         </div>
         <v-table v-if="calls.length" density="comfortable" class="calls-table">
           <thead>
@@ -120,7 +123,10 @@
           </tbody>
         </v-table>
         <div v-else class="text-body-medium text-medium-emphasis py-4">Aucun appel aux scripts publics pour le moment.</div>
-        <v-pagination v-if="callsPages > 1" v-model="callsPage" :length="callsPages" :total-visible="5" density="comfortable" class="mt-2" />
+        <div v-if="callsPages > 1" class="d-flex align-center justify-center flex-wrap ga-3 mt-3">
+          <v-pagination v-model="callsPage" :length="callsPages" :total-visible="5" density="comfortable" />
+          <v-select v-model="callsPage" :items="Array.from({ length: callsPages }, (_, i) => i + 1)" label="Aller à la page" density="compact" hide-details class="page-picker" />
+        </div>
       </v-card>
 
       <!-- Danger -->
@@ -162,7 +168,7 @@ import {
   mdiAccountSync, mdiEyeRefreshOutline, mdiHistory, mdiAlertOctagonOutline,
 } from '@mdi/js'
 import TrollAvatar from '../components/TrollAvatar.vue'
-import { getProfil, saveProfil, deleteProfil, getMhCalls, doMhCall } from '../lib/api'
+import { getProfil, saveProfil, deleteProfil, countOwnEvents, getMhCalls, doMhCall } from '../lib/api'
 import { session, clearSession } from '../lib/session'
 import { copyText, notify } from '../lib/notify'
 import { formatDateTime, wallMs } from '../lib/time'
@@ -181,6 +187,9 @@ const showPwd = ref(false)
 const calling = ref(null)
 const calls = ref([])
 const callsTotal = ref(0)
+const callsEver = ref(0)
+const callsDays = ref(30)
+const evenements = ref(null)
 const callsPage = ref(1)
 const deleteDialog = ref(false)
 const deleteConfirm = ref(false)
@@ -223,8 +232,12 @@ async function save () {
   saving.value = true
   const snap = snapshot()
   try {
-    await saveProfil(JSON.parse(snap))
-    initial.value = snap
+    const res = await saveProfil(JSON.parse(snap))
+    // Nouveau mot de passe : le serveur choisit le nombre d'appels par défaut
+    if (form.max_sp_dyn === JSON.parse(snap).max_sp_dyn && res.max_sp_dyn !== undefined) {
+      form.max_sp_dyn = res.max_sp_dyn
+      initial.value = JSON.stringify({ ...JSON.parse(snap), max_sp_dyn: res.max_sp_dyn })
+    } else initial.value = snap
     notify.success('Profil enregistré')
   } catch (e) {
     notify.error(e.message)
@@ -239,6 +252,8 @@ async function loadCalls () {
     const res = await getMhCalls(callsPage.value)
     calls.value = res.calls || []
     callsTotal.value = res.total || 0
+    callsEver.value = res.depuis_toujours ?? callsTotal.value
+    callsDays.value = res.jours || 30
   } catch (e) {
     notify.error(e.message)
   }
@@ -276,6 +291,7 @@ watch(callsPage, loadCalls)
 onMounted(async () => {
   try { await load() } catch (e) { notify.error(e.message) }
   loadCalls()
+  countOwnEvents().then((r) => { evenements.value = r.total }).catch(() => {})
 })
 </script>
 
@@ -299,6 +315,7 @@ onMounted(async () => {
 .mh-grid { display: grid; grid-template-columns: 1fr 260px; gap: 28px; align-items: start; }
 .usage { display: flex; flex-direction: column; align-items: center; }
 .usage-count { font-size: 2rem; font-weight: 800; line-height: 1; }
+.page-picker { flex: 0 0 160px; }
 .nowrap { white-space: nowrap; }
 .calls-table { background: transparent; }
 .danger-card { border-color: rgba(var(--v-theme-error), 0.35) !important; }

@@ -143,7 +143,6 @@ def hook_jwt_check(view_function):
         hook = sg.db.session.query(Hook.id, Hook.type).filter(Hook.jwt==request.headers['Authorization']).first()
         if hook is None:
             raise NoAuthorizationError('Hook révoqué')
-        stats.count_call(hook.type, hook.id)
         return view_function(*args, **kwargs)
     return wrapper
 
@@ -336,7 +335,7 @@ def get_profil():
     user = sg.db.session.get(User, get_jwt_identity())
     res = jsonify(sciz_mail=user.mail, user_mail=user.user_mail,
                   session=user.web_session_duration // 60, pwd_mh=user.mh_api_key,
-                  max_sp_dyn=user.max_mh_sp_dynamic, max_sp_sta=user.max_mh_sp_static,
+                  max_sp_dyn=user.appels_par_jour, desactive=user.mh_sp_avant_desactivation is not None, max_sp_sta=user.max_mh_sp_static,
                   count_sp_dyn=user.nb_calls_today('Dynamique'), count_sp_sta=user.nb_calls_today('Statique'),
                   admin=is_admin(user.id))
     return res, 200
@@ -357,10 +356,14 @@ def get_maisonnee():
 def set_profil():
     data = request.get_json()
     user = sg.db.session.get(User, get_jwt_identity())
-    user = user.update(**data)
-    if user is None:
+    if user.update(**data) is None:
         return jsonify(message='Une erreur est survenue...'), 400
-    return jsonify(message='Profil sauvegardé !'), 200
+    return jsonify(message='Profil sauvegardé !', max_sp_dyn=user.appels_par_jour), 200
+
+@webapp.route('/api/profil/evenements', endpoint='count_own_events', methods=('GET',))
+@user_jwt_check
+def count_own_events():
+    return jsonify(total=sg.db.session.query(func.count(Event.id)).filter(Event.owner_id == get_jwt_identity()).scalar()), 200
 
 @webapp.route('/api/profil', endpoint='delete_profil', methods=('DELETE',))
 @user_jwt_check
@@ -383,7 +386,8 @@ def delete_profil():
 def get_mh_calls(page):
     total_calls = sg.db.session.query(MhCall).filter(MhCall.user_id == get_jwt_identity()).count()
     calls = sg.db.session.query(MhCall).filter(MhCall.user_id == get_jwt_identity()).order_by(MhCall.time.desc()).offset(min(total_calls, 10 * (page - 1))).limit(10).all()
-    return jsonify(total=total_calls, calls=[sg.row2dict(c) for c in calls]), 200
+    purges = sg.db.session.query(User.nb_mh_calls_purges).filter(User.id == get_jwt_identity()).scalar() or 0
+    return jsonify(total=total_calls, depuis_toujours=total_calls + purges, jours=stats.JOURS_APPELS, calls=[sg.row2dict(c) for c in calls]), 200
 
 # GROUPS
 @webapp.route('/api/groups/<path:path>', endpoint='get_coteries', methods=('GET',))
@@ -537,7 +541,6 @@ def admin_stats():
         return jsonify(message='Période dans le futur'), 400
     hooks = {t: n for t, n in s.execute(text("select type, count(*) from sciz.hook where jwt is not null "
                                              "and (type <> 'Discord' or channel_id is not null) group by 1"))}
-    cur, prev = stats.hook_calls(s, a, b), stats.hook_calls(s, pa, pb)
     return jsonify(
         periode={'debut': a.isoformat(), 'fin': b.isoformat(), 'jours': (b - a).total_seconds() / 86400},
         precedente={'debut': pa.isoformat(), 'fin': pb.isoformat()},
@@ -545,9 +548,7 @@ def admin_stats():
         coteries=s.execute(text('select count(*) from sciz.coterie where grouped')).scalar(),
         evenements=[stats.events(s, a, b, types), stats.events(s, pa, pb, types)],
         appels_mh=[stats.mh_calls(s, a, b), stats.mh_calls(s, pa, pb)],
-        integrations=[{'type': t, 'branchees': hooks.get(t, 0),
-                       'appels': [cur.get(t, (0, 0))[0], prev.get(t, (0, 0))[0]],
-                       'actives': [cur.get(t, (0, 0))[1], prev.get(t, (0, 0))[1]]} for t in ('Discord', 'Mountyzilla', 'Miaou')],
+        integrations=[{'type': t, 'branchees': hooks.get(t, 0)} for t in ('Discord', 'Mountyzilla', 'Miaou')],
     ), 200
 
 @webapp.route('/api/admin/events/<int:limit>/<int:last_time>', endpoint='admin_events', methods=('GET',))

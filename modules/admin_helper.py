@@ -4,6 +4,7 @@
 # IMPORTS
 from modules.mail_walker import MailWalker
 from modules.mh_caller import MhCaller
+from modules import stats
 from classes.user import User
 from classes.user_mh_call import MhCall
 from watchdog.events import FileSystemEventHandler
@@ -164,6 +165,11 @@ class AdminHelper:
                 for user in users:
                     sg.wk.purge(user, 'archive')
                 last_mail_purge = now
+                try:
+                    sg.logger.info('%d appels MountyHall anciens effacés' % stats.purge_mh_calls(sg.db.session))
+                except Exception as e:
+                    sg.logger.exception(e)
+                    sg.db.session.rollback()
             if (last_vacuum is None or (now - last_vacuum).total_seconds() >= 36000) and now.hour == 9:
                 sg.db.session.execute(sql.text("delete from event_cp where piege_id in (select id from lieu_piege lp where lp.creation_datetime < (now() - interval '12' month))"))
                 sg.db.session.execute(sql.text("delete from lieu where id in (select id from lieu_piege lp where lp.creation_datetime < (now() - interval '12' month))"))

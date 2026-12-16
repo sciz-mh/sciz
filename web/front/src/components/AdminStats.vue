@@ -7,7 +7,7 @@
       <v-text-field v-if="gran === 'jour'" v-model="jour" type="date" :max="iso(today)" density="compact" hide-details class="picker" />
       <v-select v-else v-model="debut" :items="options" density="compact" hide-details class="picker" />
       <v-spacer />
-      <div v-if="data" class="text-body-small text-medium-emphasis">
+      <div v-if="data && !loading" class="text-body-small text-medium-emphasis">
         Période comparée : {{ range(data.precedente.debut, data.precedente.fin) }}
       </div>
     </div>
@@ -38,11 +38,11 @@
             </template>
           </v-select>
         </div>
-        <Stat :pair="data?.evenements" :days="days" />
+        <Stat :pair="loading ? null : data?.evenements" :days="days" />
       </v-card>
       <v-card class="card-outlined pa-4">
         <div class="label">Appels MountyHall</div>
-        <Stat :pair="data?.appels_mh" :days="days" />
+        <Stat :pair="loading ? null : data?.appels_mh" :days="days" />
       </v-card>
       <v-card v-for="h in data?.integrations || []" :key="h.type" class="card-outlined pa-4">
         <div class="d-flex align-center ga-2">
@@ -50,9 +50,6 @@
           <div class="label">{{ h.type }}</div>
         </div>
         <div class="value">{{ fmt(h.branchees) }} <span class="unit">branchées</span></div>
-        <div class="sub"><span>{{ fmt(h.actives[0]) }} active{{ h.actives[0] > 1 ? 's' : '' }}</span><Delta :pair="h.actives" /></div>
-        <div class="sub"><span>{{ fmt(h.appels[0]) }} {{ h.type === 'Discord' ? 'commande' : 'appel' }}{{ h.appels[0] > 1 ? 's' : '' }}</span><Delta :pair="h.appels" /></div>
-        <div v-if="days >= 2" class="text-body-small text-medium-emphasis">{{ fmt(Math.round(h.appels[0] / days)) }} par jour en moyenne</div>
       </v-card>
     </div>
   </div>
@@ -143,7 +140,8 @@ const Delta = (props) => {
 Delta.props = ['pair']
 
 const Stat = (props) => {
-  const [cur] = props.pair || [0, 0]
+  if (!props.pair) return h('div', { class: 'value' }, '…')   // jamais les chiffres de la période précédente pendant le calcul
+  const [cur] = props.pair
   return [
     h('div', { class: 'value' }, [fmt(cur), ' ', h(Delta, { pair: props.pair })]),
     props.days >= 2 ? h('div', { class: 'text-body-small text-medium-emphasis' }, fmt(Math.round(cur / props.days)) + ' par jour en moyenne') : null,
@@ -160,7 +158,6 @@ Stat.props = ['pair', 'days']
 .label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity)); }
 :deep(.value) { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; margin: 4px 0 2px; }
 .unit { font-size: 0.9rem; font-weight: 400; color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity)); }
-.sub { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
 .picker { max-width: 220px; }
 .types { max-width: 170px; margin-top: -6px; }
 .logo { width: 18px; height: 18px; object-fit: contain; }

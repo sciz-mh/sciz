@@ -240,8 +240,8 @@ class MhCaller:
         sg.logger.warning("Give up GET for %s" % (user.id))
         return None
 
-    # Trace l'appel d'un SP dynamique ; en cas d'erreur MH, l'enregistre (compte désactivé : limites à 0,
-    # propagation coupée) et renvoie None, sinon renvoie l'appel à enregistrer
+    # Trace l'appel d'un SP dynamique ; en cas d'erreur MH, l'enregistre (trõll désactivé : un appel par jour jusqu'à
+    # son retour ; trõll inexistant ou mauvais mot de passe : plus d'appel) et renvoie None, sinon renvoie l'appel à enregistrer
     def sp_error(self, user, mh_r, label, now, manual, verbose, verbose_msg):
         log_label = 'profil4' if label == 'Profil4' else label
         mh_call = MhCall(user_id=user.id, nom=label, type='Dynamique', time=now, status=0, manual=manual)
@@ -253,14 +253,20 @@ class MhCaller:
         mh_r.encoding = None    # let request object find the encoding automagicaly
         res = re.search(r'Erreur\s+(\d)', mh_r.text)
         if res is None:
+            if user.mh_sp_avant_desactivation is not None:
+                sg.logger.info('User %s is back, restoring SP limits' % user.id)
+                user.mh_actif()
+                sg.db.upsert(user)
             return mh_call
         mh_call.status = res.group(1)
         sg.db.upsert(mh_call)
         msgStatus = '3 (bad password)' if mh_call.status == '3' else mh_call.status
         sg.logger.warning('Error %s while calling %s for user %s' % (msgStatus, log_label, user.id))
         if mh_call.status in ('6', '2', '3'):
-            sg.logger.warning('MH account for user %s is deactivated, setting SP limits to 0 and disabling hook propagation' % (user.id,))
-            user.max_mh_sp_static = user.max_mh_sp_dynamic = 0
+            if mh_call.status == '6':
+                user.mh_desactive()
+            else:
+                user.max_mh_sp_dynamic, user.mh_sp_avant_desactivation = 0, None
             if mh_call.status != '3':
                 for p in user.partages:
                     p.disablePropagation()

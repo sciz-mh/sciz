@@ -69,6 +69,7 @@ export const getBestiaire = (name, age) => post('/bestiaire', { name, age })
 // PROFIL
 export const getProfil = () => get('/profil')
 export const saveProfil = (data) => post('/profil', data)
+export const countOwnEvents = () => get('/profil/evenements')
 export const deleteProfil = () => del('/profil')
 export const getMhCalls = (page) => get('/calls/' + page)
 export const doMhCall = (script) => post('/mh_sp_call/' + script)
