@@ -22,7 +22,7 @@ function result (nom, eff, dur, portee) {
 
 // Depuis le texte d'une fiche (bestiaire, notification). Deux formats :
 //   « Spores ; Esquive | Vue ; 2T ; De zone »            (ancien)
-//   « Spores : Esquive, Vue | 2 tours | de zone »         (actuel)
+//   « Spores : ESQ, VUE/2T (de zone) »                   (actuel)
 export function parseCapacite (text) {
   text = clean(text)
   if (!text) return null
@@ -37,7 +37,8 @@ export function parseCapacite (text) {
     }
     return result(parts[0], effets(parts[1]), dur, portee)
   }
-  const [head, ...rest] = text.split(' | ').map(clean)
+  const [, debut, tours, fin] = text.match(/^(.*?)(?:\/(\d+)T)?(?:\s+\(([^()]+)\))?$/)
+  const [head, ...rest] = [debut, tours && tours + ' tours', fin].filter(Boolean).map(clean)
   const i = head.indexOf(' : ')
   const nom = i >= 0 ? head.slice(0, i) : head
   const eff = i >= 0 ? head.slice(i + 3).split(',').map(clean).filter(Boolean) : []

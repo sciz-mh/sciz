@@ -44,19 +44,23 @@ import TrollAvatar from './TrollAvatar.vue'
 import { groups, loadGroups } from '../lib/coteries'
 import { acceptInvite, declineInvite } from '../lib/api'
 import { notify } from '../lib/notify'
+import { session } from '../lib/session'
 
 const KEY = 'sciz.invitationsPlusTard'
 const busy = ref(null)
-const postponed = ref(sessionStorage.getItem(KEY) || '')
+const stored = ref(localStorage.getItem(KEY) || '')
+// Le report ne vaut que pour la connexion en cours : chaque connexion a sa propre échéance
+const login = computed(() => `${session.user?.id}:${session.exp}|`)
+const postponed = computed(() => (stored.value.startsWith(login.value) ? stored.value.slice(login.value.length).split(',') : []))
 
 const list = computed(() => groups.invitations || [])
 const ids = computed(() => list.value.map((c) => c.id).sort((a, b) => a - b).join(','))
 // Réapparaît si une invitation nouvelle arrive après un « Plus tard »
-const open = computed(() => groups.loaded && list.value.length > 0 && !ids.value.split(',').every((id) => postponed.value.split(',').includes(id)))
+const open = computed(() => groups.loaded && list.value.length > 0 && !ids.value.split(',').every((id) => postponed.value.includes(id)))
 
 function later () {
-  postponed.value = ids.value
-  sessionStorage.setItem(KEY, ids.value)
+  stored.value = login.value + ids.value
+  localStorage.setItem(KEY, stored.value)
 }
 
 async function act (key, fn, message) {

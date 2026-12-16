@@ -9,6 +9,7 @@
         <div class="min-w-0">
           <div class="font-weight-bold text-truncate">{{ session.user?.nom }}</div>
           <div class="text-body-small text-medium-emphasis">Trõll n° {{ session.user?.id }}</div>
+          <div v-if="evenements !== null" class="text-body-small text-medium-emphasis">{{ evenements.toLocaleString('fr-FR') }} événement{{ evenements > 1 ? 's' : '' }} traité{{ evenements > 1 ? 's' : '' }}</div>
         </div>
       </div>
 
@@ -50,7 +51,7 @@ import { useRouter } from 'vue-router'
 import { mdiAccountCircleOutline, mdiLogout } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
 import { session, clearSession } from '../lib/session'
-import { getMaisonnee, loginAs } from '../lib/api'
+import { getMaisonnee, loginAs, countOwnEvents } from '../lib/api'
 import { notify } from '../lib/notify'
 import { resetGroups } from '../lib/coteries'
 
@@ -60,10 +61,13 @@ const router = useRouter()
 const open = ref(false)
 const maisonnee = ref([])
 const switching = ref(null)
+const evenements = ref(null)
 let loaded = false
 
 watch(open, async (v) => {
-  if (!v || loaded) return
+  if (!v) return
+  countOwnEvents().then((r) => { evenements.value = r.total }).catch(() => {})   // facultatif, comme la maisonnée
+  if (loaded) return
   try {
     const res = await getMaisonnee()
     maisonnee.value = res.maisonnee || []

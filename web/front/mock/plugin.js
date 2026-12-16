@@ -146,8 +146,9 @@ const routes = [
     Object.assign(db.profil, { user_mail: body.user_mail.trim(), session: s, pwd_mh: body.pwd_mh.trim(), max_sp_dyn: Math.max(0, Math.min(16, parseInt(body.max_sp_dyn, 10))) })
     return [200, { message: 'Profil sauvegardé !' }]
   }],
+  ['GET', /^\/profil\/evenements$/, () => [200, { total: 23289 }]],
   ['DELETE', /^\/profil$/, () => [200, { message: 'Profil supprimé !' }]],
-  ['GET', /^\/calls\/(\d+)$/, (req, res, [page]) => [200, { total: CALLS.length, calls: CALLS.slice((page - 1) * 10, page * 10) }]],
+  ['GET', /^\/calls\/(\d+)$/, (req, res, [page]) => [200, { total: CALLS.length, depuis_toujours: CALLS.length + 1843, jours: 30, calls: CALLS.slice((page - 1) * 10, page * 10) }]],
   ['POST', /^\/mh_sp_call\/(\w+)$/, (req, res, [script]) => {
     if (!['profil4', 'vue2'].includes(script)) return [400, { message: 'Une erreur est survenue...' }]
     if (db.profil.count_sp_dyn >= 24) return [401, { message: 'Maximum de 24 appels aux scripts dynamiques par jour atteint...' }]
