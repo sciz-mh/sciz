@@ -14,8 +14,11 @@ Réécritures:
   - ['(?<![\w/.+-])([-+]?\d+(?:/\d+)?) ?(PA|PV)\b', '\2 \1']   # « 6 PA » « 216/235 PV » « -47PV » → « PA 6 » « PV 216/235 » « PV -47 »
   - ['\breste PV (\d+)', 'VIE \1']   # « reste PV 180 » → « VIE 180 »
   - ['\bsoin\s+\+?(\d+)', 'SOIN +\1']        # « soin +20 » → « SOIN +20 »
-  - ['\s*(?:[,;]|\bet\b)\s+(?=(?:Dé\s+)?(?:[A-Z]{2,}\b|Fat\.|Conc\.|[-+]?\d))', ' ']   # pas de séparateur entre caractéristiques : un espace
+  - ['\s*(?:[,;]|\bet\b)\s+(?!PV [-+]?\d+(?:D\d+)? immédiat|\d+ cibles)(?=(?:Dé\s+)?(?:[A-Z]{2,}\b|Fat\.|Conc\.|[-+]?\d))', ' ']   # pas de séparateur entre caractéristiques : un espace
   - ['\s+\|\s+', ' ']
+  - ['([-+]\d+(?:D\d+)?)%', '\1 %']
+  - ['(PV [-+]?\d+(?:D\d+)?) immédiat', '\1']   # « immédiat » n''a servi qu''à garder la virgule ci-dessus
+  - [' : VIE (\d+) \(([^()]+)\)', ' : \2 (VIE \1)']   # l''effet d''abord, la vie restante ensuite
   - ['(?m)(\((?!\d+\)|e\)|projeté\b)[^()\n]*)\)\s*\((?!\d+\)|e\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # « (1 PA) (PX +0) » en fin de ligne → « (1 PA PX +0) » (pas les numéros)
   - ['(?m)(\((?!\d+\)|e\)|projeté\b)[^()\n]*)\)\s*\((?!\d+\)|e\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # 2e passe, pour 3 parenthèses ou plus
   - ['[ \t]{2,}', ' ']
@@ -521,7 +524,7 @@ battleEvent:
   Notification: '{Horodatage} {Mort} {Type d''événement} {Esquivé} {Paré} {Critique} {Résisté} {Attaquant} {Défenseur} {Autre} {Trésor} {Impact} {Direction} {Position} ({Caractéristiques})'
   Attributs construits:
     Esquivé: '{Esquivé normalement} {Esquivé parfaitement}'
-    Capacité spéciale: '({Capacité spéciale (description)}{Capacité spéciale (effet)}{Capacité spéciale (durée)}{Capacité spéciale (effet immédiat)})'
+    Capacité spéciale: '({Capacité spéciale (description)}{Capacité spéciale (effet)}{Capacité spéciale (durée)}{Capacité spéciale (suite)})'
     Position: '({Position X} {Position Y} {Position N})'
     Direction: '({Motif direction} {Direction X} {Direction Y} {Direction N})'
     Impact: ' : {PV} {Projectile} {Blessure} {Soin} {Vie} {Capacité spéciale}'
@@ -533,7 +536,7 @@ battleEvent:
       Suffixe: ''
     Type d'événement:
       Préfixe: ''
-      Attribut: '{o.type}'
+      Attribut: '{o.type_texte}'
       Suffixe: ''
     Attaquant:
       Préfixe: ''
@@ -636,15 +639,15 @@ battleEvent:
       Suffixe: ''
     Capacité spéciale (effet):
       Préfixe: ''
-      Attribut: "{(' : ' if o.capa_desc else '') + ', '.join([e.strip() for e in o.capa_effet.split('|') if e.strip() and not (o.capa_tour and e.strip().startswith('Durée')) and not ('| Effet immédiat' in o.capa_effet and e.strip().startswith('Effet immédiat'))]) if o.capa_effet and not o.lanceur_percution else None}"   # la durée lue à part n'est pas répétée
+      Attribut: "{(' : ' if o.capa_desc else '') + (o.effets_texte[0] or '') if o.capa_effet and not o.lanceur_percution else None}"
       Suffixe: ''
-    Capacité spéciale (effet immédiat):   # après la durée, qui ne le concerne pas
+    Capacité spéciale (suite):
       Préfixe: ', '
-      Attribut: "{next((e.strip() for e in o.capa_effet.split('|')[1:] if e.strip().startswith('Effet immédiat')), None) if o.capa_effet else None}"
+      Attribut: '{o.effets_texte[2]}'
       Suffixe: ''
     Capacité spéciale (durée):
       Préfixe: ' pour '
-      Attribut: "{str(o.capa_tour) + (' tours' if o.capa_tour > 1 else ' tour') if o.capa_tour else None}"
+      Attribut: "{str(o.effets_texte[1]) + (' tours' if o.effets_texte[1] > 1 else ' tour') if o.effets_texte[1] else None}"
       Suffixe: ''
     Position X:
       Préfixe: 'X = '

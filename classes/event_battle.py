@@ -158,6 +158,26 @@ class battleEvent(Event):
         return None if self.def_being is None else 'sur ' + self.def_being.nom_complet
 
     @property
+    def effets_texte(self):
+        """capa_effet pour l'affichage : (effets, durée, suite). La suite (effet immédiat, nombre de cibles) vient après la durée, qui ne la concerne pas."""
+        parts = [re.sub(r'\s+%', '%', e.strip()) for e in (self.capa_effet or '').split('|') if e.strip()]
+        imm = [re.sub(r'^Effet\s+immédiat\s*:\s*(.+)$', r'\1 immédiat', e) for e in parts if e.startswith('Effet immédiat')]
+        cibles = [e for e in parts if re.match(r'\d+ cibles', e)]
+        tours = self.capa_tour or next((int(m.group(1)) for m in [re.match(r'Durée\s*:\s*(\d+)\s*tour', e) for e in parts] if m and cibles), None)
+        effets = [e for e in parts if not (tours and e.startswith('Durée')) and not e.startswith('Effet immédiat') and e not in cibles]
+        if not effets: effets, imm = imm, []
+        return ', '.join(effets) or None, tours, ', '.join(imm + cibles) or None
+
+    @property
+    def type_texte(self):
+        # « Lancer de potion (nom, propulsion réussie) » : le nom de la potion n'est que dans le texte du mail
+        m = re.search(r'réussi\s+à\s+lancer\s+la\s+potion\s*:\s+(?:\[\d+\]\s+)?([^\n(]+?)\s*\(', self.mail_body or '') if (self.type or '').startswith('Lancer de potion') else None
+        if m is None:
+            return self.type
+        base, _, detail = self.type.partition(' (')
+        return '%s (%s%s)' % (base, m.group(1), ', ' + detail.rstrip(')') if detail else '')
+
+    @property
     def autre_texte(self):
         if self.autre_being is None:
             return None
