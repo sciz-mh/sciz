@@ -458,8 +458,8 @@ class battleEvent(Event):
             self.type += " (propulsion ratée)"
         elif hasattr(self, 'flag_propulseur_ok') and self.flag_propulseur_ok is not None:
             self.type += " (propulsion réussie)"
-        # Piège : « EFFET REDUIT » n'est pas rattaché à sa victime dans la liste ; résisté si jet ≤ seuil, comme MountyHall
-        if self.type and 'piège' in self.type.lower() and getattr(self, 'resi', None) is not None and getattr(self, 'sr', None) is not None:
+        # Plusieurs cibles : « EFFET REDUIT » n'est pas rattaché à la sienne dans la liste ; résisté si jet ≤ seuil, comme MountyHall
+        if getattr(self, 'resi', None) is not None and getattr(self, 'sr', None) is not None:
             self.flag_resist = int(self.resi) <= int(self.sr)
         # Handle the flags
         if hasattr(self, 'flag_resist_att_mag'):
