@@ -60,7 +60,7 @@ class tresorEvent(Event):
     # Début du type (les anciens événements gardent « Renifler », « Miner », « Tailler »), le plus précis d'abord
     ICONES = (('Mélange explosé', 'melange-explose.svg'), ('Mélange', 'cauldron.svg'), ('Réparation', 'reparation.svg'), ('Renif', 'reniflement.svg'),
               ('Minage raté', 'minage-rate.svg'), ('Miner sans', 'minage-rate.svg'), ('Min', 'minage.svg'), ('Taill', 'taille.svg'), ('Grattage', 'grattage.svg'),
-              ('Concassage', 'concassage.svg'), ('Bidouille', 'bidouille.svg'), ('Perte', 'skull.svg'))
+              ('Concassage', 'concassage.svg'), ('Bidouille', 'bidouille.svg'), ('Perte', 'perte-de-tresors.svg'), ('Télékinésie', 'telekinesie.svg'))
 
     @hybrid_property
     def str_nom(self):

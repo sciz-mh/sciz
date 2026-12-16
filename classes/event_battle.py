@@ -848,7 +848,7 @@ class battleEvent(Event):
     ICONES = (('Charge', 'charge.svg'), ('Frénésie', 'frenesie.svg'), ('Balayage', 'balayage.svg'), ('Rotobaffe', 'rotobaffe.svg'), ('Parade', 'parade.svg'), ('Contre-attaqu', 'parade.svg'), ('Interposition', 'parade.svg'),
               ('Rafale psychique', 'rafale-psychique.svg'), ('Siphon des âmes', 'siphon-des-ames.svg'), ('Griffe du sorcier', 'griffe-du-sorcier.svg'), ('Faiblesse passagère', 'faiblesse-passagere.svg'),
               ('Augmentation de l´attaque', 'augmentation-attaque.svg'), ('Augmentation de l´esquive', 'augmentation-esquive.svg'), ('Augmentation des dégâts', 'augmentation-degats.svg'),
-              ('Bulle magique', 'bulle-magique.svg'), ('Bulle anti-magie', 'bulle-anti-magie.svg'), ('Lampe géniale', 'lampe-geniale.svg'), ('Invention extraordinaire', 'invention-extraordinaire.svg'))
+              ('Abordement', 'abordement.svg'), ('Bulle magique', 'bulle-magique.svg'), ('Bulle anti-magie', 'bulle-anti-magie.svg'), ('Lampe géniale', 'lampe-geniale.svg'), ('Invention extraordinaire', 'invention-extraordinaire.svg'))
 
     def icon(self):
         if self.mort or any(c['mort'] for c in self.cibles):
@@ -895,6 +895,8 @@ class battleEvent(Event):
             return 'flask.svg'
         if 'Résultat du Parchemin' in (self.mail_subject or ''):
             return 'scroll.svg'
+        if 'Lancer de potion' in self.type:
+            return 'lancer-de-potion.svg'
         if any(w in self.type for w in ['Lancer', 'Dover', 'conserve', 'Baume de', 'Dower', 'Sinne', 'Sang de', 'Elixir', 'Essence', 'Extrait', 'Jus de', 'Conserve', 'Métomol', 'Potion ', 'Pufpuff', 'Toxine', 'Voï\'pu\'rin', 'Zet crakdedand']):
             return 'flask.svg'
         if any(w in self.type for w in ['Idée ', 'Plan ', 'Rune ', 'Traité ', 'Yeu\'ki\'pic']):

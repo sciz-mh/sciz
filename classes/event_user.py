@@ -121,7 +121,7 @@ class userEvent(Event):
     def icon(self):
         if (self.type or '').startswith('DLA'):
             return 'dla.svg'
-        return {'Entraînement': 'entrainement.svg', 'Concentration': 'concentration.svg'}.get(self.type, 'troll-map-icon.svg')
+        return {'Entraînement': 'entrainement.svg', 'Concentration': 'concentration.svg', 'Relevé': 'se-relever.svg'}.get(self.type, 'troll-map-icon.svg')
 
 
 def lire(body):

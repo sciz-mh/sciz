@@ -63,7 +63,7 @@ class moveEvent(Event):
         return ' ; '.join(texte for _, _, _, texte in evenements(self.mail_body)) or None
 
     def icon(self):
-        return 'deplacement-eclair.svg' if self.type == 'Déplacement Éclair' else 'deplacement.svg'
+        return 'deplacement-eclair.svg' if self.type == 'Déplacement Éclair' else 'saut-de-portail.svg' if 'ortail' in (self.type or '') else 'deplacement.svg'
 
 
 # SQLALCHEMY LISTENERS (same listener types executed in order)
