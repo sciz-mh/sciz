@@ -125,6 +125,8 @@ def notif_markdown(event, text):
         if i is not None:
             kind = 'mob' if id_attr in ('mob_id', 'follower_id') or Being.is_mob(i) else 'troll'
             known.setdefault(int(i), (kind, getattr(event, nom_attr, None)))
+    for c in getattr(event, 'cibles', None) or []:
+        known.setdefault(c['id'], ('mob' if Being.is_mob(c['id']) else 'troll', c['nom']))
     if getattr(event, 'tresor_id', None) is not None:
         known.setdefault(int(event.tresor_id), ('tresor', None))
     text = discord.utils.escape_markdown(text)
@@ -180,6 +182,8 @@ def notif_payload(event, text):
         color = COLOR_ATTAQUE if attaque else COLOR_DEFENSE
     else:
         color = COLORS.get(type(event).__name__, COLOR_AUTRE)
+    if len(md) > 4096:   # effet de zone sur des dizaines de cibles : sans les liens, pour toutes les garder
+        md = re.sub(r'\(\[(\d+)\]\(<[^>]*>\)\)', r'(\1)', md)
     return {'embed': discord.Embed(description=md[:4096], colour=color)}
 
 def db_pending_events(hook_id):
@@ -309,10 +313,11 @@ def db_last_events(channel_id, being_id, n):
         ids = [r[0] for r in s.execute(sql.text(query), {'b': being_id, 'o': members, 't': since, 'n': 3 * n})]
         partages = {p.user_id: p for p in coterie.partages_actifs or []}
         for event in s.query(Event).filter(Event.id.in_(ids)).all() if ids else []:
-            text = sg.no.stringify(event, sg.no.format_for(HOOK_TYPE))
-            if text and text.strip() and not coterie.masque(event, text, hook.id, partages=partages):
+            # La cible d'un effet de zone : sa ligne à elle, pas la liste de toutes les cibles
+            text = sg.no.stringify(event, sg.no.format_for(HOOK_TYPE), regroupe=getattr(event, 'def_id', None) != being_id)
+            if text and text.strip() and not coterie.masque(event, text, hook.id, partages=partages, being_id=being_id):
                 # CdM et AA : la première ligne suffit ici, la fiche est déjà au-dessus
-                line = text.strip().split('\n', 1)[0] if isinstance(event, (cdmEvent, aaEvent)) else ' '.join(text.split())
+                line = text.strip().split('\n', 1)[0] if isinstance(event, (cdmEvent, aaEvent)) or getattr(event, 'cibles', None) else ' '.join(text.split())
                 found[event.id] = (event.time, event.id, notif_markdown(event, line))
     return [md for _, _, md in sorted(found.values(), reverse=True)[:n]]
 

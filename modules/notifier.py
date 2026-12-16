@@ -74,7 +74,11 @@ class Notifier:
             text = re.sub(r'(?<!\w)' + pattern + r'(?!\w)', abreviations[key], text, flags=re.IGNORECASE)
         return text
 
-    def stringify(self, o, json=None, filters=None, stringifyTrollCapa=True):
+    def stringify(self, o, json=None, filters=None, stringifyTrollCapa=True, regroupe=True):
+        # Effet de zone ou bulle : une première ligne commune, puis les cibles (voir battleEvent.resume)
+        resume = getattr(o, 'resume', None) if regroupe else None
+        if resume is not None:
+            return '\n'.join(filter(None, (self.stringify(resume, json, filters, regroupe=False), o.cibles_texte)))
         notification = ''
         # check we have a format
         if json is None and sg.format is not None:

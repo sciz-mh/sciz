@@ -582,12 +582,17 @@ def delete_user_event(event_id):
     event = sg.db.new_session().get(Event, event_id)
     user = sg.db.session.get(User, get_jwt_identity())
     if event is not None and user is not None and event.owner_id == user.id:
-        for p in user.partages:
-            for h in p.coterie.hooks:
-                if h.last_event_id == event.id:
-                    h.last_event_id = sg.db.session.query(Event.id).filter(Event.id < h.last_event_id).order_by(Event.id.desc()).limit(1).scalar()
-                    sg.db.upsert(h)
-        sg.db.delete(event)
+        events = [event]
+        if getattr(event, 'cibles', None) or getattr(event, 'effets_bulle', None):   # affichés en un seul : supprimés ensemble
+            events = sg.db.session.query(Event).filter(Event.owner_id == event.owner_id, Event.time == event.time, Event.mail_body == event.mail_body).order_by(Event.id.desc()).all()
+        for event in events:
+            for p in user.partages:
+                for h in p.coterie.hooks:
+                    if h.last_event_id == event.id:
+                        h.last_event_id = sg.db.session.query(Event.id).filter(Event.id < h.last_event_id).order_by(Event.id.desc()).limit(1).scalar()
+                        sg.db.upsert(h)
+        for event in events:
+            sg.db.delete(event)
         return jsonify(message='Événement supprimé !'), 200
     return jsonify(message='Autorisation requise'), 401
 

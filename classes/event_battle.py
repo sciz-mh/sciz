@@ -12,9 +12,10 @@ from classes.tresor_private import TresorPrivate
 from classes.event import Event
 from classes.lieu_piege import Piege
 from classes.capa_meta import MetaCapa
-from sqlalchemy import event, and_, Column, Integer, String, Boolean, ForeignKey
+from sqlalchemy import event, inspect, and_, Column, Integer, String, Boolean, ForeignKey
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
+from modules import zone
 import re, math, datetime
 import modules.globals as sg
 
@@ -161,12 +162,58 @@ class battleEvent(Event):
     def effets_texte(self):
         """capa_effet pour l'affichage : (effets, durée, suite). La suite (effet immédiat, nombre de cibles) vient après la durée, qui ne la concerne pas."""
         parts = [re.sub(r'\s+%', '%', e.strip()) for e in (self.capa_effet or '').split('|') if e.strip()]
-        imm = [re.sub(r'^Effet\s+immédiat\s*:\s*(.+)$', r'\1 immédiat', e) for e in parts if e.startswith('Effet immédiat')]
-        cibles = [e for e in parts if re.match(r'\d+ cibles', e)]
-        tours = self.capa_tour or next((int(m.group(1)) for m in [re.match(r'Durée\s*:\s*(\d+)\s*tour', e) for e in parts] if m and cibles), None)
-        effets = [e for e in parts if not (tours and e.startswith('Durée')) and not e.startswith('Effet immédiat') and e not in cibles]
+        imm = [re.sub(r'^Effet\s+immédiat\s*:\s*', '', e) for e in parts if e.startswith('Effet immédiat')]
+        effets = [e for e in parts if not (self.capa_tour and e.startswith('Durée')) and not e.startswith('Effet immédiat')]
         if not effets: effets, imm = imm, []
-        return ', '.join(effets) or None, tours, ', '.join(imm + cibles) or None
+        return ', '.join(effets) or None, self.capa_tour, ', '.join(imm) or None
+
+    # EFFETS DE ZONE ET BULLES : un mail, plusieurs événements en base, un seul affiché
+    @property
+    def cibles(self):
+        """Cibles du mail si ce lanceur en a touché au moins deux, sinon liste vide."""
+        if not hasattr(self, '_cibles'):
+            c = zone.lire_cibles(self.mail_body, self.owner_id, self.owner_nom) if self.att_id is not None and self.att_id == self.owner_id else []
+            self._cibles = c if len(c) > 1 else []
+        return self._cibles
+
+    @property
+    def effets_bulle(self):
+        """Bulle Magique ou Anti-Magie : [(RM, +100, 2), (MM, -100, 4)]"""
+        return re.findall(r'\b(RM|MM)\s*:\s*([-+]\d+)\s*%.*?durée\s+de\s+(\d+)\s+tour', self.mail_body or '', re.S) if (self.type or '').startswith('Bulle') else []
+
+    @property
+    def doublon(self):
+        """Déjà montré par un autre événement du même mail"""
+        if self.effets_bulle:
+            return not (self.capa_effet or '').strip().startswith(self.effets_bulle[0][0])
+        return bool(self.cibles) and self.def_id is not None and self.def_id != self.cibles[0]['id'] and any(c['id'] == self.def_id for c in self.cibles)
+
+    # Propres à une cible : absents de la ligne commune
+    PAR_CIBLE = ('def_id', 'def_nom', 'deg', 'pdv', 'vie', 'sr', 'resi', 'flag_resist', 'massacre', 'blessure', 'mail_body')
+
+    @property
+    def resume(self):
+        """Événement jamais enregistré, pour afficher la première ligne ; None si cet événement s'affiche tel quel."""
+        if self.doublon or not (self.cibles or self.effets_bulle):
+            return None
+        r = battleEvent(**{c.key: getattr(self, c.key) for c in inspect(battleEvent).column_attrs if c.key not in self.PAR_CIBLE})
+        r.att_being = self.att_being
+        if self.effets_bulle:
+            r.capa_effet, r.capa_tour = ', '.join('%s %s%% pour %s tours' % e for e in self.effets_bulle), None
+            return r
+        effet, tours = zone.entete(self.cibles)
+        if 'Utiliser' in (self.mail_subject or ''):
+            r.capa_effet = re.sub(r'\s*\|?\s*\d+ cibles.*$', '', self.capa_effet or '')
+            d = re.search(r'Durée\s*:\s*(\d+)\s*tour', r.capa_effet)
+            r.capa_tour = int(d.group(1)) if d else None
+        else:
+            r.capa_effet, r.capa_tour = effet, tours
+        return r
+
+    @property
+    def cibles_texte(self):
+        d = re.search(r'\n\s*(?:une?\s+)?([^\n]+?\(\d+\))\s+a\s+déclenché\s+votre', self.mail_body or '') if self.cibles else None
+        return ('Déclenché par ' + d.group(1) + '\n' if d else '') + zone.texte(self.cibles, self.capa_effet if 'Utiliser' in (self.mail_subject or '') else None)
 
     @property
     def type_texte(self):
@@ -561,10 +608,7 @@ class battleEvent(Event):
             self.vie = 0 if cibles[0][2] == 'tué' else None
         else:
             self.capa_tour = None   # pas un bonus du lanceur : la fiche du trõll ne doit pas le compter
-            if len(cibles) > 1:
-                morts = sum(c[2] == 'tué' for c in cibles)
-                self.capa_effet = ('%s | %d cibles' % (self.capa_effet or '', len(cibles)) + (' dont %d tuées' % morts if morts else '')).strip(' |')
-            else:   # sur soi : le mail « Résultat » donne déjà l'effet. Sans cible : objet spécial (Lampe Géniale…)
+            if len(cibles) < 2:   # sur soi : le mail « Résultat » donne déjà l'effet. Sans cible : objet spécial (Lampe Géniale…)
                 self.type, self.capa_effet = ('Utilisation : ' + self.type)[:250], None
 
     def build_caverne(self):
@@ -615,7 +659,7 @@ class battleEvent(Event):
             self.flag_resist = self.capa_dead_resist is not None
 
     def icon(self):
-        if self.mort:
+        if self.mort or any(c['mort'] for c in self.cibles):
             return 'skull.svg'
         if 'Accélération' in self.type:
             return 'heart.svg'

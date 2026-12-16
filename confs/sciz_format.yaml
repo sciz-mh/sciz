@@ -14,10 +14,9 @@ Réécritures:
   - ['(?<![\w/.+-])([-+]?\d+(?:/\d+)?) ?(PA|PV)\b', '\2 \1']   # « 6 PA » « 216/235 PV » « -47PV » → « PA 6 » « PV 216/235 » « PV -47 »
   - ['\breste PV (\d+)', 'VIE \1']   # « reste PV 180 » → « VIE 180 »
   - ['\bsoin\s+\+?(\d+)', 'SOIN +\1']        # « soin +20 » → « SOIN +20 »
-  - ['\s*(?:[,;]|\bet\b)\s+(?!PV [-+]?\d+(?:D\d+)? immédiat|\d+ cibles)(?=(?:Dé\s+)?(?:[A-Z]{2,}\b|Fat\.|Conc\.|[-+]?\d))', ' ']   # pas de séparateur entre caractéristiques : un espace
+  - ['(?<!zone)(?<!pour \dT)\s*(?:[,;]|\bet\b)\s+(?=(?:Dé\s+)?(?:[A-Z]{2,}\b|Fat\.|Conc\.|[-+]?\d))', ' ']   # pas de séparateur entre caractéristiques : un espace (sauf après une durée ou « Effet de zone »)
   - ['\s+\|\s+', ' ']
   - ['([-+]\d+(?:D\d+)?)%', '\1 %']
-  - ['(PV [-+]?\d+(?:D\d+)?) immédiat', '\1']   # « immédiat » n''a servi qu''à garder la virgule ci-dessus
   - [' : VIE (\d+) \(([^()]+)\)', ' : \2 (VIE \1)']   # l''effet d''abord, la vie restante ensuite
   - ['(?m)(\((?!\d+\)|e\)|projeté\b)[^()\n]*)\)\s*\((?!\d+\)|e\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # « (1 PA) (PX +0) » en fin de ligne → « (1 PA PX +0) » (pas les numéros)
   - ['(?m)(\((?!\d+\)|e\)|projeté\b)[^()\n]*)\)\s*\((?!\d+\)|e\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # 2e passe, pour 3 parenthèses ou plus
