@@ -6,7 +6,7 @@ from classes.being_troll_private import TrollPrivate
 from classes.event import Event
 from classes.lieu import Lieu
 from classes.lieu_portail import Portail
-from sqlalchemy import Column, Integer, ForeignKey, event
+from sqlalchemy import Column, Integer, ForeignKey, event, select
 from sqlalchemy.orm import relationship
 import modules.globals as sg
 
@@ -69,8 +69,13 @@ def upsert_lieu_portail(mapper, connection, target):
                            ['pos_x', 'pos_y', 'pos_n', 'pos_x_dst', 'pos_y_dst', 'pos_n_dst', 'pos_x_disp',
                             'pos_y_disp', 'pos_n_disp'],
                            False)
-        # Upsert it
-        sg.db.upsert(portail)
+        if connection.execute(select(Lieu.id).where(Lieu.id == target.portail_id)).first():
+            # Déjà vu dans une vue, donc connu comme simple lieu : il ne manque que sa partie portail
+            connection.execute(Portail.__table__.insert().values({c.name: getattr(portail, c.name) for c in Portail.__table__.columns}))
+            connection.execute(Lieu.__table__.update().where(Lieu.__table__.c.id == target.portail_id).values(owner_id=target.owner_id))
+        else:
+            # Upsert it
+            sg.db.upsert(portail)
 
 
 @event.listens_for(tpEvent, 'after_insert')

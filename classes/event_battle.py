@@ -162,7 +162,8 @@ class battleEvent(Event):
             return self.def_id
 
     def nomme(self, b):
-        return b.nom_complet + (' (suivant de %s)' % self.owner.nom if b.id == self.suivant_id and Mob.is_mob(b.id) and self.owner is not None else '')
+        nom = b.nom_complet.replace(' %s (' % self.marque, ' (') if self.marque else b.nom_complet   # la marque est affichée à part
+        return nom + (' (suivant de %s)' % self.owner.nom if b.id == self.suivant_id and Mob.is_mob(b.id) and self.owner is not None else '')
 
     @property
     def att_texte(self):
@@ -304,10 +305,18 @@ class battleEvent(Event):
         return (self.def_id, self.att_id, self.att_nom, source) if m.group(1) else (self.def_id, int(m.group(4)), m.group(3), source)
 
     @property
+    def marque(self):
+        """Texte écrit sur le monstre par un Marquage réussi"""
+        m = re.search(r"est\s+marqué\s+avec\s+'(.+)'", self.mail_body or '') if 'marquage' in (self.type or '').lower() else None
+        return m and m.group(1)
+
+    @property
     def effets_texte(self):
         """capa_effet pour l'affichage : (effets, durée, suite). La suite (zone, effet immédiat, nombre de cibles) vient après la durée, qui ne la concerne pas."""
         if self.insulte_texte:
             return self.insulte_texte, None, None
+        if self.marque:
+            return 'marque ' + self.marque, None, None
         type_ = (self.type or '').lower()
         effet, tours = self._effet_utilise() if type_.startswith('utilisation') or re.search(r'Résultat\s+(?:de\s+la\s+Potion|du\s+Parchemin)', self.mail_subject or '') else (self.nettoie_effet(self.capa_effet, self.dir_for == 'retraite'), self.capa_tour)
         parts = [re.sub(r'\s+%', '%', e.strip()) for e in (effet or '').split('|') if e.strip()]
