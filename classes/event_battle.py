@@ -9,7 +9,7 @@ from classes.being_troll import Troll
 from classes.being_troll_private import TrollPrivate
 from classes.tresor import Tresor
 from classes.tresor_private import TresorPrivate
-from classes.event import Event, evenements, subir_evenements
+from classes.event import Event, evenements, sortilege_texte, subir_evenements
 from classes.lieu_piege import Piege
 from classes.capa_meta import MetaCapa
 from sqlalchemy import event, inspect, and_, Column, Integer, String, Boolean, ForeignKey
@@ -371,7 +371,8 @@ class battleEvent(Event):
                     if any(r.startswith(t + ' :') for r in res):
                         continue
                 res.append(re.sub(r'[()]', '', t))
-        return ' ; '.join(dict.fromkeys(res)) or None
+        res.append(sortilege_texte(self.mail_body))
+        return ' ; '.join(dict.fromkeys(filter(None, res))) or None
 
     def _a_la_mort(self, e):
         return (e.att_id, e.def_id) == (self.freres[0].def_id, self.freres[0].att_id)

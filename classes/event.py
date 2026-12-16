@@ -38,6 +38,22 @@ def evenements(body):
     return res
 
 
+def sortilege_texte(body):
+    """Sortilège lancé grâce à une rune ou un ogham : « Ogham : apprentissage 32,3%, reste 23 usages », « Sortilège appris », « Sortilège perdu »"""
+    body, dits = body or '', []
+    if re.search(r'Vous\s+avez\s+appris\s+ce\s+sortil.ge', body):
+        dits.append('Sortilège appris')
+    if re.search(r'Vous\s+perdez\s+la\s+possibilit.\s+de\s+lancer\s+ce\s+sortil.ge', body):
+        dits.append('Sortilège perdu')
+    m = re.search(r'Il\s+vous\s+reste\s+(\d+)\s+usages?\s+de\s+cet(?:te)?\s+(ogham|rune)(\s+avec\s+bonus)?', body)
+    a = re.search(r'Votre\s+apprentissage\s+est\s+maintenant\s+.\s+([\d.]+)\s*%', body)
+    if m or a:
+        dits.append((m.group(2).capitalize() if m else 'Ogham') + ' : ' + ', '.join(filter(None, (
+            'apprentissage %s%%' % ('%.1f' % float(a.group(1))).replace('.0', '').replace('.', ',') if a else None,
+            'reste %s usage%s%s' % (m.group(1), 's' if int(m.group(1)) > 1 else '', ' avec bonus' if m.group(3) else '') if m else None))))
+    return ' ; '.join(dits) or None
+
+
 def subir_evenements(troll_private, body, position=True):
     """Effets sur la fiche. position=False si le mail donne la position après coup (déplacement). Une glissade en plein combat reste inconnue : le mail ne dit pas où."""
     for _, _, effets, _ in evenements(body):
@@ -109,6 +125,11 @@ class Event(sg.sqlalchemybase):
         """PA dépensés par l'action : « -2 », « 0 »"""
         pa = getattr(self, 'pa', None)
         return None if pa is None else '-%s' % pa if int(pa) else '0'
+
+    @property
+    def en_tete_caracs(self):
+        """Ajouté par Notifier.stringify en tête des caractéristiques, pour tout le mail"""
+        return sortilege_texte(self.mail_body)
 
     def ligne_seule(self, being_id):
         """Dans l'historique de ce trõll ou monstre : afficher sa ligne à lui plutôt que le texte groupé du mail"""

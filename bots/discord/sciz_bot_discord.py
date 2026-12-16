@@ -150,7 +150,7 @@ def fiche_embed(md_head, text):
     """CdM et AA en fiche, comme /sciz bestiaire : 1re ligne en description, une caractéristique par champ."""
     lines = [l.strip() for l in text.split('\n') if l.strip()]
     embed = discord.Embed(description=md_head[:4096], colour=COLOR_FICHE)
-    px = re.search(r'\s*\((PX [-+]?\d+(?: PA -?\d+)?|PA -?\d+)\)\s*$', lines[-1]) if lines else None
+    px = re.search(r"\s*\(((?:[^()]* ; )?(?:PX [-+]?\d+(?: PA -?\d+)?|PA -?\d+))\)\s*$", lines[-1]) if lines else None
     if px:   # PA et PX ajoutés en fin de dernière ligne par le format
         lines[-1] = lines[-1][:px.start()]
         embed.set_footer(text=px.group(1))
