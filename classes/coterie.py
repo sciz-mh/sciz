@@ -126,7 +126,7 @@ class Coterie(sg.sqlalchemybase):
     # s'ajoutent à ceux de l'auteur. L'auteur voit toujours les siens (viewer_id).
     # being_id : liste propre à un être, où l'événement de cette cible est montré à part
     def masque(self, event, texte, cible, viewer_id=None, partages=None, being_id=None):
-        if getattr(event, 'doublon', False) and (being_id is None or getattr(event, 'def_id', None) != being_id):
+        if getattr(event, 'doublon', False) and (being_id is None or not event.ligne_seule(being_id)):
             return True
         # Coterie privée : la Volière n'est jamais filtrée, seules ses intégrations
         if (not self.grouped and cible == 'voliere') or (viewer_id is not None and event.owner_id == viewer_id):

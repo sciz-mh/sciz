@@ -583,7 +583,7 @@ def delete_user_event(event_id):
     user = sg.db.session.get(User, get_jwt_identity())
     if event is not None and user is not None and event.owner_id == user.id:
         events = [event]
-        if getattr(event, 'cibles', None) or getattr(event, 'effets_bulle', None):   # affichés en un seul : supprimés ensemble
+        if getattr(event, 'cibles', None) or getattr(event, 'effets_bulle', None) or getattr(event, 'freres', None):   # affichés en un seul : supprimés ensemble
             events = sg.db.session.query(Event).filter(Event.owner_id == event.owner_id, Event.time == event.time, Event.mail_body == event.mail_body).order_by(Event.id.desc()).all()
         for event in events:
             for p in user.partages:

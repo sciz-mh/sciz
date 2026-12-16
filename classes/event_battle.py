@@ -181,9 +181,29 @@ class battleEvent(Event):
         """Bulle Magique ou Anti-Magie : [(RM, +100, 2), (MM, -100, 4)]"""
         return re.findall(r'\b(RM|MM)\s*:\s*([-+]\d+)\s*%.*?durée\s+de\s+(\d+)\s+tour', self.mail_body or '', re.S) if (self.type or '').startswith('Bulle') else []
 
+    # Autres mails qui décrivent plusieurs actions : effet à la mort du monstre, deux pouvoirs, Abordement en chaîne, Anéantissement
+    PLUSIEURS = re.compile(r'A\s+sa\s+mort,\s+il\s+déclenche|ABORDEMENT\s+EST\s+TERMIN|An.antissement\s+Magique|capacité\s+spéciale\s*:.*capacité\s+spéciale\s*:', re.S)
+
+    @property
+    def freres(self):
+        """Tous les événements de ce mail, l'action principale d'abord, s'il y en a plusieurs ; sinon liste vide"""
+        if not hasattr(self, '_freres'):
+            f = []
+            if self.id is not None and not self.cibles and not self.effets_bulle and self.PLUSIEURS.search(self.mail_body or ''):
+                f = sg.db.session.query(battleEvent).filter(Event.owner_id == self.owner_id, Event.time == self.time, Event.mail_body == self.mail_body).order_by(Event.id).all()
+            self._freres = f if len(f) > 1 else []
+        return self._freres
+
+    def ligne_seule(self, being_id):
+        if self.freres:   # l'action principale n'est pas dans l'historique de ce trõll ou monstre
+            return being_id not in (self.freres[0].att_id, self.freres[0].def_id, self.freres[0].autre_id)
+        return self.def_id == being_id and bool(self.cibles)
+
     @property
     def doublon(self):
         """Déjà montré par un autre événement du même mail"""
+        if self.freres:
+            return self.id != self.freres[0].id
         if self.effets_bulle:
             return not (self.capa_effet or '').strip().startswith(self.effets_bulle[0][0])
         return bool(self.cibles) and self.def_id is not None and self.def_id != self.cibles[0]['id'] and any(c['id'] == self.def_id for c in self.cibles)
@@ -194,8 +214,10 @@ class battleEvent(Event):
     @property
     def resume(self):
         """Événement jamais enregistré, pour afficher la première ligne ; None si cet événement s'affiche tel quel."""
-        if self.doublon or not (self.cibles or self.effets_bulle):
+        if self.doublon or not (self.cibles or self.effets_bulle or self.freres):
             return None
+        if self.freres:
+            return self   # sa ligne habituelle, puis la suite du mail
         r = battleEvent(**{c.key: getattr(self, c.key) for c in inspect(battleEvent).column_attrs if c.key not in self.PAR_CIBLE})
         r.att_being = self.att_being
         if self.effets_bulle:
@@ -212,6 +234,18 @@ class battleEvent(Event):
 
     @property
     def cibles_texte(self):
+        if self.freres:
+            tete, lignes = self.freres[0], []
+            vu = sg.no.stringify(tete, regroupe=False)
+            for e in self.freres[1:]:
+                if sg.no.stringify(e, regroupe=False) == vu:
+                    continue   # même mail enregistré deux fois
+                if (e.att_id, e.def_id) == (tete.att_id, tete.def_id):   # deux pouvoirs dans la même attaque : seulement le second
+                    e = battleEvent(type=e.type, capa_effet=e.capa_effet, capa_tour=e.capa_tour, sr=e.sr, resi=e.resi, flag_resist=e.flag_resist, rm=e.rm)
+                t = re.sub(r'^\d\d/\d\d/\d\d \S+ |\bPA \d+ ?', '', sg.no.stringify(e, regroupe=False)).replace(' ()', '').replace(' )', ')')
+                if '- ' + t not in lignes:
+                    lignes.append('- ' + t)
+            return '\n'.join(lignes)
         d = re.search(r'\n\s*(?:une?\s+)?([^\n]+?\(\d+\))\s+a\s+déclenché\s+votre', self.mail_body or '') if self.cibles else None
         return ('Déclenché par ' + d.group(1) + '\n' if d else '') + zone.texte(self.cibles, self.capa_effet if 'Utiliser' in (self.mail_subject or '') else None)
 

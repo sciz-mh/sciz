@@ -61,6 +61,10 @@ class Event(sg.sqlalchemybase):
         'polymorphic_on': sciz_type,
     }
 
+    def ligne_seule(self, being_id):
+        """Dans l'historique de ce trõll ou monstre : afficher sa ligne à lui plutôt que le texte groupé du mail"""
+        return False
+
     # Additional build logic
     def build(self):
         if type(self.time) is str:

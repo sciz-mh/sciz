@@ -128,6 +128,10 @@ def notif_markdown(event, text):
             known.setdefault(int(i), (kind, getattr(event, nom_attr, None)))
     for c in getattr(event, 'cibles', None) or []:
         known.setdefault(c['id'], ('tresor' if isinstance(event, tresorEvent) else 'mob' if Being.is_mob(c['id']) else 'troll', c['nom']))
+    for e in getattr(event, 'freres', None) or []:
+        for i, nom in ((e.att_id, e.att_nom), (e.def_id, e.def_nom)):
+            if i is not None:
+                known.setdefault(i, ('mob' if Being.is_mob(i) else 'troll', nom))
     if getattr(event, 'tresor_id', None) is not None:
         known.setdefault(int(event.tresor_id), ('tresor', None))
     text = discord.utils.escape_markdown(text)
@@ -315,7 +319,7 @@ def db_last_events(channel_id, being_id, n):
         partages = {p.user_id: p for p in coterie.partages_actifs or []}
         for event in s.query(Event).filter(Event.id.in_(ids)).all() if ids else []:
             # La cible d'un effet de zone : sa ligne à elle, pas la liste de toutes les cibles
-            text = sg.no.stringify(event, sg.no.format_for(HOOK_TYPE), regroupe=getattr(event, 'def_id', None) != being_id)
+            text = sg.no.stringify(event, sg.no.format_for(HOOK_TYPE), regroupe=not event.ligne_seule(being_id))
             if text and text.strip() and not coterie.masque(event, text, hook.id, partages=partages, being_id=being_id):
                 # CdM et AA : la première ligne suffit ici, la fiche est déjà au-dessus
                 line = text.strip().split('\n', 1)[0] if isinstance(event, (cdmEvent, aaEvent)) or getattr(event, 'cibles', None) else ' '.join(text.split())
