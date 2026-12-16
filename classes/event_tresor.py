@@ -7,9 +7,10 @@ from classes.tresor import Tresor
 from classes.tresor_meta import MetaTresor
 from classes.tresor_private import TresorPrivate
 from classes.being_troll_private import TrollPrivate
-from sqlalchemy import event, func, Column, Integer, String, Boolean, ForeignKey
+from sqlalchemy import event, func, inspect, Column, Integer, String, Boolean, ForeignKey
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
+from sqlalchemy.orm.attributes import set_committed_value
 import re, modules.globals as sg
 
 
@@ -66,6 +67,40 @@ class tresorEvent(Event):
         if self.templates is not None: nom += ' ' + self.templates
         if self.mithril: nom += ' en Mithril'
         return nom
+
+    # IDENTIFICATION DE MASSE : un mail, un événement par trésor en base, un seul affiché (comme battleEvent)
+    PAR_CIBLE = ('tresor_id', 'nom', 'tresor_type', 'templates', 'mithril', 'effet', 'mail_body')
+
+    @property
+    def cibles(self):
+        """Trésors du mail s'il y en a au moins deux, sinon liste vide"""
+        if not (self.type or '').endswith('de masse'):
+            return []
+        c = {int(m['tresor_id']): {'id': int(m['tresor_id']), 'nom': m['nom'].strip(), 'mithril': bool(m['mithril']), 'effet': m['effet']}
+             for m in re.finditer(sg.regex['tresorEvent']['re_idt_masse'], self.mail_body or '')}
+        for t in c.values():   # carte : « Carte des Raccourcis : Grotte », comme dans build()
+            t['nom'], sep, lieu = t['nom'].partition(' : ')
+            t['effet'] = lieu or t['effet']
+        return list(c.values()) if len(c) > 1 and self.tresor_id in c else []
+
+    @property
+    def doublon(self):
+        return bool(self.cibles) and self.tresor_id != self.cibles[0]['id']
+
+    @property
+    def resume(self):
+        if self.doublon or not self.cibles:
+            return None
+        r = tresorEvent(**{c.key: getattr(self, c.key) for c in inspect(tresorEvent).column_attrs if c.key not in self.PAR_CIBLE})
+        set_committed_value(r, 'owner', self.owner)   # nom du trõll, sans rattacher r à la session
+        r.nom = '%d trésors' % len(self.cibles)
+        return r
+
+    @property
+    def cibles_texte(self):
+        # Même texte que pour un trésor seul, sans ce qui précède « : »
+        return '\n'.join('- ' + re.sub(r'^[^:]*:\s*', '', sg.no.stringify(tresorEvent(tresor_id=c['id'], nom=c['nom'], mithril=c['mithril'], effet=c['effet'])))
+                         for c in self.cibles)
 
     @property
     def reparation_texte(self):

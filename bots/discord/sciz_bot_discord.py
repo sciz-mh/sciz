@@ -18,6 +18,7 @@ from classes.event import Event
 from classes.event_cdm import cdmEvent
 from classes.event_aa import aaEvent
 from classes.event_battle import battleEvent
+from classes.event_tresor import tresorEvent
 from classes.being import Being
 from classes.being_mob import Mob
 from classes.being_mob_meta import MetaMob
@@ -126,7 +127,7 @@ def notif_markdown(event, text):
             kind = 'mob' if id_attr in ('mob_id', 'follower_id') or Being.is_mob(i) else 'troll'
             known.setdefault(int(i), (kind, getattr(event, nom_attr, None)))
     for c in getattr(event, 'cibles', None) or []:
-        known.setdefault(c['id'], ('mob' if Being.is_mob(c['id']) else 'troll', c['nom']))
+        known.setdefault(c['id'], ('tresor' if isinstance(event, tresorEvent) else 'mob' if Being.is_mob(c['id']) else 'troll', c['nom']))
     if getattr(event, 'tresor_id', None) is not None:
         known.setdefault(int(event.tresor_id), ('tresor', None))
     text = discord.utils.escape_markdown(text)

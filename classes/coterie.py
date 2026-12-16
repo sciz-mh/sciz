@@ -126,7 +126,7 @@ class Coterie(sg.sqlalchemybase):
     # s'ajoutent à ceux de l'auteur. L'auteur voit toujours les siens (viewer_id).
     # being_id : liste propre à un être, où l'événement de cette cible est montré à part
     def masque(self, event, texte, cible, viewer_id=None, partages=None, being_id=None):
-        if getattr(event, 'doublon', False) and (being_id is None or event.def_id != being_id):
+        if getattr(event, 'doublon', False) and (being_id is None or getattr(event, 'def_id', None) != being_id):
             return True
         # Coterie privée : la Volière n'est jamais filtrée, seules ses intégrations
         if (not self.grouped and cible == 'voliere') or (viewer_id is not None and event.owner_id == viewer_id):
@@ -301,8 +301,8 @@ class Coterie(sg.sqlalchemybase):
                 e['troll_blason_uri'] = event.troll.blason_uri
                 e['troll_link'] = event.troll.link
             if isinstance(event, tresorEvent):
-                e['tresor_nom'] = event.str_nom_complet
-                e['tresor_link'] = event.tresor.link if event.tresor is not None else None   # minage raté, reniflement
+                e['tresor_nom'] = event.str_nom_complet if not e.get('groupe') else '%d trésors identifiés' % len(event.cibles)
+                e['tresor_link'] = event.tresor.link if event.tresor is not None and not e.get('groupe') else None   # minage raté, reniflement
             if isinstance(event, battleEvent):
                 e['att_blason_uri'] = event.att_being.blason_uri if event.att_being is not None else None
                 e['def_blason_uri'] = event.def_being.blason_uri if e['def_id'] is not None and event.def_being is not None else None
