@@ -28,6 +28,7 @@ Réécritures:
   - ['(?<!ZONE)(?<!/\dT)(?<!/\d\dT)(?<!\b[A-Z]{3})(?<!\b(?:RM|MM|PV|PA))\s*(?:[,;]|\bet\b)\s+(?=(?:Dé\s+)?(?:(?!ZONE)[A-Z]{2,}\b|[-+]?\d))', ' ']   # pas de séparateur entre caractéristiques : un espace (sauf après une durée ou « Effet de zone »)
   - ['\s+\|\s+', ' ']
   - ['[ \t]+,', ',']
+  - ['(?m)( : [^()\n]*\b(?:mais vise|ce sera) [^()\n]+?) (\d+)(?=,|\s*\(|$)', '\1 (\2)']   # insulte : numéro du trõll visé, entre parenthèses pour le lien
   - ['(\d)\s+%', '\1%']   # « CONC +4 % » → « CONC +4% »
   - [' : VIE (\d+(?:/\d+)?) \(([^()]+)\)', ' : \2 (VIE \1)']   # l''effet d''abord, la vie restante ensuite
   - ['(?m)(\((?!\d+\)|\d+ ;|e\)|projeté\b)[^()\n]*)\)\s*\((?!\d+\)|e\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # « (1 PA) (PX +0) » en fin de ligne → « (1 PA PX +0) » (pas les numéros)

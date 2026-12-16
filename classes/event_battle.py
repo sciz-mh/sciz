@@ -249,9 +249,26 @@ class battleEvent(Event):
         t = sg.db.session.get(TresorPrivate, (int(m.group(1)), self.owner_id)) if m else None
         return (t.effet if t is not None else None), None
 
+    # Réaction du monstre insulté ; « . » à la place des lettres accentuées, que certains mails transférés ont perdues
+    INSULTES = ((r"d.yeux\s+que\s+pour\s+vous", 'efficace'), (r'regard\s+de\s+celui-ci\s+se\s+porte\s+encore\s+sur\s+(.+?)\s*\.', 'énervé, mais vise %s'),
+                (r'instinct\s+de\s+meute\s+ne\s+prend\s+pas', 'efficace, sauf instinct de meute'), (r'assez\s+courageux', "incertain, n'ose peut-être pas attaquer"),
+                (r"pas\s+boug.\s+d.un\s+souffle", 'aucune réaction'), (r'incapable\s+de\s+localiser', 'ne localise aucun Trõll'),
+                (r"risque\s+d..tre\s+sur\s+vous", "incertain, s'il attaque ce sera l'insulteur"), (r"risque\s+d..tre\s+sur\s+(.+?)\s*\.", "incertain, s'il attaque ce sera %s"), (r'insulte\s+est\s+sans\s+effet', 'sans effet'))
+
+    @property
+    def insulte_texte(self):
+        if not (self.type or '').startswith('Insulte'):
+            return None
+        b = self.mail_body or ''
+        dit = next((d % re.sub(r'un\s+autre\s+Tr.ll', 'un autre Trõll', m.group(1)) if '%s' in d else d for rx, d in self.INSULTES for m in [re.search(rx, b)] if m), None)
+        perdu = re.search(r'vous\s+avez\s+perdu\s+votre\s+(camouflage|invisibilit.)', b)
+        return ', '.join(filter(None, (dit, ('camouflage perdu' if perdu.group(1) == 'camouflage' else 'invisibilité perdue') if perdu else None))) or None
+
     @property
     def effets_texte(self):
         """capa_effet pour l'affichage : (effets, durée, suite). La suite (zone, effet immédiat, nombre de cibles) vient après la durée, qui ne la concerne pas."""
+        if self.insulte_texte:
+            return self.insulte_texte, None, None
         type_ = (self.type or '').lower()
         effet, tours = self._effet_utilise() if type_.startswith('utilisation') or re.search(r'Résultat\s+(?:de\s+la\s+Potion|du\s+Parchemin)', self.mail_subject or '') else (self.nettoie_effet(self.capa_effet, self.dir_for == 'retraite'), self.capa_tour)
         parts = [re.sub(r'\s+%', '%', e.strip()) for e in (effet or '').split('|') if e.strip()]
@@ -408,6 +425,8 @@ class battleEvent(Event):
             if self.sur_soi:
                 t = re.sub(r'^Utilisation\s*:\s*', '', t)
             t = re.sub(r'^Contre-attaquer', 'Contre-attaque', t)
+            if self.insulte_texte:   # la réaction du monstre est dans l'effet
+                t = re.match(r'Insultes?(?:\s+\(\d\))?', t).group(0)
             if re.match(r'(contre-attaque|retraite|parade|interposition)\b', t, re.I) and 'programm' not in t and re.search(r'programmées?\s+avec\s+succès', b):
                 t = t.strip() + ' programmée'
             return t
