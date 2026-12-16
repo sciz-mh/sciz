@@ -18,7 +18,7 @@ from classes.champi import Champi
 from classes.champi_private import ChampiPrivate
 from classes.user_mh_call import MhCall
 from sqlalchemy.dialects.postgresql import insert
-import requests, datetime, re, time, html
+import requests, datetime, json, re, time, html
 import modules.globals as sg
 
 
@@ -47,6 +47,8 @@ class MhCaller:
         self.ftpComps = sg.conf[sg.CONF_MH_SECTION][sg.CONF_FTP_COMPS]
         self.ftpGuildes = sg.conf[sg.CONF_MH_SECTION][sg.CONF_FTP_GUILDES]
         self.ftpEvents = sg.conf[sg.CONF_MH_SECTION][sg.CONF_FTP_EVENTS]
+        self.ftpMaisonnees = sg.conf[sg.CONF_MH_SECTION].get(sg.CONF_FTP_MAISONNEES, 'Public_Maisonnees.json')
+        self.maisonnees, self.maisonnees_at = {}, None
 
     # Main MH caller (should never be a show-stopper, if MH is down for example)
     def call(self, user, scripts, verbose=False, manual=False):
@@ -594,6 +596,21 @@ class MhCaller:
             session.bulk_update_mappings(Mob, [sg.row2dictWithoutNone(mob) for mob in to_update])
             session.commit()
             session.close()
+
+    # Maisonnées officielles (liste publique MH, refaite chaque nuit) : relue une fois par jour, ou après 10 minutes si elle a manqué
+    def maisonnee_officielle(self, troll_id):
+        """Numéros des trõlls de la même maisonnée, d'après MountyHall ; liste vide si le trõll n'y figure pas"""
+        now = datetime.datetime.now()
+        if self.maisonnees_at is None or now >= self.maisonnees_at:
+            try:
+                mh_r = requests.get('https://%s/%s' % (self.ftpURL, self.ftpMaisonnees), timeout=30)
+                mh_r.raise_for_status()
+                familles = [[int(t) for t in m['Trolls']] for m in json.loads(mh_r.content.decode('utf-8-sig'))]
+                self.maisonnees, self.maisonnees_at = {t: f for f in familles for t in f}, now + datetime.timedelta(days=1)
+            except Exception as e:
+                sg.logger.warning('Liste des maisonnées MH illisible : %s' % e)
+                self.maisonnees_at = now + datetime.timedelta(minutes=10)
+        return self.maisonnees.get(int(troll_id), [])
 
     # Caller to MH Guildes FTP
     # See https://ftp.mountyhall.com/help.txt

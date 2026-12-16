@@ -5,6 +5,7 @@
 from modules.mail_parser import MailParser
 from modules.mail_helper import MailHelper
 from classes.event import Event
+from classes.user import User
 from operator import itemgetter
 import email, mailbox, os, datetime, re
 import modules.globals as sg
@@ -63,6 +64,15 @@ class MailWalker:
                 sg.logger.warning('Heure illisible dans un mail : %s' % match.groupdict()['time'][:60])
         return datetime.datetime.now()
 
+    # Mail d'un trõll que SCIZ ne connaît pas dans cette maisonnée : MountyHall tranche, et le trõll est alors inscrit
+    @staticmethod
+    def rattacher(troll_id):
+        if int(troll_id) not in sg.mc.maisonnee_officielle(sg.user.id):
+            return False
+        sg.logger.info('Trõll %s rattaché à la maisonnée de %d (liste MH)' % (troll_id, sg.user.id))
+        User.rattacher([sg.user.id, int(troll_id)])
+        return True
+
     # Walker routine
     def walk(self):
         try:
@@ -114,7 +124,7 @@ class MailWalker:
                             for obj in objs:
                                 if isinstance(obj, MailHelper):
                                     continue
-                                if obj.owner_id is None or not sg.user.is_same_maisonnee(obj.owner_id):
+                                if obj.owner_id is None or not (sg.user.is_same_maisonnee(obj.owner_id) or self.rattacher(obj.owner_id)):
                                     sg.logger.error("Discarded a forgery for troll '%s', sent to user '%d'" % (obj.owner_id, sg.user.id,))
                                     if archiveType == 'error': archiveType = 'forgery'
                                 else:

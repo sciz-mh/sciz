@@ -5,6 +5,7 @@
 from classes.being_troll import Troll
 from classes.user_mh_call import MhCall
 from classes.coterie import Coterie
+from classes.maisonnee import Maisonnee
 from sqlalchemy import desc, event, Column, Integer, String, ForeignKey
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship, object_session
@@ -151,6 +152,17 @@ class User(sg.sqlalchemybase):
             return sg.db.upsert(self)
         except Exception as e:
             return None
+
+    @staticmethod
+    def rattacher(ids):
+        """Inscrit les trõlls qui ne le sont pas encore et les met tous dans la même maisonnée"""
+        ids = [int(i) for i in ids]
+        maisonnee_id = sg.db.session.query(Troll.maisonnee_id).filter(Troll.id.in_(ids), Troll.maisonnee_id.isnot(None)).limit(1).scalar()
+        if maisonnee_id is None:
+            maisonnee_id = sg.db.upsert(Maisonnee()).id
+        for _id in ids:
+            sg.db.upsert(User(id = _id, troll = Troll(id = _id, maisonnee_id = maisonnee_id)))   # objets neufs : seuls ces champs sont fusionnés
+        sg.db.session.expire_all()   # relire la maisonnée, modifiée dans une autre session
 
     def is_same_maisonnee(self, troll_id):
         if str(self.id) == str(troll_id):

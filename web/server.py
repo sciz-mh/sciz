@@ -17,7 +17,6 @@ from classes.tresor import Tresor
 from classes.tresor_private import TresorPrivate
 from classes.champi import Champi
 from classes.champi_private import ChampiPrivate
-from classes.maisonnee import Maisonnee
 from classes.lieu import Lieu
 from classes.event import Event
 from classes.event_cdm import cdmEvent
@@ -208,15 +207,7 @@ def authorize():
     # Create all the user in the maisonnee
     userinfo = response.json()
     ids = list(dict.fromkeys(userinfo['ids'] + [userinfo['sub']]))
-    maisonnee_id = sg.db.session.query(Troll.maisonnee_id).filter(Troll.id.in_(ids), Troll.maisonnee_id.isnot(None)).limit(1).scalar()
-    if maisonnee_id is None:
-        maisonnee_id = sg.db.upsert(Maisonnee()).id
-    for _id in ids:
-        user = sg.db.session.get(User, _id)
-        if user is None:
-            user = User(id = _id)
-        user.troll = Troll(id = _id, maisonnee_id = maisonnee_id)
-        user = sg.db.upsert(user)
+    User.rattacher(ids)
     # Update the current user (celui qui vient de se connecter, pas le dernier de la liste)
     _id = int(userinfo['sub'])
     user = sg.db.session.get(User, _id)
