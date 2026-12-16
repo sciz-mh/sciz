@@ -76,6 +76,7 @@ class Notifier:
 
     def stringify(self, o, json=None, filters=None, stringifyTrollCapa=True, regroupe=True):
         # Effet de zone ou bulle : une première ligne commune, puis les cibles (voir battleEvent.resume)
+        o.voliere = json is None   # les intégrations passent leur format (format_for) : ni butin, ni trésors ébroués
         resume = getattr(o, 'resume', None) if regroupe else None
         if resume is not None:
             tete = self.stringify(resume, json, filters, regroupe=False)

@@ -277,7 +277,7 @@ class battleEvent(Event):
         for phrase in re.findall(r"(?:Il\s+a,?\s+de\s+plus,?|De\s+plus,\s+il\s+a)\s+laissé\s+tomber\s+([^\n.]+)", self.mail_body or ''):
             for nb, quoi in re.findall(r"\b(une?|\d+)\s+(trésor|centaine|poignée|GG)", phrase, re.I):
                 n[quoi] = n.get(quoi, 0) + (int(nb) if nb.isdigit() else 1)
-        if not n or self.doublon:   # doublon : le butin du mail est déjà sur l'événement affiché
+        if not n or not self.voliere or self.doublon:   # doublon : le butin du mail est déjà sur l'événement affiché
             return None
         return ' + '.join('%d %s%s' % (n[q], q, '' if q == 'GG' else ('s' if n[q] > 1 else '') + suite) for q, suite in (('trésor', ''), ('centaine', " de GG'"), ('poignée', " de GG'"), ('GG', '')) if q in n)
 

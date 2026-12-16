@@ -53,7 +53,7 @@ class followerEvent(Event):
         """Trésors déposés, chacun avec le même texte que dans une identification"""
         return [re.sub(r'^[^:]*:\s*', '', sg.no.stringify(tresorEvent(tresor_id=int(i), nom=re.sub(r'\s*\(Inconnu\)$', '', nom), effet=effet)))
                 for i, nom, effet in re.findall(r"(?m)^\s*-\s*\[(\d+)\]\s*(.+?)(?:\s+((?:ATT|ESQ|DEG|REG|VUE|PV|PVMAX|TOUR|Armure|RM|MM|Concentration|Fatigue|Camouflage|Effet\s+\S+|Durée|Nombre\s+d'utilisation)\s*:.*?|[^\s|]+\s*\|.*?))?\s*$", self.mail_body or '')
-                ] if self.type == 'Ebrouement' else []
+                ] if self.type == 'Ebrouement' and self.voliere else []
 
     @property
     def desc_texte(self):
