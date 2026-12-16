@@ -40,6 +40,7 @@ AUTOCOMPLETE_MAX = 25               # limite Discord des propositions d'auto-com
 CONF_DISCORD_SECTION = 'discord'
 CONF_DISCORD_TOKEN = 'token'
 HOOK_TYPE = 'Discord'
+ICONES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'icones')
 
 
 # LOG
@@ -162,9 +163,15 @@ def fiche_embed(md_head, text):
             embed.add_field(name=label[:256], value=value.strip()[:1024] or '-', inline=True)
     return embed
 
+EMOJIS = {}   # nom de l'icône -> emoji du compte du bot, rempli par load_emojis()
+
+def emoji_name(icon):
+    """« fight-icon.svg » -> « fight_icon », nom du PNG dans icones/ et de l'emoji."""
+    return os.path.splitext(icon)[0].replace('-', '_')
+
 def notif_payload(event, text):
     """Carte colorée selon le type d'événement ; CdM et AA en fiche."""
-    md = notif_markdown(event, text)
+    md = (EMOJIS.get(emoji_name(event.icon()), '') + ' ' + notif_markdown(event, text)).lstrip()
     if isinstance(event, (cdmEvent, aaEvent)):
         return {'embed': fiche_embed(md.split('\n', 1)[0], text)}
     if isinstance(event, battleEvent):
@@ -455,10 +462,26 @@ async def process_hook(hook_id):
             msg += ', ' + str(n_empty) + ' Empty'
         log(msg)
 
+async def load_emojis():
+    """Ajoute au compte du bot les icônes qui lui manquent. En cas d'échec, les notifications partent sans icône."""
+    # shortcut: un PNG modifié n'est pas renvoyé, supprimer l'ancien emoji sur le portail développeur Discord pour le remplacer
+    try:
+        EMOJIS.update((e.name, str(e)) for e in await bot.fetch_application_emojis())
+        for f in sorted(os.listdir(ICONES_DIR)):
+            name, ext = os.path.splitext(f)
+            if ext == '.png' and name not in EMOJIS:
+                with open(os.path.join(ICONES_DIR, f), 'rb') as png:
+                    EMOJIS[name] = str(await bot.create_application_emoji(name=name, image=png.read()))
+        log(str(len(EMOJIS)) + ' icônes prêtes')
+    except Exception:
+        log('exception au chargement des icônes', err=True)
+        traceback.print_exc()
+
 async def sciz_fetch_events(interval):
     log('waiting for bot ready...')
     await bot.wait_until_ready()
     log('got bot ready...')
+    emojis_task = asyncio.create_task(load_emojis())   # en parallèle : le premier envoi peut être ralenti par Discord
     while True:
         try:
             hook_ids = await run_db(db_list_hook_ids)
