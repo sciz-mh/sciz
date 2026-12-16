@@ -95,7 +95,7 @@ class aaEvent(Event):
             setattr(self, 'base_' + attr + '_max', getattr(self, attr + '_max', False) or getattr(self, attr + '_inf', False) or getattr(self, attr + '_eq', None))
 
     def icon(self):
-        return 'aa.svg'
+        return 'troll-map-icon.svg'
 
 
 # SQLALCHEMY LISTENERS (same listener types executed in order)

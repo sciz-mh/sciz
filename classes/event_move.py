@@ -58,7 +58,7 @@ class moveEvent(Event):
             self.capa_effet = self.capa_effet.strip().rstrip('.')[:250]
 
     def icon(self):
-        return 'deplacement.svg'
+        return 'deplacement-eclair.svg' if self.type == 'Déplacement Éclair' else 'deplacement.svg'
 
 
 # SQLALCHEMY LISTENERS (same listener types executed in order)
