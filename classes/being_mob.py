@@ -41,9 +41,7 @@ class Mob(Being):
 
     @hybrid_property
     def nom_complet(self):
-        if self.tag is not None and self.tag != '':
-            return '%s [%s] %s (%d)' % (self.nom, self.age, self.tag, self.id)
-        return '%s [%s] (%d)' % (self.nom, self.age, self.id)
+        return ' '.join(filter(None, (self.nom, self.age and '[%s]' % self.age, self.tag, '(%d)' % self.id)))
 
     @hybrid_property
     def blason_uri(self):

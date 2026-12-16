@@ -9,12 +9,14 @@ from classes.being_troll import Troll
 from classes.being_troll_private import TrollPrivate
 from classes.tresor import Tresor
 from classes.tresor_private import TresorPrivate
-from classes.event import Event
+from classes.event import Event, evenements, sortilege_texte, subir_evenements
 from classes.lieu_piege import Piege
 from classes.capa_meta import MetaCapa
-from sqlalchemy import event, and_, Column, Integer, String, Boolean, ForeignKey
+from sqlalchemy import event, inspect, and_, Column, Integer, String, Boolean, ForeignKey
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
+from modules import zone
+from modules.mh_caller import MhCaller
 import re, math, datetime
 import modules.globals as sg
 
@@ -149,13 +151,310 @@ class battleEvent(Event):
     @property
     def att_texte(self):
         b = (self.autre_being if self.lanceur_percution else self.def_being) if self._percution else self.att_being
-        return None if b is None else 'de ' + b.nom_complet
+        if b is None:
+            b = self.def_being if self.sur_soi else None
+        return None if b is None else ('par ' if re.search(r'programm', self.type_texte or '', re.I) else 'de ') + b.nom_complet
 
     @property
     def def_texte(self):
         if self._percution and not self.lanceur_percution:
             return 'contre ' + self.autre_being.nom_complet
+        if self.sur_soi:
+            return 'sur soi-même'
         return None if self.def_being is None else 'sur ' + self.def_being.nom_complet
+
+    # Potion ou parchemin pris par le trõll lui-même : deux mails, « Résultat » (affiché) et « Utiliser » (masqué, il n'ajoute que les PA)
+    @property
+    def sur_soi(self):
+        if (self.type or '').startswith('Utilisation'):
+            return re.search(r'Vous\s+avez\s+été\s+influencé', self.mail_body or '') is not None
+        return self.att_id is None and self.def_id == self.owner_id and re.search(r'Résultat\s+(?:de\s+la\s+Potion|du\s+Parchemin)\s*$', self.mail_subject or '') is not None \
+            and not re.search(r'effet\s+de\s+zone', self.capa_effet or '', re.I)   # une zone touche aussi ceux qui n'ont rien utilisé
+
+    @property
+    def autre_mail(self):
+        """L'autre mail de la même prise, s'il est enregistré"""
+        if not hasattr(self, '_autre_mail'):
+            self._autre_mail = None
+            m = re.search(r'(?:trésor|Potion|Parchemin)\s*:\s*(\[\d+\])', self.mail_body or '') if self.sur_soi and self.id is not None else None
+            if m:
+                d = datetime.timedelta(seconds=3)
+                for e in sg.db.session.query(battleEvent).filter(Event.owner_id == self.owner_id, Event.time.between(self.time - d, self.time + d), Event.id != self.id):
+                    if e.sur_soi and m.group(1) in (e.mail_body or '') and e.type.startswith('Utilisation') != self.type.startswith('Utilisation'):
+                        self._autre_mail = e
+        return self._autre_mail
+
+    @property
+    def pa_texte(self):
+        if self.pa is None and self.autre_mail is not None and self.autre_mail.pa is not None:
+            return '-%d' % self.autre_mail.pa if self.autre_mail.pa else '0'
+        return super().pa_texte
+
+    @property
+    def vie_texte(self):
+        """PV restants, avec le maximum s'il est connu (mail, sinon fiche du trõll)"""
+        if not self.str_vie:
+            return None
+        m, maxi = re.search(r'reste\s+actuellement\s+%s\s+points?\s+de\s+vie\s*\((\d+)\)' % self.vie, self.mail_body or ''), None
+        if m:
+            maxi = int(m.group(1))
+        elif self.autre_id is None or self._percution:
+            qui = self.owner_id if self.owner_id in (self.att_id, self.def_id) else self.def_id or self.att_id   # « Il vous reste… »
+            t = sg.db.session.get(TrollPrivate, (qui, self.owner_id))
+            maxi = t.pdv_max if t is not None else None
+        return '%s/%s' % (self.vie, maxi) if maxi and maxi >= int(self.vie) else self.vie   # le maximum a pu baisser depuis
+
+    @property
+    def lancer_texte(self):
+        m = re.search(r'jet\s+de\s+lancer\s+de\s+\(?(\d+)\s*/\s*(\d+)', self.mail_body or '') if (self.type or '').startswith('Lancer de potion') and 'raté' in self.type else None
+        return '%s/%s %%' % m.groups() if m else None
+
+    @property
+    def desc_texte(self):
+        """capa_desc, avec les majuscules du mail pour une painthure (« Face de l'Ashashin »)"""
+        if 'aléatoire' in (self.capa_desc or ''):
+            return None   # ancien événement : voir en_tete_caracs
+        m = re.search(re.escape(self.capa_desc), self.mail_body or '', re.I) if self.capa_desc and (self.type or '').startswith('Painthure') else None
+        return m.group(0) if m else self.capa_desc
+
+    @staticmethod
+    def nettoie_effet(t, retraite=False):
+        """Effet seul, quand l'expression du mail a aussi pris la suite du texte (retraite déclenchée, painthure vue par le peintre)"""
+        m = re.search(r'bonus\s+suivants\s*:\s*(.+)$', t or '', re.S)
+        if m:
+            return m.group(1).strip()
+        if re.match(r'\s*concentration\s+a\s+été', t or ''):
+            return None
+        if re.match(r"\s*vers\s+l", t or ''):
+            m = re.search(r'a\s+pour\s+effet[^:]*:\s*(.*?)\s*(?:Pour\s+une\s+durée.*)?$', t, re.S)
+            return (m.group(1) or None) if m else None if retraite else re.match(r"\s*(vers\s+l(?:e\s+|a\s+|.)\w+)", t).group(1)
+        return t
+
+    def _effet_utilise(self):
+        """(effet, tours) d'un objet utilisé, d'après le mail, sinon d'après ce que l'on sait de ce trésor"""
+        b = self.mail_body or ''
+        m = re.search(r'effet\s+est\s+le\s+suivant\s*:\s*([^\n]+)', b)
+        if m:
+            imm = re.search(r'Effet\s+immédiat\s*:[^\n]+', b)
+            d = re.search(r'Durée\s*:\s*(\d+)', m.group(1))
+            return m.group(1) + (' | ' + imm.group(0) if imm and imm.group(0) not in m.group(1) else ''), int(d.group(1)) if d else None
+        m = re.search(r'Le\s+Sortilège\s+([^\n]+?)\s+a\s+eu\s+l.effet[^:]*:\s*([^\n]+)(?:\s+Pour\s+une\s+durée\s+de\s+(\d+))?', b)   # Invention Extraordinaire
+        if m:
+            return '%s %s' % (m.group(1), m.group(2)), int(m.group(3)) if m.group(3) else None
+        for motif, dit in ((r'se\s+volatilise', 'ratée, lampe détruite'), (r"n'avez\s+pas\s+réussi\s+à\s+\w+\s+votre\s+Lampe", 'ratée'), (r"n'avez\s+pas\s+réussi\s+à\s+Rappeler", 'rappel du familier raté'), (r'il\s+ne\s+se\s+passe\s+rien', 'ratée, aucun effet'), (r'Un\s+familier\s+\((\d+)\)\s+vient', 'familier (%s) apparu'), (r'réussi\s+à\s+rappeler\s+le\s+Familier', 'familier rappelé')):   # Lampe Géniale
+            m = re.search(motif, b)
+            if m:
+                return dit % m.groups() if m.groups() else dit, None
+        m = re.search(r'trésor\s*:\s*\[(\d+)\]', b)
+        t = sg.db.session.get(TresorPrivate, (int(m.group(1)), self.owner_id)) if m else None
+        return (t.effet if t is not None else None), None
+
+    # Réaction du monstre insulté ; « . » à la place des lettres accentuées, que certains mails transférés ont perdues
+    INSULTES = ((r"d.yeux\s+que\s+pour\s+vous", 'efficace'), (r'regard\s+de\s+celui-ci\s+se\s+porte\s+encore\s+sur\s+(.+?)\s*\.', 'énervé, mais vise %s'),
+                (r'instinct\s+de\s+meute\s+ne\s+prend\s+pas', 'efficace, sauf instinct de meute'), (r'assez\s+courageux', "incertain, n'ose peut-être pas attaquer"),
+                (r"pas\s+boug.\s+d.un\s+souffle", 'aucune réaction'), (r'incapable\s+de\s+localiser', 'ne localise aucun Trõll'),
+                (r"risque\s+d..tre\s+sur\s+vous", "incertain, s'il attaque ce sera l'insulteur"), (r"risque\s+d..tre\s+sur\s+(.+?)\s*\.", "incertain, s'il attaque ce sera %s"), (r'insulte\s+est\s+sans\s+effet', 'sans effet'))
+
+    @property
+    def insulte_texte(self):
+        if not (self.type or '').startswith('Insulte'):
+            return None
+        b = self.mail_body or ''
+        dit = next((d % re.sub(r'un\s+autre\s+Tr.ll', 'un autre Trõll', m.group(1)) if '%s' in d else d for rx, d in self.INSULTES for m in [re.search(rx, b)] if m), None)
+        perdu = re.search(r'vous\s+avez\s+perdu\s+votre\s+(camouflage|invisibilit.)', b)
+        return ', '.join(filter(None, (dit, ('camouflage perdu' if perdu.group(1) == 'camouflage' else 'invisibilité perdue') if perdu else None))) or None
+
+    @property
+    def aggro(self):
+        """(monstre, trõll visé, nom, source) si le mail le dit, sinon None. Les pouvoirs, souvent de zone, ne disent rien."""
+        if self.att_id is None or self.def_id is None:
+            return None
+        if Mob.is_mob(self.att_id):
+            vise = (self.def_id, self.def_nom) if self.autre_id is None else (self.autre_id, self.autre_nom)   # autre : celui pour qui on s'est interposé
+            frappe = re.search(r'D.fenseur\s+-\s+Attaque', self.mail_subject or '') and not Mob.is_mob(vise[0])
+            return (self.att_id, *vise, 'frappe') if frappe else None
+        dit = self.insulte_texte or ''
+        if not Mob.is_mob(self.def_id):
+            return None
+        source = 'insulte ' + ''.join(re.findall(r'\(\d\)', self.type)[:1])
+        if dit.startswith('efficace'):
+            return self.def_id, self.att_id, self.att_nom, source + (', sauf instinct de meute' if 'meute' in dit else '')
+        m = re.search(r"(?:mais vise|ce sera) (?:(l'insulteur)|(un autre Trõll)|(.+) \((\d+)\))", dit)
+        if m is None:
+            return None
+        source += ", s'il attaque" if 'incertain' in dit else ''
+        if m.group(2):
+            return self.def_id, None, 'un autre Trõll que %s (%s)' % (self.att_nom, self.att_id), source
+        return (self.def_id, self.att_id, self.att_nom, source) if m.group(1) else (self.def_id, int(m.group(4)), m.group(3), source)
+
+    @property
+    def effets_texte(self):
+        """capa_effet pour l'affichage : (effets, durée, suite). La suite (zone, effet immédiat, nombre de cibles) vient après la durée, qui ne la concerne pas."""
+        if self.insulte_texte:
+            return self.insulte_texte, None, None
+        type_ = (self.type or '').lower()
+        effet, tours = self._effet_utilise() if type_.startswith('utilisation') or re.search(r'Résultat\s+(?:de\s+la\s+Potion|du\s+Parchemin)', self.mail_subject or '') else (self.nettoie_effet(self.capa_effet, self.dir_for == 'retraite'), self.capa_tour)
+        parts = [re.sub(r'\s+%', '%', e.strip()) for e in (effet or '').split('|') if e.strip()]
+        if 'aléatoire' in (self.capa_desc or ''):   # ancien événement : le nom de l'événement aléatoire avait remplacé l'effet
+            parts = [e for e in parts if re.search(r'\d', e)]
+            tours = tours if parts else None
+        if type_.startswith('griffe'):   # « Venin Insidieux de 23 PV » ; le mail de la mort par venin ne donne ni effet ni durée
+            parts = [re.sub(r'^(?:PV\s*:?\s*)?(\d+(?:\s*D\d+)?)(?:\s*PV)?$', r'PV : -\1', e) for e in parts]
+            tours = tours if parts else None
+        elif type_.startswith('accélération'):
+            parts = ['DLA -%s min' % m.group(1) if m else e for e in parts for m in [re.search(r'(\d+)\s+minutes', e)]]
+        elif type_.startswith('painthure'):
+            parts = [re.sub(r'\b(Attaque|Esquive|Dégât|Régénération|Vue|Armure)s?\s+(?=[-+]\d)', lambda m: {'Dégât': 'Dégâts'}.get(m.group(1), m.group(1)) + ' : ', e) for e in parts]
+        parts = [e for e in parts if re.search(r'\d', e) or sg.flatten(e) not in sg.flatten(self.type_texte or '')]   # « Potion de Pàïntûré : Pàïntûré »
+        imm = [re.sub(r'^Effet\s+immédiat\s*:\s*', '', e) for e in parts if e.startswith('Effet immédiat')]
+        zone_ = [e for e in parts if e.lower() == 'effet de zone']
+        effets = [e for e in parts if not (tours and e.startswith('Durée')) and not e.startswith('Effet immédiat') and e not in zone_]
+        if not effets and tours and not imm: effets, tours = ['Durée : %s tours' % tours], None
+        if not effets: effets, imm, zone_ = zone_ + imm, [], []
+        return ', '.join(effets) or None, tours, ', '.join(zone_ + imm) or None
+
+    @property
+    def butin_texte(self):
+        """Ce que les monstres tués laissent au sol, additionné pour tout le mail : « 2 trésors + 3 centaines de GG' »"""
+        if getattr(self, '_butin', None):
+            return self._butin
+        n = {}
+        for phrase in re.findall(r"(?:Il\s+a,?\s+de\s+plus,?|De\s+plus,\s+il\s+a)\s+laissé\s+tomber\s+([^\n.]+)", self.mail_body or ''):
+            for nb, quoi in re.findall(r"\b(une?|\d+)\s+(trésor|centaine|poignée|GG)", phrase, re.I):
+                n[quoi] = n.get(quoi, 0) + (int(nb) if nb.isdigit() else 1)
+        if not n or not self.voliere or self.doublon:   # doublon : le butin du mail est déjà sur l'événement affiché
+            return None
+        return ' + '.join('%d %s%s' % (n[q], q, '' if q == 'GG' else ('s' if n[q] > 1 else '') + suite) for q, suite in (('trésor', ''), ('centaine', " de GG'"), ('poignée', " de GG'"), ('GG', '')) if q in n)
+
+    # EFFETS DE ZONE ET BULLES : un mail, plusieurs événements en base, un seul affiché
+    @property
+    def cibles(self):
+        """Cibles du mail si ce lanceur en a touché au moins deux, sinon liste vide."""
+        if not hasattr(self, '_cibles'):
+            c = zone.lire_cibles(self.mail_body, self.owner_id, self.owner_nom) if self.att_id is not None and self.att_id == self.owner_id else []
+            self._cibles = c if len(c) > 1 else []
+        return self._cibles
+
+    @property
+    def effets_bulle(self):
+        """Bulle Magique ou Anti-Magie : [(RM, +100, 2), (MM, -100, 4)]"""
+        return re.findall(r'\b(RM|MM)\s*:\s*([-+]\d+)\s*%.*?durée\s+de\s+(\d+)\s+tour', self.mail_body or '', re.S) if (self.type or '').startswith('Bulle') else []
+
+    # Autres mails qui décrivent plusieurs actions : effet à la mort du monstre, deux pouvoirs, Abordement en chaîne, Anéantissement
+    PLUSIEURS = re.compile(r'A\s+sa\s+mort,\s+il\s+déclenche|ABORDEMENT\s+EST\s+TERMIN|An.antissement\s+Magique|capacité\s+spéciale\s*:.*capacité\s+spéciale\s*:', re.S)
+
+    @property
+    def freres(self):
+        """Tous les événements de ce mail, l'action principale d'abord, s'il y en a plusieurs ; sinon liste vide"""
+        if not hasattr(self, '_freres'):
+            f = []
+            if self.id is not None and not self.cibles and not self.effets_bulle and self.PLUSIEURS.search(self.mail_body or ''):
+                f = sg.db.session.query(battleEvent).filter(Event.owner_id == self.owner_id, Event.time == self.time, Event.mail_body == self.mail_body).order_by(Event.id).all()
+            self._freres = f if len(f) > 1 else []
+        return self._freres
+
+    def ligne_seule(self, being_id):
+        if self.freres:   # l'action principale n'est pas dans l'historique de ce trõll ou monstre
+            return being_id not in (self.freres[0].att_id, self.freres[0].def_id, self.freres[0].autre_id)
+        return self.def_id == being_id and bool(self.cibles)
+
+    @property
+    def doublon(self):
+        """Déjà montré par un autre événement du même mail"""
+        if self.freres:
+            return self.id != self.freres[0].id
+        if (self.type or '').startswith('Utilisation') and self.autre_mail is not None:
+            return True
+        if self.effets_bulle:
+            return not (self.capa_effet or '').strip().startswith(self.effets_bulle[0][0])
+        return bool(self.cibles) and self.def_id is not None and self.def_id != self.cibles[0]['id'] and any(c['id'] == self.def_id for c in self.cibles)
+
+    # Propres à une cible : absents de la ligne commune
+    PAR_CIBLE = ('def_id', 'def_nom', 'deg', 'pdv', 'vie', 'sr', 'resi', 'flag_resist', 'massacre', 'blessure', 'mail_body')
+
+    @property
+    def resume(self):
+        """Événement jamais enregistré, pour afficher la première ligne ; None si cet événement s'affiche tel quel."""
+        if self.doublon or not (self.cibles or self.effets_bulle or self.freres):
+            return None
+        if self.freres:
+            return self   # sa ligne habituelle, puis la suite du mail
+        r = battleEvent(**{c.key: getattr(self, c.key) for c in inspect(battleEvent).column_attrs if c.key not in self.PAR_CIBLE})
+        r.att_being, r.type, r._butin = self.att_being, self.type_texte, self.butin_texte
+        if self.effets_bulle:
+            r.capa_effet, r.capa_tour = ', '.join('%s %s%% pour %s tours' % e for e in self.effets_bulle), None
+            return r
+        effet, tours = zone.entete(self.cibles)
+        if 'Utiliser' in (self.mail_subject or ''):
+            r.capa_effet = re.sub(r'\s*\|?\s*\d+ cibles.*$', '', self.capa_effet or '')
+            d = re.search(r'Durée\s*:\s*(\d+)\s*tour', r.capa_effet)
+            r.capa_tour = int(d.group(1)) if d else None
+        else:
+            r.capa_effet, r.capa_tour = effet, tours
+        return r
+
+    def _pouvoir_seul(self):
+        """Pouvoir et effet, sans attaquant ni cible"""
+        return sg.no.stringify(battleEvent(type=self.type, capa_effet=self.capa_effet, capa_tour=self.capa_tour, sr=self.sr, resi=self.resi,
+                                           flag_resist=self.flag_resist, rm=self.rm), regroupe=False)
+
+    @property
+    def en_tete_caracs(self):
+        """Pouvoir déclenché par le monstre en mourant, montré sur la ligne de l'attaque : le nom, et l'effet s'il est chiffré.
+        Événement aléatoire, venu d'un tel pouvoir ou non : son nom."""
+        res = ['%s : %s' % (pouvoir or 'Évènement aléatoire', texte.replace(' : ', ', ', 1)) for pouvoir, _, _, texte in evenements(self.mail_body)]
+        for e in self.freres[1:]:
+            if self._a_la_mort(e):
+                t = e._pouvoir_seul()
+                if not e.capa_effet or 'aléatoire' in e.capa_effet:
+                    t = re.split(r'\s*(?:,|:|\.(?=\s|$))', t)[0]
+                    if any(r.startswith(t + ' :') for r in res):
+                        continue
+                res.append(re.sub(r'[()]', '', t))
+        res.append(sortilege_texte(self.mail_body))
+        return ' ; '.join(dict.fromkeys(filter(None, res))) or None
+
+    def _a_la_mort(self, e):
+        return (e.att_id, e.def_id) == (self.freres[0].def_id, self.freres[0].att_id)
+
+    @property
+    def cibles_texte(self):
+        if self.freres:
+            tete, lignes = self.freres[0], []
+            vu = sg.no.stringify(tete, regroupe=False)
+            for e in self.freres[1:]:
+                if self._a_la_mort(e) or sg.no.stringify(e, regroupe=False) == vu:
+                    continue   # voir en_tete_caracs ; ou même mail enregistré deux fois
+                if (e.att_id, e.def_id) == (tete.att_id, tete.def_id):   # deux pouvoirs dans la même attaque : seulement le second
+                    t = e._pouvoir_seul()
+                else:
+                    t = re.sub(r'^\d\d/\d\d/\d\d \S+ |\s*\bPA -?\d+|\s*Butin : .*$', '', sg.no.stringify(e, regroupe=False)).replace(' ()', '').replace(' )', ')')
+                if '- ' + t not in lignes:
+                    lignes.append('- ' + t)
+            return '\n'.join(lignes)
+        d = re.search(r'\n\s*(?:une?\s+)?([^\n]+?\(\d+\))\s+a\s+déclenché\s+votre', self.mail_body or '') if self.cibles else None
+        return ('Déclenché par ' + d.group(1) + '\n' if d else '') + zone.texte(self.cibles, self.capa_effet if 'Utiliser' in (self.mail_subject or '') else None)
+
+    @property
+    def type_texte(self):
+        # « Lancer de potion (nom, propulsion réussie) » : le nom de la potion n'est que dans le texte du mail
+        m = re.search(r'réussi\s+à\s+lancer\s+la\s+potion\s*:\s+(?:\[\d+\]\s+)?([^\n(]+?)\s*\(', self.mail_body or '') if (self.type or '').startswith('Lancer de potion') else None
+        if m is None:
+            t, b = self.type or '', self.mail_body or ''
+            # Nom de la potion ou du parchemin avec ses majuscules (« Yeu'Ki'Pic »), perdues dans type
+            nom = re.search(r'(?:de\s+la\s+Potion|du\s+Parchemin|utilisé\s+un\s+trésor)\s*:\s*\[\d+\]\s*([^\n]+?)\s*(?:\n|$)', b)
+            if nom:
+                t = re.sub(re.escape(nom.group(1)), lambda _: nom.group(1), t, flags=re.I)
+            if self.sur_soi:
+                t = re.sub(r'^Utilisation\s*:\s*', '', t)
+            t = re.sub(r'^Contre-attaquer', 'Contre-attaque', t)
+            if self.insulte_texte:   # la réaction du monstre est dans l'effet
+                t = re.match(r'Insultes?(?:\s+\(\d\))?', t).group(0)
+            if re.match(r'(contre-attaque|retraite|parade|interposition)\b', t, re.I) and 'programm' not in t and re.search(r'programmées?\s+avec\s+succès', b):
+                t = t.strip() + ' programmée'
+            return t
+        base, _, detail = self.type.partition(' (')
+        return '%s (%s%s)' % (base, m.group(1), ', ' + detail.rstrip(')') if detail else '')
 
     @property
     def autre_texte(self):
@@ -428,9 +727,6 @@ class battleEvent(Event):
                     self.capa_effet += '; DLA ' + self.dla
         if hasattr(self, 'capa_desc') and self.capa_desc is not None:
             self.capa_desc = re.sub(r'\s+', ' ', self.capa_desc).strip().capitalize()
-            # Fix EA
-            if 'aléatoire' in self.capa_desc:
-                self.capa_effet = self.capa_effet.capitalize()
         # Ultimate attempt to have a type
         if self.type is None and hasattr(self, 'capa_desc') and self.capa_desc is not None:
             self.type = self.capa_desc
@@ -446,6 +742,10 @@ class battleEvent(Event):
         # Fix the type
         self.type = self.type.replace('\r', '').replace('\n', ' ').strip().capitalize()
         self.type = re.sub(r'critique|résistée?|mortel(le)?|esquivée?|parfaitement', '', self.type)
+        # « Effet immédiat : PV : +3 D3 » écrit sous l'effet principal d'une potion ou d'un parchemin
+        if getattr(self, 'effet_immediat', None) and self.capa_effet:
+            self.capa_effet = ('%s | %s' % (self.capa_effet.strip(), self.effet_immediat.strip()))[:250]
+        self.capa_effet = self.nettoie_effet(self.capa_effet, getattr(self, 'dir_for', None) == 'retraite')
         # Fix LDP
         if hasattr(self, 'flag_ldp') and self.flag_ldp is not None:
             if hasattr(self, 'type_potion') and self.type_potion is not None:
@@ -458,8 +758,8 @@ class battleEvent(Event):
             self.type += " (propulsion ratée)"
         elif hasattr(self, 'flag_propulseur_ok') and self.flag_propulseur_ok is not None:
             self.type += " (propulsion réussie)"
-        # Piège : « EFFET REDUIT » n'est pas rattaché à sa victime dans la liste ; résisté si jet ≤ seuil, comme MountyHall
-        if self.type and 'piège' in self.type.lower() and getattr(self, 'resi', None) is not None and getattr(self, 'sr', None) is not None:
+        # Plusieurs cibles : « EFFET REDUIT » n'est pas rattaché à la sienne dans la liste ; résisté si jet ≤ seuil, comme MountyHall
+        if getattr(self, 'resi', None) is not None and getattr(self, 'sr', None) is not None:
             self.flag_resist = int(self.resi) <= int(self.sr)
         # Handle the flags
         if hasattr(self, 'flag_resist_att_mag'):
@@ -472,7 +772,7 @@ class battleEvent(Event):
         if hasattr(self, 'massacre') and self.massacre is not None: self.massacre = True
 
     # Mails qui ne donnent qu'un événement, même si une expression y trouve plusieurs résultats
-    ONE_EVENT_PER_MAIL = ('build_prog2', 'build_percussion')
+    ONE_EVENT_PER_MAIL = ('build_prog2', 'build_percussion', 'build_utiliser')
 
     # « Programmer deux actions » : un seul événement « Programmation : action et action »
     def build_percussion(self):
@@ -481,8 +781,8 @@ class battleEvent(Event):
         Un seul événement par mail : le découpage générique en faisait deux (deux lignes de dégâts)."""
         b = self.mail_body or ''
         lance = re.search(r'avez\s+lancé\s+(.+?)\s+\((\d+)\)\s+sur\s+(.+?)\s+\((\d+)\)', b)
-        percute = re.search(r'(?:Le\s+Trõll\s+)?([^\n]+?)\s+\((\d+)\)\s+a\s+saisi\s+(.+?)\s+\((\d+)\)\s+pour\s+vous\s+percuter', b)
-        projete = re.search(r'(?:Le\s+Trõll\s+)?([^\n]+?)\s+\((\d+)\)\s+vous\s+a\s+lancé\s+sur\s+(.+?)\s+\((\d+)\)', b)
+        percute = re.search(r'(?:Le\s+Trõll\s+)?([^\n]+?)\s+\((\d+)\)\s+a\s+saisi\s+(.+?)\s+\((\d+)\)\s+pour\s+(?:vous|l[ea])\s+percuter', b)
+        projete = re.search(r'(?:Le\s+Trõll\s+)?([^\n]+?)\s+\((\d+)\)\s+(?:vous\s+a|l.a)\s+lancé\s+sur\s+(.+?)\s+\((\d+)\)', b)
         self.type = 'Percution'
         nettoie = lambda n: re.sub(r"^(?:l[ea]\s+Trõll|une?|l[ea]|l')\s*", '', n.strip())   # « le Trõll X », « une Créature » → nom seul
         if lance:
@@ -507,7 +807,22 @@ class battleEvent(Event):
             self.att_nom, self.att_id, self.autre_nom, self.autre_id = projete.groups()
             self.att_nom, self.autre_nom = nettoie(self.att_nom), nettoie(self.autre_nom)
             self.def_id, self.def_nom = self.owner_id, self.owner_nom
+        suivant = re.search(r'Suivant\s*:\s*(.+?)\s+\((\d+)\)\s*-', self.mail_subject or '')
+        if suivant:   # mail au propriétaire : c'est son suivant qui est blessé, pas lui
+            self.def_nom, self.def_id = suivant.groups()
         self.build()
+
+    def build_shamaner(self):
+        """Remède préparé pour un trõll (ou pour soi) : « remède contre pétrification, trombe mentale avec Bolet Péteur Salé, sans effet »"""
+        b = self.mail_body or ''
+        self.att_id, self.att_nom = self.owner_id, self.owner_nom
+        if str(self.def_id) == str(self.owner_id):
+            self.def_id = self.def_nom = None
+        self.build()
+        m = re.search(r'remède\s+contre\s+les\s+pouvoirs\s*:\s*(.+?)\s+à\s+partir\s+du\s+champignon\s+\[\d+\]\s*([^\n]+?)\s*\n', b, re.S)
+        if m:
+            nul = re.search(r'remède\s+est\s+sans\s+effet', b)
+            self.capa_effet = 'remède contre %s avec %s%s' % (m.group(1).replace('etourd', 'étourd'), m.group(2), ', sans effet' if nul else '')
 
     def build_prog2(self):
         body = self.mail_body or ''
@@ -523,6 +838,23 @@ class battleEvent(Event):
         self.type = ('Programmation : ' + ' et '.join(actions) if actions else 'Programmation ratée')[:250]
         self.att_id, self.att_nom = self.owner_id, getattr(self, 'owner_nom', None)
         self.def_id = self.def_nom = self.autre_id = self.autre_nom = self.capa_effet = None
+
+    def build_utiliser(self):
+        """Potion ou parchemin utilisé : un seul événement, même pour un effet de zone (des dizaines de cibles)."""
+        b = self.mail_body or ''
+        tresor = re.search(r'avez\s+utilisé\s+un\s+trésor\s*:\s*\[\d+\]\s*([^\n]+)', b)
+        cibles = re.findall(r'-\s*(?:Vous\s+avez|([^\n]+?)\s+\((\d+)\)\s+a)\s+été\s+(influencé|tué)', b)
+        self.type = tresor.group(1).strip() if tresor else self.type
+        self.def_id = self.def_nom = None
+        self.build()
+        self.att_id, self.att_nom, self.vie = self.owner_id, self.owner_nom, None
+        if len(cibles) == 1 and cibles[0][1]:
+            self.def_nom, self.def_id = re.sub(r'^une?\s+', '', cibles[0][0]), cibles[0][1]
+            self.vie = 0 if cibles[0][2] == 'tué' else None
+        else:
+            self.capa_tour = None   # pas un bonus du lanceur : la fiche du trõll ne doit pas le compter
+            if len(cibles) < 2:   # sur soi : le mail « Résultat » donne déjà l'effet. Sans cible : objet spécial (Lampe Géniale…)
+                self.type, self.capa_effet = ('Utilisation : ' + self.type)[:250], None
 
     def build_caverne(self):
         # Piège fixe de donjon, sans auteur ; la victime est le trõll du sujet (« … dans votre caverne par X (id) »)
@@ -571,8 +903,13 @@ class battleEvent(Event):
         if hasattr(self, 'capa_dead_resist'):
             self.flag_resist = self.capa_dead_resist is not None
 
+    ICONES = (('Charge', 'charge.svg'), ('Frénésie', 'frenesie.svg'), ('Balayage', 'balayage.svg'), ('Rotobaffe', 'rotobaffe.svg'), ('Parade', 'parade.svg'), ('Contre-attaqu', 'parade.svg'), ('Interposition', 'parade.svg'),
+              ('Rafale psychique', 'rafale-psychique.svg'), ('Siphon des âmes', 'siphon-des-ames.svg'), ('Griffe du sorcier', 'griffe-du-sorcier.svg'), ('Faiblesse passagère', 'faiblesse-passagere.svg'),
+              ('Augmentation de l´attaque', 'augmentation-attaque.svg'), ('Augmentation de l´esquive', 'augmentation-esquive.svg'), ('Augmentation des dégâts', 'augmentation-degats.svg'),
+              ('Abordement', 'abordement.svg'), ('Bulle magique', 'bulle-magique.svg'), ('Bulle anti-magie', 'bulle-anti-magie.svg'), ('Lampe géniale', 'lampe-geniale.svg'), ('Invention extraordinaire', 'invention-extraordinaire.svg'))
+
     def icon(self):
-        if self.mort:
+        if self.mort or any(c['mort'] for c in self.cibles):
             return 'skull.svg'
         if 'Accélération' in self.type:
             return 'heart.svg'
@@ -594,6 +931,8 @@ class battleEvent(Event):
             return 'armor.svg'
         if 'Vision accrue' in self.type:
             return 'binoculars.svg'
+        if self.type.startswith('Retraite'):
+            return 'retraite.svg'
         if any(w in self.type for w in [' programmée', 'Programmation', 'Protection']):
             return 'stopwatch.svg'
         if any(w in self.type for w in ['Explosion', 'Piège à feu']):
@@ -612,7 +951,13 @@ class battleEvent(Event):
             return 'levitation.svg'
         if 'Ronflements' in self.type:
             return 'dreaming.svg'
-        if any(w in self.type for w in ['Lancer', 'Baume de', 'Dower', 'Sinne', 'Sang de', 'Elixir', 'Essence', 'Extrait', 'Jus de', 'Conserve', 'Métomol', 'Potion ', 'Pufpuff', 'Toxine', 'Voï\'pu\'rin', 'Zet crakdedand']):
+        if 'Résultat de la Potion' in (self.mail_subject or ''):
+            return 'flask.svg'
+        if 'Résultat du Parchemin' in (self.mail_subject or ''):
+            return 'scroll.svg'
+        if 'Lancer de potion' in self.type:
+            return 'lancer-de-potion.svg'
+        if any(w in self.type for w in ['Lancer', 'Dover', 'conserve', 'Baume de', 'Dower', 'Sinne', 'Sang de', 'Elixir', 'Essence', 'Extrait', 'Jus de', 'Conserve', 'Métomol', 'Potion ', 'Pufpuff', 'Toxine', 'Voï\'pu\'rin', 'Zet crakdedand']):
             return 'flask.svg'
         if any(w in self.type for w in ['Idée ', 'Plan ', 'Rune ', 'Traité ', 'Yeu\'ki\'pic']):
             return 'scroll.svg'
@@ -623,7 +968,7 @@ class battleEvent(Event):
         if 'Flash' in self.type:
             return 'light-bulb.svg'
         if 'Painthure' in self.type:
-            return 'paintbrush.svg'
+            return 'painthure.svg'
         if 'butoir' in self.type:
             return 'mace.svg'
         if 'Dressage' in self.type:
@@ -634,11 +979,31 @@ class battleEvent(Event):
             return 'fencing.svg'
         if 'Projectile' in self.type:
             return 'fireball.svg'
+        icone = next((i for nom, i in self.ICONES if nom in self.type), None)
+        if icone is not None:
+            return icone
         if self.def_id is None:
             return 'pickaxe-wand-icon.svg'
         if self.att_id is not None and len(str(self.att_id)) > 6:
             return 'shield.svg'
         return 'fight-icon.svg'
+
+
+def vue_du_mail(body):
+    """Vue donnée par le mail de Vision lointaine, au format du SP Vue2 (« #DEBUT MONSTRES », « id;nom;x;y;n »…)"""
+    body = body or ''
+    out = []
+    centre = re.search(r'Zone centrale ciblée : X = (-?\d+) \| Y = (-?\d+) \| N = (-?\d+)\s*\[(\d+)\]\s*([^\n]+)', body)   # lieu sur la case visée (cachette…)
+    for titre, section in (('TRÕLLS', 'TROLLS'), ('MONSTRES', 'MONSTRES'), ('TRÉSORS', 'TRESORS'), ('CHAMPIGNONS', 'CHAMPIGNONS'), ('LIEUX', 'LIEUX')):
+        lignes = {}
+        bloc = re.search(r'^\s*%s\s*\n(.*?)(?=^\s*[A-ZÕÉ]{5,}\s*$|^\s*Cette action|\Z)' % titre, body, re.M | re.S)
+        for m in re.finditer(r'^[ \t]*\d+(?:\|\s*\S+)?[ \t]+(\d+)[ \t]+(.+?)[ \t]+(-?\d+)[ \t]+(-?\d+)[ \t]+(-?\d+)[ \t\r]*$', bloc.group(1) if bloc else '', re.M):
+            nom = re.sub(r'\s*\[(?:Lévite|à terre)\]|\s*\U0001F6CE.*', '', m[2]).replace(';', ',').strip()   # états du monstre, services du lieu
+            lignes[m[1]] = [m[1]] + ([] if section == 'TROLLS' else [nom]) + [m[3], m[4], m[5]]
+        if section == 'LIEUX' and centre:
+            lignes[centre[4]] = [centre[4], centre[5].replace(';', ',').strip(), centre[1], centre[2], centre[3]]
+        if lignes: out += ['#DEBUT ' + section] + [';'.join(l) for l in lignes.values()] + ['#FIN ' + section]
+    return out
 
 
 # SQLALCHEMY LISTENERS (same listener types executed in order)
@@ -699,6 +1064,7 @@ def upsert_privates(mapper, connection, target):
         if Mob.is_mob(being):
             mob_private = sg.db.session.get(MobPrivate, (being, target.owner_id))
             if mob_private is None: mob_private = MobPrivate(mob_id=being, viewer_id=target.owner_id)
+            if target.aggro and target.aggro[0] == being: mob_private.noter_aggro(target.time, *target.aggro[1:])
             sg.touch(mob_private, target.time, target.owner_id)
             sg.db.upsert(mob_private)
         else:
@@ -833,6 +1199,8 @@ def play(mapper, connection, target):
         if target.mm is not None and int(target.mm) > 0:
             at.base_mm_min = (at.base_mm_min if at.base_mm_min is not None else 0) + int(target.mm)
             at.base_mm_max = (at.base_mm_max if at.base_mm_max is not None else 0) + int(target.mm)
+        if target.att_id == target.owner_id and (not target.cibles or str(target.def_id) == str(target.cibles[0]['id'])):   # une seule fois par mail
+            subir_evenements(at, target.mail_body)
         at.invisible = 'invisibilité' in t
         at.camouflage = 'camouflage' in t
         at.levite = 'lévitation' in t
@@ -893,6 +1261,16 @@ def play(mapper, connection, target):
         dt.immobile = 'glue' in t
         dt.terre = 'balayage' in t and not target.esquive
         sg.db.upsert(dt)
+
+
+@event.listens_for(battleEvent, 'after_insert')
+def store_vision_lointaine(mapper, connection, target):
+    if not (target.type or '').startswith('Vision lointaine'):
+        return
+    try:
+        MhCaller.store_vue(target.owner_id, vue_du_mail(target.mail_body), target.time, 'VL')
+    except Exception as e:   # la vue est un complément : l'événement est gardé
+        sg.logger.error('Vision lointaine de %s non enregistrée' % target.owner_id, exc_info=True)
 
 
 @event.listens_for(battleEvent, 'after_insert')

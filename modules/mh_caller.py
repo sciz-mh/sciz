@@ -17,7 +17,8 @@ from classes.tresor_private import TresorPrivate
 from classes.champi import Champi
 from classes.champi_private import ChampiPrivate
 from classes.user_mh_call import MhCall
-import requests, datetime, re, time, html
+from sqlalchemy.dialects.postgresql import insert
+import requests, datetime, json, re, time, html
 import modules.globals as sg
 
 
@@ -46,6 +47,8 @@ class MhCaller:
         self.ftpComps = sg.conf[sg.CONF_MH_SECTION][sg.CONF_FTP_COMPS]
         self.ftpGuildes = sg.conf[sg.CONF_MH_SECTION][sg.CONF_FTP_GUILDES]
         self.ftpEvents = sg.conf[sg.CONF_MH_SECTION][sg.CONF_FTP_EVENTS]
+        self.ftpMaisonnees = sg.conf[sg.CONF_MH_SECTION].get(sg.CONF_FTP_MAISONNEES, 'Public_Maisonnees.json')
+        self.maisonnees, self.maisonnees_at = {}, None
 
     # Main MH caller (should never be a show-stopper, if MH is down for example)
     def call(self, user, scripts, verbose=False, manual=False):
@@ -240,8 +243,8 @@ class MhCaller:
         sg.logger.warning("Give up GET for %s" % (user.id))
         return None
 
-    # Trace l'appel d'un SP dynamique ; en cas d'erreur MH, l'enregistre (compte désactivé : limites à 0,
-    # propagation coupée) et renvoie None, sinon renvoie l'appel à enregistrer
+    # Trace l'appel d'un SP dynamique ; en cas d'erreur MH, l'enregistre (trõll désactivé : un appel par jour jusqu'à
+    # son retour ; trõll inexistant ou mauvais mot de passe : plus d'appel) et renvoie None, sinon renvoie l'appel à enregistrer
     def sp_error(self, user, mh_r, label, now, manual, verbose, verbose_msg):
         log_label = 'profil4' if label == 'Profil4' else label
         mh_call = MhCall(user_id=user.id, nom=label, type='Dynamique', time=now, status=0, manual=manual)
@@ -253,14 +256,20 @@ class MhCaller:
         mh_r.encoding = None    # let request object find the encoding automagicaly
         res = re.search(r'Erreur\s+(\d)', mh_r.text)
         if res is None:
+            if user.mh_sp_avant_desactivation is not None:
+                sg.logger.info('User %s is back, restoring SP limits' % user.id)
+                user.mh_actif()
+                sg.db.upsert(user)
             return mh_call
         mh_call.status = res.group(1)
         sg.db.upsert(mh_call)
         msgStatus = '3 (bad password)' if mh_call.status == '3' else mh_call.status
         sg.logger.warning('Error %s while calling %s for user %s' % (msgStatus, log_label, user.id))
         if mh_call.status in ('6', '2', '3'):
-            sg.logger.warning('MH account for user %s is deactivated, setting SP limits to 0 and disabling hook propagation' % (user.id,))
-            user.max_mh_sp_static = user.max_mh_sp_dynamic = 0
+            if mh_call.status == '6':
+                user.mh_desactive()
+            else:
+                user.max_mh_sp_dynamic, user.mh_sp_avant_desactivation = 0, None
             if mh_call.status != '3':
                 for p in user.partages:
                     p.disablePropagation()
@@ -416,7 +425,6 @@ class MhCaller:
     def vue2_sp_call(self, user, verbose=False, manual=False):
         sg.logger.info('Calling vue2 for user %s' % user.id)
         now = datetime.datetime.now()
-        sep = ';'
         # Fetch the data from MH
         mh_r = self.get_with_retries(user, 'https://%s/%s?%s=%s&%s=%s&%s=1&%s=1&%s=1' % (self.spURL, self.spVue2, self.spParamID, user.id, self.spParamAPIKEY, user.mh_api_key, self.spParamLieux, self.spParamTresors, self.spParamChampis))
         if mh_r is None:
@@ -428,12 +436,28 @@ class MhCaller:
         # Parse the data
         mh_r.encoding = None    # let request object find the encoding automagicaly
         lines = html.unescape(mh_r.text).split('\n')  # MH encode certains caractères en entités HTML (&#337;)
+        self.store_vue(user.id, lines, now, 'SV2')
+        if verbose:
+            print('Vue du troll n°%s mis à jour' % user.id)
+        return True
+
+    # Enregistre une vue au format du SP Vue2 (aussi utilisé pour le mail de Vision lointaine) ; les coteries la lisent par leurs membres
+    @staticmethod
+    def store_vue(viewer_id, lines, now, seen_with):
+        sep = ';'
         flag = 0 # 1 is Troll, 2 is Mob, 3 is Orig, 4 is Lieux
         objs_set = None
         for line in lines:
             # BULK INSERT/UPDATE
             if line.startswith('#') and objs_set is not None:
                 for cls in objs_set:
+                    # Une vue reçue en retard (mail) ne remplace pas une position vue depuis
+                    key = {TrollPrivate: 'troll_id', MobPrivate: 'mob_id', TresorPrivate: 'tresor_id', ChampiPrivate: 'champi_id', Lieu: 'id'}.get(cls)
+                    if key is not None:
+                        recent = sg.db.session.query(getattr(cls, key)).filter(getattr(cls, key).in_([getattr(obj, key) for obj in objs_set[cls]]), cls.last_seen_at > now)
+                        if cls is not Lieu: recent = recent.filter(cls.viewer_id == viewer_id)
+                        recent = {str(r[0]) for r in recent}
+                        objs_set[cls] = [obj for obj in objs_set[cls] if str(getattr(obj, key)) not in recent]
                     # Separate existing and new objects
                     if cls in [Mob, Troll, Tresor, Champi, Lieu]: # Not a private
                         existing = [str(r.id) for r in sg.db.session.query(cls.id).filter(cls.id.in_([obj.id for obj in objs_set[cls]])).all()]
@@ -445,19 +469,20 @@ class MhCaller:
                         if cls is MobPrivate: attr_id = 'mob_id'
                         if cls is TresorPrivate: attr_id = 'tresor_id'
                         if cls is ChampiPrivate: attr_id = 'champi_id'
-                        existing = [str(getattr(r, attr_id)) for r in sg.db.session.query(getattr(cls, attr_id)).filter(getattr(cls, attr_id).in_([getattr(obj, attr_id) for obj in objs_set[cls]]), cls.viewer_id == user.id).all()]
+                        existing = [str(getattr(r, attr_id)) for r in sg.db.session.query(getattr(cls, attr_id)).filter(getattr(cls, attr_id).in_([getattr(obj, attr_id) for obj in objs_set[cls]]), cls.viewer_id == viewer_id).all()]
                         to_insert = [obj for obj in objs_set[cls] if str(getattr(obj, attr_id)) not in existing]
                         to_update = [obj for obj in objs_set[cls] if str(getattr(obj, attr_id)) in existing]
                     # Bulk insert new objects
                     if len(to_insert) > 0:
                         if cls is Troll:
                             with sg.db.engine.begin() as conn2:
-                                conn2.execute(Being.__table__.insert(), [sg.row2dict(Being(id=obj.id, type='Trõll')) for obj in to_insert])
+                                conn2.execute(insert(Being.__table__).on_conflict_do_nothing(), [sg.row2dict(Being(id=obj.id, type='Trõll')) for obj in to_insert])
                         if cls is Mob:
+                            for obj in to_insert: obj.mort = False
                             with sg.db.engine.begin() as conn2:
-                                conn2.execute(Being.__table__.insert(), [sg.row2dict(Being(id=obj.id, nom=obj.nom, type='Monstre')) for obj in to_insert])
+                                conn2.execute(insert(Being.__table__).on_conflict_do_nothing(), [sg.row2dict(Being(id=obj.id, nom=obj.nom, type='Monstre')) for obj in to_insert])
                         with sg.db.engine.begin() as conn2:
-                            conn2.execute(cls.__table__.insert(), [sg.row2dict(obj) for obj in to_insert])
+                            conn2.execute(insert(cls.__table__).on_conflict_do_nothing(), [sg.row2dict(obj) for obj in to_insert])
                     # Bulk update old objects
                     if len(to_update) > 0:
                         session = sg.db.new_session()
@@ -482,9 +507,9 @@ class MhCaller:
                 if flag == 1:
                     troll_id, troll_pos_x, troll_pos_y, troll_pos_n = line.split(sep)
                     troll = Troll(id=troll_id)
-                    troll_private = TrollPrivate(troll_id=troll_id, viewer_id=user.id,
+                    troll_private = TrollPrivate(troll_id=troll_id, viewer_id=viewer_id,
                                                  pos_x=troll_pos_x, pos_y=troll_pos_y, pos_n=troll_pos_n,
-                                                 last_seen_at=now, last_seen_by=user.id, last_seen_with='SV2')
+                                                 last_seen_at=now, last_seen_by=viewer_id, last_seen_with=seen_with)
 
                     objs_set[Troll].append(troll)
                     objs_set[TrollPrivate].append(troll_private)
@@ -499,18 +524,18 @@ class MhCaller:
                         mob_pos_y = t[l-2]
                         mob_pos_n = t[l-1]
                         mob_nom = html.unescape(';'.join(t[1:l-3]))
-                        mob = Mob(id=mob_id, mort=False)
+                        mob = Mob(id=mob_id, mort=False if seen_with == 'SV2' else None)   # un mail en retard ne ressuscite pas un monstre
                         mob.nom, mob.age, mob.tag = Being.parse_name(mob_id, mob_nom)
-                        mob_private = MobPrivate(mob_id=mob_id, viewer_id=user.id,
+                        mob_private = MobPrivate(mob_id=mob_id, viewer_id=viewer_id,
                                                  pos_x=mob_pos_x, pos_y=mob_pos_y, pos_n=mob_pos_n,
-                                                 last_seen_at=now, last_seen_by=user.id, last_seen_with='SV2')
+                                                 last_seen_at=now, last_seen_by=viewer_id, last_seen_with=seen_with)
                         objs_set[Mob].append(mob)
                         objs_set[MobPrivate].append(mob_private)
                 elif flag == 3:
                     obj, troll_pos_x, troll_pos_y, troll_pos_n = line.split(sep)
-                    troll_private = TrollPrivate(troll_id=user.id, viewer_id=user.id,
+                    troll_private = TrollPrivate(troll_id=viewer_id, viewer_id=viewer_id,
                                                  pos_x=troll_pos_x, pos_y=troll_pos_y, pos_n=troll_pos_n,
-                                                 last_seen_at=now, last_seen_by=user.id, last_seen_with='SV2')
+                                                 last_seen_at=now, last_seen_by=viewer_id, last_seen_with=seen_with)
                     objs_set[TrollPrivate].append(troll_private)
                 elif flag == 4:
                     t = line.split(sep)
@@ -522,7 +547,7 @@ class MhCaller:
                     lieu_nom = html.unescape(';'.join(t[1:l-3]))
                     lieu = Lieu(id=lieu_id, nom=lieu_nom,
                                 pos_x=lieu_pos_x, pos_y=lieu_pos_y, pos_n=lieu_pos_n,
-                                last_seen_at=now, last_seen_by=user.id, last_seen_with='SV2')
+                                last_seen_at=now, last_seen_by=viewer_id, last_seen_with=seen_with)
                     if 'Portail' in lieu_nom:
                         lieu.type = 'Portail'
                     if 'Piège' in lieu_nom:
@@ -531,22 +556,19 @@ class MhCaller:
                 elif flag == 5:
                     tresor_id, tresor_type, tresor_pos_x, tresor_pos_y, tresor_pos_n = line.split(sep)
                     tresor = Tresor(id=tresor_id, type=tresor_type)
-                    tresor_private = TresorPrivate(tresor_id=tresor_id, viewer_id=user.id,
+                    tresor_private = TresorPrivate(tresor_id=tresor_id, viewer_id=viewer_id,
                                                    pos_x=tresor_pos_x, pos_y=tresor_pos_y, pos_n=tresor_pos_n,
-                                                   last_seen_at=now, last_seen_by=user.id, last_seen_with='SV2')
+                                                   last_seen_at=now, last_seen_by=viewer_id, last_seen_with=seen_with)
                     objs_set[Tresor].append(tresor)
                     objs_set[TresorPrivate].append(tresor_private)
                 elif flag == 6:
                     champi_id, obj, champi_pos_x, champi_pos_y, champi_pos_n = line.split(sep)
                     champi = Champi(id=champi_id)
-                    champi_private = ChampiPrivate(champi_id=champi_id, viewer_id=user.id,
+                    champi_private = ChampiPrivate(champi_id=champi_id, viewer_id=viewer_id,
                                                    pos_x=champi_pos_x, pos_y=champi_pos_y, pos_n=champi_pos_n,
-                                                   last_seen_at=now, last_seen_by=user.id, last_seen_with='SV2')
+                                                   last_seen_at=now, last_seen_by=viewer_id, last_seen_with=seen_with)
                     objs_set[Champi].append(champi)
                     objs_set[ChampiPrivate].append(champi_private)
-        if verbose:
-            print('Vue du troll n°%s mis à jour' % user.id)
-        return True
 
     # Caller to MH Events FTP
     # See https://ftp.mountyhall.com/evenements/
@@ -574,6 +596,21 @@ class MhCaller:
             session.bulk_update_mappings(Mob, [sg.row2dictWithoutNone(mob) for mob in to_update])
             session.commit()
             session.close()
+
+    # Maisonnées officielles (liste publique MH, refaite chaque nuit) : relue une fois par jour, ou après 10 minutes si elle a manqué
+    def maisonnee_officielle(self, troll_id):
+        """Numéros des trõlls de la même maisonnée, d'après MountyHall ; liste vide si le trõll n'y figure pas"""
+        now = datetime.datetime.now()
+        if self.maisonnees_at is None or now >= self.maisonnees_at:
+            try:
+                mh_r = requests.get('https://%s/%s' % (self.ftpURL, self.ftpMaisonnees), timeout=30)
+                mh_r.raise_for_status()
+                familles = [[int(t) for t in m['Trolls']] for m in json.loads(mh_r.content.decode('utf-8-sig'))]
+                self.maisonnees, self.maisonnees_at = {t: f for f in familles for t in f}, now + datetime.timedelta(days=1)
+            except Exception as e:
+                sg.logger.warning('Liste des maisonnées MH illisible : %s' % e)
+                self.maisonnees_at = now + datetime.timedelta(minutes=10)
+        return self.maisonnees.get(int(troll_id), [])
 
     # Caller to MH Guildes FTP
     # See https://ftp.mountyhall.com/help.txt

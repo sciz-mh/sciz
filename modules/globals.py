@@ -59,6 +59,7 @@ CONF_FTP_SORTS                  = 'sorts_path'
 CONF_FTP_COMPS                  = 'comps_path'
 CONF_FTP_GUILDES                = 'guildes_path'
 CONF_FTP_EVENTS                 = 'events_path'
+CONF_FTP_MAISONNEES             = 'maisonnees_path'
 CONF_LINK_TROLL                 = 'troll_link'
 CONF_LINK_MOB                   = 'mob_link'
 CONF_LINK_TRESOR                = 'tresor_link'
@@ -177,6 +178,14 @@ def copy_properties(src, dst, names, with_none):
             v = getattr(src, n)
             if v is not None or with_none:
                 setattr(dst, n, v)
+
+
+CARACS = {'Attaque': 'ATT', 'Esquive': 'ESQ', 'Dégâts': 'DEG', 'Régénération': 'REG', 'Vue': 'VUE', 'Armure': 'ARM', 'Concentration': 'CONC', 'Fatigue': 'FAT'}
+
+
+def capa_effets(effet):
+    """Ce qu'affecte la capacité d'un monstre : « Attaque | DLA » → « ATT, DLA »"""
+    return ', '.join(CARACS.get(e.strip(), e.strip()) for e in effet.split('|') if e.strip())
 
 
 def stale(private, time):

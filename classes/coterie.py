@@ -6,6 +6,7 @@ from classes.event import Event
 from classes.event_cdm import cdmEvent
 from classes.event_aa import aaEvent
 from classes.event_tresor import tresorEvent
+from classes.event_champi import champiEvent
 from classes.event_battle import battleEvent
 from classes.user_partage import Partage
 from classes.coterie_hook import Hook
@@ -41,7 +42,7 @@ def filtre_masque(filtres, event, texte, cible):
 class _Ev:
     """Vue minimale d'un événement déjà rendu (dict) pour les filtres."""
     def __init__(self, e):
-        self.owner_id, self.sciz_type = e.get('owner_id'), e.get('sciz_type')
+        self.owner_id, self.sciz_type, self.doublon = e.get('owner_id'), e.get('sciz_type'), e.get('doublon')
 
 # CLASS DEFINITION
 class Coterie(sg.sqlalchemybase):
@@ -124,7 +125,10 @@ class Coterie(sg.sqlalchemybase):
 
     # Un événement est-il masqué pour la cible ('voliere' ou id de hook) ? Les filtres de la coterie
     # s'ajoutent à ceux de l'auteur. L'auteur voit toujours les siens (viewer_id).
-    def masque(self, event, texte, cible, viewer_id=None, partages=None):
+    # being_id : liste propre à un être, où l'événement de cette cible est montré à part
+    def masque(self, event, texte, cible, viewer_id=None, partages=None, being_id=None):
+        if getattr(event, 'doublon', False) and (being_id is None or not event.ligne_seule(being_id)):
+            return True
         # Coterie privée : la Volière n'est jamais filtrée, seules ses intégrations
         if (not self.grouped and cible == 'voliere') or (viewer_id is not None and event.owner_id == viewer_id):
             return False
@@ -209,6 +213,27 @@ class Coterie(sg.sqlalchemybase):
 
     # Get the events, version Python "UNION" because Postgresql is too bad
     def get_events(self, limit, offset, last_time, revert=False, types=None, viewer_id=None):
+        if viewer_id is None:
+            return Coterie.render_events(self._events_ids(offset + limit, last_time, revert, types)[offset:])
+        # Des événements peuvent être masqués (filtres, cibles d'un même effet de zone) : on lit plus loin
+        # jusqu'à remplir la page, sinon une page courte passerait pour la fin de la liste.
+        partages = {p.user_id: p for p in self.partages_actifs or []}
+        want, res, lus, n, groupes = offset + limit, [], 0, offset + limit, set()
+        while True:
+            ids = self._events_ids(n, last_time, revert, types)
+            for r in Coterie.render_events(ids[lus:]) if ids[lus:] else []:
+                cle = (r['event']['owner_id'], r['repr']) if r['event'].get('groupe') else None   # vieux mails lus deux fois : un seul groupe
+                if cle in groupes or self.masque(_Ev(r['event']), r['repr'], 'voliere', viewer_id, partages):
+                    continue
+                if cle: groupes.add(cle)
+                res.append(r)
+            # shortcut: au plus 1600 événements lus, une page plus masquée que cela reste courte
+            if len(res) >= want or len(ids) < n or n >= 1600:
+                return res[offset:want]
+            lus, n = n, n * 2
+
+    # Ids of the newest n events of the members, newest first
+    def _events_ids(self, n, last_time, revert, types):
         # Build the list of active users
         users_id = self.members_list_sharing(None, None, True)
         # Find the events: the newest (offset + limit) dated events of each member,
@@ -231,29 +256,19 @@ class Coterie(sg.sqlalchemybase):
                        ' SELECT e.id, e.time FROM ' + Event.__table__.name + ' e'
                        ' WHERE e.owner_id = o.owner_id AND e.time IS NOT NULL ' + time_cond +
                        ' ORDER BY e.time DESC, e.id DESC LIMIT :n) ev')
-            params = {'owners': list(users_id), 'n': offset + limit}
+            params = {'owners': list(users_id), 'n': n}
             if types:
                 params['types'] = list(types)
             if since is not None:
                 params['since'] = since
             events_id_time.extend((r[0], r[1]) for r in sg.db.session.execute(sql, params).fetchall())
-        if not events_id_time:
-            return []
         events_id = []
         seen = set()
         for event_id, event_time in sorted(events_id_time, key=itemgetter(1, 0), reverse=True):
             if event_id not in seen:
                 seen.add(event_id)
                 events_id.append(event_id)
-        page = events_id[offset:offset + limit]
-        if not page:
-            return []
-        res = Coterie.render_events(page)
-        if viewer_id is None:
-            return res
-        # shortcut: une page peut compter moins de lignes que demandé quand des événements sont masqués
-        partages = {p.user_id: p for p in self.partages_actifs or []}
-        return [r for r in res if not self.masque(_Ev(r['event']), r['repr'], 'voliere', viewer_id, partages)]
+        return events_id[:n]
 
     # Events of the given ids, newest first, as the API sends them (also used by the admin page)
     @staticmethod
@@ -274,6 +289,10 @@ class Coterie(sg.sqlalchemybase):
         res = []
         for event in events:
             e = sg.row2dictfull(event)
+            e['doublon'] = getattr(event, 'doublon', False)
+            if getattr(event, 'cibles', None) and not e['doublon']:   # détails d'une seule cible : ils sont dans le texte
+                e['groupe'] = True
+                e.update({k: None for k in event.PAR_CIBLE if k != 'mail_body'})
             if e.get('id') is None:
                 e['id'] = real_ids[id(event)]
             if isinstance(event, cdmEvent):
@@ -282,17 +301,21 @@ class Coterie(sg.sqlalchemybase):
             if isinstance(event, aaEvent):
                 e['troll_blason_uri'] = event.troll.blason_uri
                 e['troll_link'] = event.troll.link
+                e['troll_race'] = event.race or event.troll.race
+            if isinstance(event, champiEvent) and e.get('groupe'):
+                e['nom'] = '%d champignons identifiés' % len(event.cibles)
             if isinstance(event, tresorEvent):
-                e['tresor_nom'] = event.str_nom_complet
-                e['tresor_link'] = event.tresor.link if event.tresor is not None else None   # minage raté, reniflement
+                e['tresor_nom'] = event.str_nom_complet if not e.get('groupe') else '%d trésors %s' % (len(event.cibles), 'perdus' if event.perte else 'identifiés')
+                e['tresor_link'] = event.tresor.link if event.tresor is not None and not e.get('groupe') else None   # minage raté, reniflement
             if isinstance(event, battleEvent):
                 e['att_blason_uri'] = event.att_being.blason_uri if event.att_being is not None else None
-                e['def_blason_uri'] = event.def_being.blason_uri if event.def_being is not None else None
+                e['def_blason_uri'] = event.def_being.blason_uri if e['def_id'] is not None and event.def_being is not None else None
                 e['autre_blason_uri'] = event.autre_being.blason_uri if event.autre_being is not None else None
                 e['att_link'] = event.att_being.link if event.att_being is not None else None
-                e['def_link'] = event.def_being.link if event.def_being is not None else None
+                e['def_link'] = event.def_being.link if e['def_id'] is not None and event.def_being is not None else None
                 e['autre_link'] = event.autre_being.link if event.autre_being is not None else None
                 e['subtype'] = event.subtype
+                e['type'], e['capa_effet'] = event.type_texte, event.insulte_texte or event.nettoie_effet(e['capa_effet'], event.dir_for == 'retraite')
                 e['arm'] = event.arm
             e['owner_blason_uri'] = event.owner.blason_uri
             e['owner_link'] = event.owner.link

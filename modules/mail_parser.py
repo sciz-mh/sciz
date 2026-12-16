@@ -40,7 +40,8 @@ class MailParser:
             # From
             mail_froms = [self.decode_header_part(value, charset, msg) for value, charset in email.header.decode_header(msg['from'])]
             # Subject
-            mail_subject = self.decode_header_part(*email.header.decode_header(msg['subject'])[0], msg)
+            # (tous les morceaux : « Votre DLA est =?UTF-8?Q?depass=C3=A9e?= » en compte deux)
+            mail_subject = ''.join(self.decode_header_part(value, charset, msg) for value, charset in email.header.decode_header(msg['subject']))
             # Body
             body = ''
             if msg.is_multipart():
@@ -57,6 +58,8 @@ class MailParser:
                     body = body.decode(msg.get_content_charset())
                 else:
                     body = body.decode(sg.DEFAULT_CHARSET)
+                if msg.get_content_type() == 'text/html':   # boîtes relayées par un service qui n'envoie que du HTML
+                    body = re.sub(r'<[^>]+>', '', re.sub(r'(?i)<br\s*/?>|</(?:p|div)>', '\n', re.sub(r'(?s)<!--.*?-->|<(style|script)\b.*?</\1>', '', body.replace('\n', ' '))))
             mail_body = body
         except Exception as e:
             sg.logger.error('Failed to parse a mail: %s' % e)

@@ -9,7 +9,7 @@ from sqlalchemy import Column, Integer, String, ForeignKey, event
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
 import modules.globals as sg
-import math
+import math, re
 
 
 # CLASS DEFINITION
@@ -81,6 +81,11 @@ class aaEvent(Event):
             return self.base_pdv_max
         return math.ceil(self.base_pdv_max * (100 - max(1, self.blessure - 4)) / 100)
 
+    @property
+    def race(self):
+        m = re.search(r'Famille\s*:\s*([^\n]+?)\s*(?:\n|$)', self.mail_body or '')
+        return m.group(1) if m else None
+
     # Additional build logics
     def build(self):
         super().build()
@@ -96,7 +101,7 @@ class aaEvent(Event):
 # SQLALCHEMY LISTENERS (same listener types executed in order)
 @event.listens_for(aaEvent, 'before_insert')
 def upsert_targetted_troll(mapper, connection, target):
-    troll = Troll(id=target.troll_id, nom=target.troll_nom, niv=target.niv)
+    troll = Troll(id=target.troll_id, nom=target.troll_nom, niv=target.niv, **({'race': target.race} if target.race else {}))
     sg.db.upsert(troll)
 
 

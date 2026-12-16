@@ -333,7 +333,7 @@ def _add_received_bms(session, rows, owners):
             continue
         seen.add(key)
         nom = (f.type or '').strip()
-        effet = re.sub(r'\s*\|\s*(Effet de zone|Durée\s*:[^|]*)', '', f.capa_effet).strip(' |')
+        effet = re.sub(r'\s*\|\s*(Effet de zone|Effet immédiat[^|]*|Durée\s*:[^|]*)', '', f.capa_effet).strip(' |')
         rang = 1
         if f.att_id is not None and not Being.is_mob(f.att_id):
             effet = _MAGIQUE.sub(lambda m: m.group(1) + '+0\\' + m.group(2), effet)

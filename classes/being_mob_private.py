@@ -6,7 +6,21 @@ from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, P
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
 import modules.globals as sg
-import math, datetime
+import functools, math, datetime
+
+
+# AGGRO
+def aggro_retenue(faits):
+    """Aggro déduite de plusieurs faits (date, trõll, nom, source, observateur), None sans fait. Le plus récent l'emporte, sauf :
+    - une frappe n'est contredite que par une autre frappe ou une insulte au résultat précis ;
+    - « un autre Trõll » (trõll None) ne fait que retirer l'aggro à l'insulteur."""
+    def suivant(a, b):
+        if b[1] is None:
+            return b if a[1] is None or a[1] == b[4] and a[3] != 'frappe' else a
+        vague = 'meute' in b[3] or ',' in b[3] and '(3)' not in b[3]
+        return a if vague and a[3] == 'frappe' else b
+    faits = sorted(faits, key=lambda f: f[0])
+    return functools.reduce(suivant, faits) if faits else None
 
 
 # CLASS DEFINITION
@@ -120,6 +134,14 @@ class MobPrivate(sg.sqlalchemybase):
     last_seen_by = Column(Integer, ForeignKey('being_troll.id', ondelete='SET NULL'))
     # Last seen with ?
     last_seen_with = Column(String(50))
+    # Troll targeted by the mob (none: some other troll, see aggro_nom)
+    aggro_id = Column(Integer)
+    # Name of the troll targeted by the mob
+    aggro_nom = Column(String(150))
+    # Aggro known at ?
+    aggro_at = Column(DateTime)
+    # Aggro known with ? (frappe, insulte)
+    aggro_source = Column(String(50))
     # Last Reconciliation at ?
     last_reconciliation_at = Column(DateTime)
     # Last Reconciliation by ?
@@ -166,6 +188,14 @@ class MobPrivate(sg.sqlalchemybase):
             return self.mob.nom_complet
         return None
 
+    @property
+    def aggro(self):
+        return None if self.aggro_at is None else (self.aggro_at, self.aggro_id, self.aggro_nom, self.aggro_source, self.viewer_id)
+
+    def noter_aggro(self, at, troll_id, nom, source):
+        self.aggro_at, self.aggro_id, self.aggro_nom, self.aggro_source, _ = aggro_retenue([f for f in (self.aggro, (at, troll_id, nom, source, self.viewer_id)) if f])
+
+    # L'aggro n'est pas recopiée : chaque ligne garde ce que son trõll a observé, mob_lookup réunit celles de la coterie
     def reconciliate(self, given_session=None):
         from classes.user import User
         user = sg.db.session.get(User, self.viewer_id)

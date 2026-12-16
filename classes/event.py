@@ -10,6 +10,64 @@ import datetime, re
 import modules.globals as sg
 
 
+# ÉVÉNEMENT ALÉATOIRE (Chute, Glissade, Bien Reposé…), possible dans tout mail d'action
+EVENEMENT = re.compile(r'(?:déclenche\s*:\s*(?:la\s+|le\s+|l.)?([^:\n]+?)\s*:\s*)?Un\s+.v.nement\s+al.atoire[^:\n]*:\s*([^\n(]+?)\s*\([^)\n]*\)\s*([^\n]*)')
+EVENEMENT_EFFETS = (
+    ('N', -1, r'(\d+)\s+niveaux?\s+plus\s+bas'),
+    ('PV', -1, r'(?:perdez|perdre|inflige|blessure\s+de)\s+(\d+)\s+points?\s+de\s+(?:vie|d.g.ts)'),
+    ('PV', 1, r'regagnez\s+(\d+)\s+points?\s+de\s+vie'),
+    ('ATT', 1, r'gagne[rz][^.]*?(\d+)\s+points?\s+en\s+attaque'), ('ESQ', 1, r'gagne[rz][^.]*?(\d+)\s+points?\s+en\s+esquive'),
+    ('ATT', -1, r'(?:malus|perdez)[^.]*?(\d+)\s+points?\s+en\s+attaque'), ('ESQ', -1, r'(?:malus|perdez)[^.]*?(\d+)\s+points?\s+en\s+esquive'),
+    ('REG', 1, r'r.g.n.rer\s+(\d+)\s+points?\s+de\s+vie'), ('REG', -1, r'votre\s+r.g.n.ration\s+de\s+(\d+)'),
+    ('VUE', -1, r'vue\s+(?:est\s+diminu.e\s+provisoirement\s+)?de\s+(\d+)'),
+    ('FAT', -1, r'(?:r.cup.rer\s+temporairement|fatigue\s+est\s+r.duite\s+temporairement\s+de)\s+(\d+)'), ('FAT', 1, r'fatigue\s+augmente\s+temporairement\s+de\s+(\d+)'),
+    ('CONC', -1, r'perdu\s+(\d+)\s*%\s+de\s+concentration'),
+    ('PA', 1, r"gagner\s+(\d+)\s+points?\s+d.action"),
+)
+
+
+def evenements(body):
+    """[(pouvoir qui l'a déclenché ou None, nom, {carac: ±n}, texte)] des événements aléatoires d'un mail"""
+    res = []
+    for pouvoir, nom, texte in EVENEMENT.findall(body or ''):
+        effets = {k: signe * int(m.group(1)) for k, signe, rx in EVENEMENT_EFFETS for m in [re.search(rx, texte, re.I)] if m and int(m.group(1))}
+        dit = ' '.join('%s %+d%s' % (k, v, '%' if k == 'CONC' else '') for k, v in effets.items())
+        if re.search(r"plusieurs\s+points?\s+d.action", texte, re.I):
+            dit = 'plusieurs PA'
+        res.append((pouvoir or None, nom, effets, nom + (' : ' + dit if dit else '')))
+    return res
+
+
+def sortilege_texte(body):
+    """Sortilège lancé grâce à une rune ou un ogham : « Ogham 32,3%, 23 usages », « Sortilège appris », « Sortilège perdu »"""
+    body, dits = body or '', []
+    if re.search(r'Vous\s+avez\s+appris\s+ce\s+sortil.ge', body):
+        dits.append('Sortilège appris')
+    if re.search(r'Vous\s+perdez\s+la\s+possibilit.\s+de\s+lancer\s+ce\s+sortil.ge', body):
+        dits.append('Sortilège perdu')
+    m = re.search(r'Il\s+vous\s+reste\s+(\d+)\s+usages?\s+de\s+cet(?:te)?\s+(ogham|rune)(\s+avec\s+bonus)?', body)
+    a = re.search(r'Votre\s+apprentissage\s+est\s+maintenant\s+.\s+([\d.]+)\s*%', body)
+    if m or a:
+        dits.append((m.group(2).capitalize() if m else 'Ogham') + (' %s%%' % ('%.1f' % float(a.group(1))).replace('.0', '').replace('.', ',') if a else '')
+                    + (', %s usage%s%s' % (m.group(1), 's' if int(m.group(1)) > 1 else '', ' avec bonus' if m.group(3) else '') if m else ''))
+    return ' ; '.join(dits) or None
+
+
+def subir_evenements(troll_private, body, position=True):
+    """Effets sur la fiche. position=False si le mail donne la position après coup (déplacement). Une glissade en plein combat reste inconnue : le mail ne dit pas où."""
+    for _, _, effets, _ in evenements(body):
+        vie = re.search(r'Il\s+vous\s+reste\s+actuellement\s+(\d+)\s+points?\s+de\s+vie', body)
+        if vie:
+            troll_private.pdv = int(vie.group(1))
+        elif 'PV' in effets and troll_private.pdv is not None:
+            troll_private.pdv = max(0, int(troll_private.pdv) + effets['PV'])
+        for k, attr in (('FAT', 'fatigue'), ('CONC', 'base_concentration'), ('PA', 'pa')):
+            if k in effets and getattr(troll_private, attr) is not None:
+                setattr(troll_private, attr, max(0, int(getattr(troll_private, attr)) + effets[k]))
+        if position and 'N' in effets and troll_private.pos_n is not None:
+            troll_private.pos_n = int(troll_private.pos_n) + effets['N']
+
+
 # CLASS DEFINITION
 class Event(sg.sqlalchemybase):
 
@@ -61,6 +119,21 @@ class Event(sg.sqlalchemybase):
         'polymorphic_on': sciz_type,
     }
 
+    @property
+    def pa_texte(self):
+        """PA dépensés par l'action : « -2 », « 0 »"""
+        pa = getattr(self, 'pa', None)
+        return None if pa is None else '-%s' % pa if int(pa) else '0'
+
+    @property
+    def en_tete_caracs(self):
+        """Ajouté par Notifier.stringify en tête des caractéristiques, pour tout le mail"""
+        return sortilege_texte(self.mail_body)
+
+    def ligne_seule(self, being_id):
+        """Dans l'historique de ce trõll ou monstre : afficher sa ligne à lui plutôt que le texte groupé du mail"""
+        return False
+
     # Additional build logic
     def build(self):
         if type(self.time) is str:
@@ -99,8 +172,20 @@ def upsert_event_owner(mapper, connection, target):
         target.owner_nom = owner_troll.nom
 
 
+def detruire(tid):
+    tresor = sg.db.session.get(Tresor, int(tid)) or Tresor(id=int(tid))
+    tresor.destroyed = True
+    sg.db.upsert(tresor)
+
+
 @event.listens_for(Event, 'before_insert', propagate=True)
 def mark_tresors_detruits(mapper, connection, target):
+    # Potion ou parchemin utilisé, lancé ou reçu (pas les objets réutilisables : Lampe Géniale…)
+    for m in re.finditer(r"(?:effet\s+(?:de\s+la\s+Potion|du\s+Parchemin)|réussi\s+à\s+lancer\s+la\s+potion|utilisé\s+un\s+trésor(?=.*?été\s+influencé))\s*:\s*\[(\d+)\]", target.mail_body or '', re.S):
+        detruire(m.group(1))
+    m = re.search(r"votre\s+Lampe\s+Géniale\s+\((\d+)\)(?=.*?se\s+volatilise)", target.mail_body or '', re.S)
+    if m:
+        detruire(m.group(1))
     # Trésors consommés par l'action (ingrédients, encre…). Relu depuis mail_body : l'enregistrement par merge
     # crée une nouvelle instance, sans les attributs posés par build(). objets n'est rempli que pour l'artisanat.
     if target.objets is None:
@@ -109,6 +194,4 @@ def mark_tresors_detruits(mapper, connection, target):
     if target.type == 'Concassage' and getattr(target, 'tresor_id', None):
         target.tresors_detruits.add(int(target.tresor_id))   # le trésor concassé (nommé dans le sujet, pas dans le texte)
     for tid in target.tresors_detruits:
-        tresor = sg.db.session.get(Tresor, tid) or Tresor(id=tid)
-        tresor.destroyed = True
-        sg.db.upsert(tresor)
+        detruire(tid)

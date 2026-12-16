@@ -5,11 +5,14 @@
 from classes.being_troll import Troll
 from classes.user_mh_call import MhCall
 from classes.coterie import Coterie
+from classes.maisonnee import Maisonnee
 from sqlalchemy import desc, event, Column, Integer, String, ForeignKey
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship, object_session
 import random, string, hashlib, base64, os, datetime
 import modules.globals as sg
+
+MH_SP_DEFAUT = 6   # appels automatiques par jour quand un mot de passe d'application vient d'être renseigné
 
 
 # CLASS DEFINITION
@@ -31,6 +34,10 @@ class User(sg.sqlalchemybase):
     max_mh_sp_dynamic = Column(Integer(), default=1)
     # Maximum number of calls to static section MH SP defined by the user
     max_mh_sp_static = Column(Integer(), default=1)
+    # Trõll désactivé côté MountyHall : appels par jour à rétablir à son retour (vide : trõll actif)
+    mh_sp_avant_desactivation = Column(Integer())
+    # Appels MountyHall plus vieux que l'historique conservé, effacés mais toujours comptés
+    nb_mh_calls_purges = Column(Integer(), nullable=False, default=0)
     # Web session duration
     web_session_duration = Column(Integer(), default=60)
 
@@ -94,6 +101,21 @@ class User(sg.sqlalchemybase):
             return list(filter(lambda x: x.pending and ((x.start is None or x.start < now) and (x.end is None or now < x.end)), self.partages))
         return None
 
+    # Appels automatiques par jour choisis par le trõll, même s'ils sont réduits à un tant qu'il est désactivé
+    @property
+    def appels_par_jour(self):
+        return self.max_mh_sp_dynamic if self.mh_sp_avant_desactivation is None else self.mh_sp_avant_desactivation
+
+    def mh_desactive(self):
+        """MountyHall répond « trõll désactivé » : un appel par jour, pour détecter son retour."""
+        if self.mh_sp_avant_desactivation is None and self.max_mh_sp_dynamic > 0:
+            self.mh_sp_avant_desactivation, self.max_mh_sp_dynamic = self.max_mh_sp_dynamic, 1
+
+    def mh_actif(self):
+        """Appel réussi : un trõll qui était désactivé retrouve son nombre d'appels."""
+        if self.mh_sp_avant_desactivation is not None:
+            self.max_mh_sp_dynamic, self.mh_sp_avant_desactivation = self.mh_sp_avant_desactivation, None
+
     def nb_calls_today(self, type):
         if type not in ['Dynamique', 'Statique']:
             return -1
@@ -118,13 +140,29 @@ class User(sg.sqlalchemybase):
             self.web_session_duration = int(kwargs.get('session')) * 60
             if not (1 * 60 <= self.web_session_duration <= 24 * 60):
                 return None
-            self.mh_api_key = kwargs.get('pwd_mh').strip()
-            self.max_mh_sp_dynamic = max(min(16, int(kwargs.get('max_sp_dyn'))), 0)
-            if not (0 <= self.max_mh_sp_dynamic <= 24 and 0 <= self.max_mh_sp_static <= 10):
-                return None
+            pwd, voulu = kwargs.get('pwd_mh').strip(), max(min(16, int(kwargs.get('max_sp_dyn'))), 0)
+            # Mot de passe nouveau et curseur non touché : valeur par défaut (aussi après un arrêt pour mauvais mot de passe)
+            if pwd and pwd != (self.mh_api_key or '') and voulu == self.appels_par_jour and (not self.mh_api_key or voulu == 0):
+                voulu = MH_SP_DEFAUT
+            self.mh_api_key = pwd
+            if self.mh_sp_avant_desactivation is not None and voulu > 0:
+                self.mh_sp_avant_desactivation = voulu   # trõll désactivé : pris en compte à son retour
+            else:
+                self.max_mh_sp_dynamic, self.mh_sp_avant_desactivation = voulu, None
             return sg.db.upsert(self)
         except Exception as e:
             return None
+
+    @staticmethod
+    def rattacher(ids):
+        """Inscrit les trõlls qui ne le sont pas encore et les met tous dans la même maisonnée"""
+        ids = [int(i) for i in ids]
+        maisonnee_id = sg.db.session.query(Troll.maisonnee_id).filter(Troll.id.in_(ids), Troll.maisonnee_id.isnot(None)).limit(1).scalar()
+        if maisonnee_id is None:
+            maisonnee_id = sg.db.upsert(Maisonnee()).id
+        for _id in ids:
+            sg.db.upsert(User(id = _id, troll = Troll(id = _id, maisonnee_id = maisonnee_id)))   # objets neufs : seuls ces champs sont fusionnés
+        sg.db.session.expire_all()   # relire la maisonnée, modifiée dans une autre session
 
     def is_same_maisonnee(self, troll_id):
         if str(self.id) == str(troll_id):
