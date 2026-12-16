@@ -873,6 +873,8 @@ class battleEvent(Event):
             return 'armor.svg'
         if 'Vision accrue' in self.type:
             return 'binoculars.svg'
+        if self.type.startswith('Retraite'):
+            return 'retraite.svg'
         if any(w in self.type for w in [' programmée', 'Programmation', 'Protection']):
             return 'stopwatch.svg'
         if any(w in self.type for w in ['Explosion', 'Piège à feu']):
