@@ -9,7 +9,7 @@ from classes.being_troll import Troll
 from classes.being_troll_private import TrollPrivate
 from classes.tresor import Tresor
 from classes.tresor_private import TresorPrivate
-from classes.event import Event
+from classes.event import Event, evenements, subir_evenements
 from classes.lieu_piege import Piege
 from classes.capa_meta import MetaCapa
 from sqlalchemy import event, inspect, and_, Column, Integer, String, Boolean, ForeignKey
@@ -213,7 +213,7 @@ class battleEvent(Event):
     def desc_texte(self):
         """capa_desc, avec les majuscules du mail pour une painthure (« Face de l'Ashashin »)"""
         if 'aléatoire' in (self.capa_desc or ''):
-            return None   # ancien événement : voir pouvoir_mort
+            return None   # ancien événement : voir en_tete_caracs
         m = re.search(re.escape(self.capa_desc), self.mail_body or '', re.I) if self.capa_desc and (self.type or '').startswith('Painthure') else None
         return m.group(0) if m else self.capa_desc
 
@@ -359,11 +359,10 @@ class battleEvent(Event):
                                            flag_resist=self.flag_resist, rm=self.rm), regroupe=False)
 
     @property
-    def pouvoir_mort(self):
+    def en_tete_caracs(self):
         """Pouvoir déclenché par le monstre en mourant, montré sur la ligne de l'attaque : le nom, et l'effet s'il est chiffré.
         Événement aléatoire, venu d'un tel pouvoir ou non : son nom."""
-        res = ['%s : %s' % (pouvoir or 'Évènement aléatoire', nom) for pouvoir, nom in re.findall(
-            r'(?:déclenche\s*:\s*(?:la\s+|le\s+|l.)?([^:\n]+?)\s*:\s*)?Un\s+.v.nement\s+al.atoire[^:\n]*:\s*([^\n(]+?)\s*\(', self.mail_body or '')]
+        res = ['%s : %s' % (pouvoir or 'Évènement aléatoire', nom) for pouvoir, nom, _, _ in evenements(self.mail_body)]
         for e in self.freres[1:]:
             if self._a_la_mort(e):
                 t = e._pouvoir_seul()
@@ -384,7 +383,7 @@ class battleEvent(Event):
             vu = sg.no.stringify(tete, regroupe=False)
             for e in self.freres[1:]:
                 if self._a_la_mort(e) or sg.no.stringify(e, regroupe=False) == vu:
-                    continue   # voir pouvoir_mort ; ou même mail enregistré deux fois
+                    continue   # voir en_tete_caracs ; ou même mail enregistré deux fois
                 if (e.att_id, e.def_id) == (tete.att_id, tete.def_id):   # deux pouvoirs dans la même attaque : seulement le second
                     t = e._pouvoir_seul()
                 else:
@@ -1137,6 +1136,8 @@ def play(mapper, connection, target):
         if target.mm is not None and int(target.mm) > 0:
             at.base_mm_min = (at.base_mm_min if at.base_mm_min is not None else 0) + int(target.mm)
             at.base_mm_max = (at.base_mm_max if at.base_mm_max is not None else 0) + int(target.mm)
+        if target.att_id == target.owner_id and (not target.cibles or str(target.def_id) == str(target.cibles[0]['id'])):   # une seule fois par mail
+            subir_evenements(at, target.mail_body)
         at.invisible = 'invisibilité' in t
         at.camouflage = 'camouflage' in t
         at.levite = 'lévitation' in t

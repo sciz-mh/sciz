@@ -3,7 +3,7 @@
 
 # IMPORTS
 from classes.being_troll_private import TrollPrivate
-from classes.event import Event
+from classes.event import Event, evenements, subir_evenements
 from sqlalchemy import Column, Integer, String, ForeignKey, event
 import modules.globals as sg
 
@@ -57,6 +57,11 @@ class moveEvent(Event):
         if getattr(self, 'capa_effet', None) is not None:
             self.capa_effet = self.capa_effet.strip().rstrip('.')[:250]
 
+    @property
+    def en_tete_caracs(self):
+        """Événement aléatoire pendant le déplacement : « Chute : N -1 PV -41 »"""
+        return ' ; '.join(texte for _, _, _, texte in evenements(self.mail_body)) or None
+
     def icon(self):
         return 'deplacement-eclair.svg' if self.type == 'Déplacement Éclair' else 'deplacement.svg'
 
@@ -81,5 +86,6 @@ def upsert_troll_private(mapper, connection, target):
     troll_private.last_seen_with = target.type
     if target.pa and troll_private.pa is not None:
         troll_private.pa = max(0, troll_private.pa - target.pa)
+    subir_evenements(troll_private, target.mail_body, position=False)
     sg.touch(troll_private, target.time, target.owner_id)
     sg.db.upsert(troll_private)

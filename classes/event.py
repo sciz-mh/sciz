@@ -10,6 +10,49 @@ import datetime, re
 import modules.globals as sg
 
 
+# ÉVÉNEMENT ALÉATOIRE (Chute, Glissade, Bien Reposé…), possible dans tout mail d'action
+EVENEMENT = re.compile(r'(?:déclenche\s*:\s*(?:la\s+|le\s+|l.)?([^:\n]+?)\s*:\s*)?Un\s+.v.nement\s+al.atoire[^:\n]*:\s*([^\n(]+?)\s*\([^)\n]*\)\s*([^\n]*)')
+EVENEMENT_EFFETS = (
+    ('N', -1, r'(\d+)\s+niveaux?\s+plus\s+bas'),
+    ('PV', -1, r'(?:perdez|perdre|inflige|blessure\s+de)\s+(\d+)\s+points?\s+de\s+(?:vie|d.g.ts)'),
+    ('PV', 1, r'regagnez\s+(\d+)\s+points?\s+de\s+vie'),
+    ('ATT', 1, r'gagne[rz][^.]*?(\d+)\s+points?\s+en\s+attaque'), ('ESQ', 1, r'gagne[rz][^.]*?(\d+)\s+points?\s+en\s+esquive'),
+    ('ATT', -1, r'(?:malus|perdez)[^.]*?(\d+)\s+points?\s+en\s+attaque'), ('ESQ', -1, r'(?:malus|perdez)[^.]*?(\d+)\s+points?\s+en\s+esquive'),
+    ('REG', 1, r'r.g.n.rer\s+(\d+)\s+points?\s+de\s+vie'), ('REG', -1, r'votre\s+r.g.n.ration\s+de\s+(\d+)'),
+    ('VUE', -1, r'vue\s+(?:est\s+diminu.e\s+provisoirement\s+)?de\s+(\d+)'),
+    ('FAT', -1, r'(?:r.cup.rer\s+temporairement|fatigue\s+est\s+r.duite\s+temporairement\s+de)\s+(\d+)'), ('FAT', 1, r'fatigue\s+augmente\s+temporairement\s+de\s+(\d+)'),
+    ('CONC', -1, r'perdu\s+(\d+)\s*%\s+de\s+concentration'),
+    ('PA', 1, r"gagner\s+(\d+)\s+points?\s+d.action"),
+)
+
+
+def evenements(body):
+    """[(pouvoir qui l'a déclenché ou None, nom, {carac: ±n}, texte)] des événements aléatoires d'un mail"""
+    res = []
+    for pouvoir, nom, texte in EVENEMENT.findall(body or ''):
+        effets = {k: signe * int(m.group(1)) for k, signe, rx in EVENEMENT_EFFETS for m in [re.search(rx, texte, re.I)] if m and int(m.group(1))}
+        dit = ' '.join('%s %+d%s' % (k, v, '%' if k == 'CONC' else '') for k, v in effets.items())
+        if re.search(r"plusieurs\s+points?\s+d.action", texte, re.I):
+            dit = 'plusieurs PA'
+        res.append((pouvoir or None, nom, effets, nom + (' : ' + dit if dit else '')))
+    return res
+
+
+def subir_evenements(troll_private, body, position=True):
+    """Effets sur la fiche. position=False si le mail donne la position après coup (déplacement). Une glissade en plein combat reste inconnue : le mail ne dit pas où."""
+    for _, _, effets, _ in evenements(body):
+        vie = re.search(r'Il\s+vous\s+reste\s+actuellement\s+(\d+)\s+points?\s+de\s+vie', body)
+        if vie:
+            troll_private.pdv = int(vie.group(1))
+        elif 'PV' in effets and troll_private.pdv is not None:
+            troll_private.pdv = max(0, int(troll_private.pdv) + effets['PV'])
+        for k, attr in (('FAT', 'fatigue'), ('CONC', 'base_concentration'), ('PA', 'pa')):
+            if k in effets and getattr(troll_private, attr) is not None:
+                setattr(troll_private, attr, max(0, int(getattr(troll_private, attr)) + effets[k]))
+        if position and 'N' in effets and troll_private.pos_n is not None:
+            troll_private.pos_n = int(troll_private.pos_n) + effets['N']
+
+
 # CLASS DEFINITION
 class Event(sg.sqlalchemybase):
 
