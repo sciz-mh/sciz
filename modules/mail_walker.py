@@ -4,6 +4,7 @@
 # IMPORTS
 from modules.mail_parser import MailParser
 from modules.mail_helper import MailHelper
+from classes.event import Event
 from operator import itemgetter
 import email, mailbox, os, datetime, re
 import modules.globals as sg
@@ -105,6 +106,11 @@ class MailWalker:
                         if not type(objs) is list: objs = [objs]
                         saved = False
                         with sg.db.sessionMaker() as session:
+                            # Même mail reçu dans deux boîtes de la maisonnée : la seconde copie est archivée sans rien créer
+                            ev = next((o for o in objs if isinstance(o, Event)), None)
+                            if ev is not None and session.query(Event.id).filter(Event.owner_id == ev.owner_id, Event.time == ev.time, Event.mail_body == ev.mail_body).first():
+                                sg.logger.info('Copie d\'un mail déjà enregistré, ignorée')
+                                objs, saved = [], True
                             for obj in objs:
                                 if isinstance(obj, MailHelper):
                                     continue
