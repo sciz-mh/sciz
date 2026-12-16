@@ -164,11 +164,12 @@ def fiche_embed(md_head, text):
             embed.add_field(name=label[:256], value=value.strip()[:1024] or '-', inline=True)
     return embed
 
+ICONES_VERSION = '_2'   # à augmenter quand les PNG changent : l'ancien emoji reste pour les anciens messages
 EMOJIS = {}   # nom de l'icône -> emoji du compte du bot, rempli par load_emojis()
 
 def emoji_name(icon):
-    """« fight-icon.svg » -> « fight_icon », nom du PNG dans icones/ et de l'emoji."""
-    return os.path.splitext(icon)[0].replace('-', '_')
+    """« fight-icon.svg » -> « fight_icon », nom du PNG dans icones/, suivi de la version."""
+    return os.path.splitext(icon)[0].replace('-', '_') + ICONES_VERSION
 
 def notif_payload(event, text):
     """Carte colorée selon le type d'événement ; CdM et AA en fiche."""
@@ -479,15 +480,14 @@ async def process_hook(hook_id):
 
 async def load_emojis():
     """Ajoute au compte du bot les icônes qui lui manquent. En cas d'échec, les notifications partent sans icône."""
-    # shortcut: un PNG modifié n'est pas renvoyé, supprimer l'ancien emoji sur le portail développeur Discord pour le remplacer
     try:
         EMOJIS.update((e.name, str(e)) for e in await bot.fetch_application_emojis())
         for f in sorted(os.listdir(ICONES_DIR)):
-            name, ext = os.path.splitext(f)
-            if ext == '.png' and name not in EMOJIS:
+            name = emoji_name(f)
+            if f.endswith('.png') and name not in EMOJIS:
                 with open(os.path.join(ICONES_DIR, f), 'rb') as png:
                     EMOJIS[name] = str(await bot.create_application_emoji(name=name, image=png.read()))
-        log(str(len(EMOJIS)) + ' icônes prêtes')
+        log(str(sum(n.endswith(ICONES_VERSION) for n in EMOJIS)) + ' icônes prêtes')
     except Exception:
         log('exception au chargement des icônes', err=True)
         traceback.print_exc()
