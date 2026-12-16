@@ -362,7 +362,7 @@ class battleEvent(Event):
     def en_tete_caracs(self):
         """Pouvoir déclenché par le monstre en mourant, montré sur la ligne de l'attaque : le nom, et l'effet s'il est chiffré.
         Événement aléatoire, venu d'un tel pouvoir ou non : son nom."""
-        res = ['%s : %s' % (pouvoir or 'Évènement aléatoire', nom) for pouvoir, nom, _, _ in evenements(self.mail_body)]
+        res = ['%s : %s' % (pouvoir or 'Évènement aléatoire', texte.replace(' : ', ', ', 1)) for pouvoir, _, _, texte in evenements(self.mail_body)]
         for e in self.freres[1:]:
             if self._a_la_mort(e):
                 t = e._pouvoir_seul()
