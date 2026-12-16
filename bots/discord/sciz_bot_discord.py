@@ -34,6 +34,7 @@ from discord import Game, Intents, app_commands
 DEFAULT_CHARSET = 'utf-8'
 SCIZ_INTERVAL = 5                   # secondes entre deux tournées de notifications
 EVENTS_MAX_AGE = datetime.timedelta(hours=24)
+REFUS_MAX = 3600                    # secondes de refus continu avant de désinscrire un salon
 CONF_FILE = 'sciz_discord.yaml'
 CONF_SCIZ = '../../confs/sciz_main.yaml'
 AUTOCOMPLETE_MAX = 25               # limite Discord des propositions d'auto-complétion
@@ -224,6 +225,7 @@ def db_advance_hook(hook_id, last_event_id):
 def db_register(hook_id, token, channel_id):
     # Le jeton doit être exactement celui du hook : un jeton de connexion joueur (même secret,
     # identity = id du joueur) ou un jeton révoqué par « Renouveler » est refusé.
+    REFUS.pop(str(channel_id), None)
     res = sg.db.session.execute(
         sql.text("update hook set channel_id=:c where id=:h and type=:t and jwt=:j"),
         {'c': str(channel_id), 'h': hook_id, 't': HOOK_TYPE, 'j': token})
@@ -404,6 +406,16 @@ def contiguous_last_id(events, processed_ids, current_last):
         last = eid
     return last
 
+REFUS = {}   # salon -> heure du premier refus (salon supprimé, bot retiré ou sans droit d'écriture)
+
+async def refus_salon(channel_id):
+    """Désinscrit le salon si Discord le refuse depuis REFUS_MAX, sans envoi réussi entre-temps :
+    un incident Discord ou des droits retirés quelques minutes ne suffisent pas."""
+    if time.monotonic() - REFUS.setdefault(channel_id, time.monotonic()) >= REFUS_MAX:
+        log('salon inaccessible depuis trop longtemps, désinscription automatique : ' + str(channel_id))
+        await do_unregister(channel_id)
+        REFUS.pop(channel_id, None)
+
 async def process_hook(hook_id):
     info = await run_db(db_pending_events, hook_id)
     if info is None:
@@ -429,6 +441,7 @@ async def process_hook(hook_id):
         log('canal introuvable ou inaccessible, ' + str(len(to_send)) + ' message(s) abandonné(s) : ' + tag)
         processed.update(e['id'] for e in to_send)
         to_send = []
+        await refus_salon(info['channel_id'])
 
     n_sent = n_empty = n_none = 0
     for event in to_send:
@@ -442,10 +455,12 @@ async def process_hook(hook_id):
                 payload = event['payload']
                 await channel.send(embed=payload['embed'])
                 n_sent += 1
+                REFUS.pop(info['channel_id'], None)
             processed.add(event['id'])
         except (discord.NotFound, discord.Forbidden) as e:
             log('envoi refusé par Discord (' + str(e) + '), messages restants abandonnés : ' + tag)
             processed.update(e2['id'] for e2 in to_send)
+            await refus_salon(info['channel_id'])
             break
         except discord.HTTPException as e:
             log('échec d\'envoi (' + str(e) + '), nouvel essai au prochain tour : ' + tag, err=True)
