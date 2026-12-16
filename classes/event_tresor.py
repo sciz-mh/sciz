@@ -101,7 +101,10 @@ class tresorEvent(Event):
 
     @property
     def lieu_texte(self):
-        """Trésor identifié porté par un suivant : « sur Golem de Cuir [Mythique] … (6870730) »"""
+        """Trésor identifié porté par un suivant : « sur Golem de Cuir [Mythique] … (6870730) » ; trésor envoyé par Télékinésie dans une tanière"""
+        m = re.search(r'avez\s+déplacé[^\n]+?(dans\s+le\s+stock\s+de\s+la\s+tanière)\s+\[(\d+)\]\s*([^\n]+?)\.?\s*\n', self.mail_body or '')
+        if m:
+            return '%s %s (%s)' % (m.group(1), m.group(3), m.group(2))
         m = re.search(r'trésor\s+se\s+trouve\s+sur\s+(?:une?\s+)?([^\n]+?\(\d+\))', self.mail_body or '') if (self.type or '').startswith('Identification') else None
         return 'sur ' + m.group(1) if m else None
 
@@ -188,7 +191,7 @@ class tresorEvent(Event):
             self.tresor_type = self.type
         # Fix TELEK
         if self.type == 'Télékinésie':
-            if any(hasattr(self, attr) and getattr(self, attr) is not None for attr in ['pos_x', 'pos_y']):
+            if re.search(r'avez\s+déplacé', self.mail_body or ''):
                 self.type += ' (déplacement)'
             else:
                 self.type += ' (ramassage)'
@@ -246,8 +249,8 @@ def upsert_tresor_private(mapper, connection, target):
     else:
         sg.copy_properties(target, tresor_private, ['nom', 'templates', 'mithril', 'effet', 'poids'], False)
     if not sg.stale(tresor_private, target.time):
-        if target.pos_x is None: tresor_private.owner_id = target.owner_id
-        elif target.perte: tresor_private.owner_id = None
+        if target.perte or 'déplacement' in target.type: tresor_private.owner_id = None
+        elif target.pos_x is None: tresor_private.owner_id = target.owner_id
         sg.copy_properties(target, tresor_private, ['etat', 'pos_x', 'pos_y', 'pos_n'], False)
     sg.touch(tresor_private, target.time, target.owner_id)
     # Upsert it

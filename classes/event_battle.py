@@ -239,7 +239,7 @@ class battleEvent(Event):
         m = re.search(r'Le\s+Sortilège\s+([^\n]+?)\s+a\s+eu\s+l.effet[^:]*:\s*([^\n]+)(?:\s+Pour\s+une\s+durée\s+de\s+(\d+))?', b)   # Invention Extraordinaire
         if m:
             return '%s %s' % (m.group(1), m.group(2)), int(m.group(3)) if m.group(3) else None
-        for motif, dit in ((r'se\s+volatilise', 'ratée, lampe détruite'), (r"n'avez\s+pas\s+réussi\s+à\s+\w+\s+votre\s+Lampe", 'ratée'), (r'Un\s+familier\s+\((\d+)\)\s+vient', 'familier (%s) apparu'), (r'réussi\s+à\s+rappeler\s+le\s+Familier', 'familier rappelé')):   # Lampe Géniale
+        for motif, dit in ((r'se\s+volatilise', 'ratée, lampe détruite'), (r"n'avez\s+pas\s+réussi\s+à\s+\w+\s+votre\s+Lampe", 'ratée'), (r"n'avez\s+pas\s+réussi\s+à\s+Rappeler", 'rappel du familier raté'), (r'il\s+ne\s+se\s+passe\s+rien', 'ratée, aucun effet'), (r'Un\s+familier\s+\((\d+)\)\s+vient', 'familier (%s) apparu'), (r'réussi\s+à\s+rappeler\s+le\s+Familier', 'familier rappelé')):   # Lampe Géniale
             m = re.search(motif, b)
             if m:
                 return dit % m.groups() if m.groups() else dit, None
@@ -267,6 +267,19 @@ class battleEvent(Event):
         if not effets and tours and not imm: effets, tours = ['Durée : %s tours' % tours], None
         if not effets: effets, imm, zone_ = zone_ + imm, [], []
         return ', '.join(effets) or None, tours, ', '.join(zone_ + imm) or None
+
+    @property
+    def butin_texte(self):
+        """Ce que les monstres tués laissent au sol, additionné pour tout le mail : « 2 trésors + 3 centaines de GG' »"""
+        if getattr(self, '_butin', None):
+            return self._butin
+        n = {}
+        for phrase in re.findall(r"(?:Il\s+a,?\s+de\s+plus,?|De\s+plus,\s+il\s+a)\s+laissé\s+tomber\s+([^\n.]+)", self.mail_body or ''):
+            for nb, quoi in re.findall(r"\b(une?|\d+)\s+(trésor|centaine|poignée|GG)", phrase, re.I):
+                n[quoi] = n.get(quoi, 0) + (int(nb) if nb.isdigit() else 1)
+        if not n or self.doublon:   # doublon : le butin du mail est déjà sur l'événement affiché
+            return None
+        return ' + '.join('%d %s%s' % (n[q], q, '' if q == 'GG' else ('s' if n[q] > 1 else '') + suite) for q, suite in (('trésor', ''), ('centaine', " de GG'"), ('poignée', " de GG'"), ('GG', '')) if q in n)
 
     # EFFETS DE ZONE ET BULLES : un mail, plusieurs événements en base, un seul affiché
     @property
@@ -322,7 +335,7 @@ class battleEvent(Event):
         if self.freres:
             return self   # sa ligne habituelle, puis la suite du mail
         r = battleEvent(**{c.key: getattr(self, c.key) for c in inspect(battleEvent).column_attrs if c.key not in self.PAR_CIBLE})
-        r.att_being, r.type = self.att_being, self.type_texte
+        r.att_being, r.type, r._butin = self.att_being, self.type_texte, self.butin_texte
         if self.effets_bulle:
             r.capa_effet, r.capa_tour = ', '.join('%s %s%% pour %s tours' % e for e in self.effets_bulle), None
             return r
@@ -366,7 +379,7 @@ class battleEvent(Event):
                 if (e.att_id, e.def_id) == (tete.att_id, tete.def_id):   # deux pouvoirs dans la même attaque : seulement le second
                     t = e._pouvoir_seul()
                 else:
-                    t = re.sub(r'^\d\d/\d\d/\d\d \S+ |\s*\bPA -?\d+', '', sg.no.stringify(e, regroupe=False)).replace(' ()', '').replace(' )', ')')
+                    t = re.sub(r'^\d\d/\d\d/\d\d \S+ |\s*\bPA -?\d+|\s*Butin : .*$', '', sg.no.stringify(e, regroupe=False)).replace(' ()', '').replace(' )', ')')
                 if '- ' + t not in lignes:
                     lignes.append('- ' + t)
             return '\n'.join(lignes)

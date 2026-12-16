@@ -266,7 +266,7 @@ tresorEvent:
   re_pierre_taille: 'Vous\s+taillez\s+à\s+partir\s+du\s+matériau\s+brut,\s*une?\s+\[(?P<tresor_id>\d+)\]\s+(?P<nom>[^(\n]+?)\s+\((?P<effet>\d+\s+unités?)\)'
   re_pierre_casse: '(?s)se\s+casse\s+sous\s+vos\s+doigts.*?Un\s+morceau\s+\(unité\(s\)\s+(?P<morceau>\d+)\)'   # Tailler raté
   re_melange_explosion: 'BOU+M\s*!.*?occasionn.\s+(?P<degats>\d+)\s+points?\s+de\s+d.g.ts'
-  re_telek: 'avez (déplacé|ramassé)\s+:(\s*\[(?P<tresor_id>\d+)\])?\s*(?P<nom>[^\(\[\*]+?)(\s*(?P<mithril>en\sMithril))?(\s*(\(|\[)(?P<effet>[^\)\]]+)(\)|\]))?(\s*de\s+(?P<templates>Qualité\s+.+))?(en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s+et\s+Y\s*=\s*(?P<pos_y>\-?\d+))?\n{1,}'
+  re_telek: 'avez (déplacé|ramassé)\s+:(\s*\[(?P<tresor_id>\d+)\])?\s*(?P<nom>[^\(\[\*]+?(?:\s*\(\d\s+mains?\))?)(\s*(?P<mithril>en\sMithril))?(\s*(\(|\[)(?P<effet>[^\)\]]+)(\)|\]))?(\s*de\s+(?P<templates>Qualité\s+.+))?(?:\s*dans\s+le\s+stock\s+de\s+[^\n]+)?(\s*en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s+et\s+Y\s*=\s*(?P<pos_y>\-?\d+))?\n{1,}'
   #re_telek_pos: 'en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s+et\s+Y\s*=\s*(?P<pos_y>\-?\d+)'
 
 # Regexps for every other events (kind of battle related)

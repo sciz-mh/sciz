@@ -549,7 +549,7 @@ cdmEvent:
       Suffixe: ''
 
 battleEvent:
-  Notification: '{Horodatage} {Mort} {Type d''événement} {Esquivé} {Paré} {Critique} {Résisté} {Attaquant} {Défenseur} {Autre} {Trésor} {Impact} {Direction} {Position} ({Caractéristiques})'
+  Notification: '{Horodatage} {Mort} {Type d''événement} {Esquivé} {Paré} {Critique} {Résisté} {Attaquant} {Défenseur} {Autre} {Trésor} {Impact} {Direction} {Position} ({Caractéristiques}) {Butin}'
   Attributs construits:
     Esquivé: '{Esquivé normalement} {Esquivé parfaitement}'
     Capacité spéciale: '({Capacité spéciale (description)}{Capacité spéciale (effet)}{Capacité spéciale (durée)}{Capacité spéciale (suite)})'
@@ -561,6 +561,10 @@ battleEvent:
     PA dépensés:
       Préfixe: 'PA '
       Attribut: '{o.pa_texte}'
+      Suffixe: ''
+    Butin:
+      Préfixe: 'Butin : '
+      Attribut: '{o.butin_texte}'
       Suffixe: ''
     Lancer:
       Préfixe: 'LANCER '
@@ -1430,7 +1434,7 @@ followerEvent:
       Suffixe: ''
     Description:
       Préfixe: ': '
-      Attribut: '{o.desc}'
+      Attribut: '{o.desc_texte}'
       Suffixe: ''
     Position X:
       Préfixe: 'X = '
