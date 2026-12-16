@@ -44,7 +44,7 @@
     </div>
     <div class="events">
       <EventRow
-        v-for="item in items"
+        v-for="item in visibles"
         :key="item.id"
         :item="item"
         :compact="prefs.compact"
@@ -79,6 +79,8 @@ import { formatDateTime, wallToEpoch } from '../lib/time'
 
 const PAGE = 50
 const items = ref([])
+// Bulles et effets de zone : un seul événement affiché par mail (les autres restent dans items, pour la pagination)
+const visibles = computed(() => items.value.filter((i) => !i.event.doublon))
 const expanded = reactive(new Set())
 const loading = ref(false)
 const done = ref(false)
