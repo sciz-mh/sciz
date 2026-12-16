@@ -675,7 +675,7 @@ battleEvent:
       Suffixe: ''
     Capacité spéciale (effet):
       Préfixe: ''
-      Attribut: "{(' : ' if o.capa_desc else '') + (o.effets_texte[0] or '') if o.effets_texte[0] and not o.lanceur_percution else None}"
+      Attribut: "{(' : ' if o.desc_texte else '') + (o.effets_texte[0] or '') if o.effets_texte[0] and not o.lanceur_percution else None}"
       Suffixe: ''
     Capacité spéciale (suite):
       Préfixe: ', '

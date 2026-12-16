@@ -212,6 +212,8 @@ class battleEvent(Event):
     @property
     def desc_texte(self):
         """capa_desc, avec les majuscules du mail pour une painthure (« Face de l'Ashashin »)"""
+        if 'aléatoire' in (self.capa_desc or ''):
+            return None   # ancien événement : voir pouvoir_mort
         m = re.search(re.escape(self.capa_desc), self.mail_body or '', re.I) if self.capa_desc and (self.type or '').startswith('Painthure') else None
         return m.group(0) if m else self.capa_desc
 
@@ -253,6 +255,9 @@ class battleEvent(Event):
         type_ = (self.type or '').lower()
         effet, tours = self._effet_utilise() if type_.startswith('utilisation') or re.search(r'Résultat\s+(?:de\s+la\s+Potion|du\s+Parchemin)', self.mail_subject or '') else (self.nettoie_effet(self.capa_effet, self.dir_for == 'retraite'), self.capa_tour)
         parts = [re.sub(r'\s+%', '%', e.strip()) for e in (effet or '').split('|') if e.strip()]
+        if 'aléatoire' in (self.capa_desc or ''):   # ancien événement : le nom de l'événement aléatoire avait remplacé l'effet
+            parts = [e for e in parts if re.search(r'\d', e)]
+            tours = tours if parts else None
         if type_.startswith('griffe'):   # « Venin Insidieux de 23 PV » ; le mail de la mort par venin ne donne ni effet ni durée
             parts = [re.sub(r'^(?:PV\s*:?\s*)?(\d+(?:\s*D\d+)?)(?:\s*PV)?$', r'PV : -\1', e) for e in parts]
             tours = tours if parts else None
@@ -355,13 +360,17 @@ class battleEvent(Event):
 
     @property
     def pouvoir_mort(self):
-        """Pouvoir déclenché par le monstre en mourant, montré sur la ligne de l'attaque : le nom, et l'effet s'il est chiffré"""
-        res = []
+        """Pouvoir déclenché par le monstre en mourant, montré sur la ligne de l'attaque : le nom, et l'effet s'il est chiffré.
+        Événement aléatoire, venu d'un tel pouvoir ou non : son nom."""
+        res = ['%s : %s' % (pouvoir or 'Évènement aléatoire', nom) for pouvoir, nom in re.findall(
+            r'(?:déclenche\s*:\s*(?:la\s+|le\s+|l.)?([^:\n]+?)\s*:\s*)?Un\s+.v.nement\s+al.atoire[^:\n]*:\s*([^\n(]+?)\s*\(', self.mail_body or '')]
         for e in self.freres[1:]:
             if self._a_la_mort(e):
                 t = e._pouvoir_seul()
-                if not e.capa_effet or 'aléatoire' in e.capa_effet:   # l'événement aléatoire a déjà sa place dans les caractéristiques
+                if not e.capa_effet or 'aléatoire' in e.capa_effet:
                     t = re.split(r'\s*(?:,|:|\.(?=\s|$))', t)[0]
+                    if any(r.startswith(t + ' :') for r in res):
+                        continue
                 res.append(re.sub(r'[()]', '', t))
         return ' ; '.join(dict.fromkeys(res)) or None
 
@@ -676,9 +685,6 @@ class battleEvent(Event):
                     self.capa_effet += '; DLA ' + self.dla
         if hasattr(self, 'capa_desc') and self.capa_desc is not None:
             self.capa_desc = re.sub(r'\s+', ' ', self.capa_desc).strip().capitalize()
-            # Fix EA
-            if 'aléatoire' in self.capa_desc:
-                self.capa_effet = self.capa_effet.capitalize()
         # Ultimate attempt to have a type
         if self.type is None and hasattr(self, 'capa_desc') and self.capa_desc is not None:
             self.type = self.capa_desc

@@ -78,14 +78,14 @@ class Notifier:
         # Effet de zone ou bulle : une première ligne commune, puis les cibles (voir battleEvent.resume)
         o.voliere = json is None   # les intégrations passent leur format (format_for) : ni butin, ni trésors ébroués
         resume = getattr(o, 'resume', None) if regroupe else None
-        if resume is not None:
-            tete = self.stringify(resume, json, filters, regroupe=False)
-            mort = getattr(o, 'pouvoir_mort', None)
+        mort = getattr(o, 'pouvoir_mort', None) if regroupe and not getattr(o, 'doublon', False) else None
+        if resume is not None or mort:
+            tete = self.stringify(resume if resume is not None else o, json, filters, regroupe=False)
             tete, butin, reste = tete.partition(' Butin : ')
             if mort:   # « (Fureur du Chaos ; PA 4 ATT 77 …) » : en tête des caractéristiques, s'il y en a
                 tete, n = re.subn(r' \((?!\d+\)$)(?=[^()\n]*\)$)', lambda m: ' (%s ; ' % mort, tete)
                 tete += '' if n else ' (%s)' % mort
-            return '\n'.join(filter(None, (tete + butin + reste, o.cibles_texte)))
+            return '\n'.join(filter(None, (tete + butin + reste, o.cibles_texte if resume is not None else None)))
         notification = ''
         # check we have a format
         if json is None and sg.format is not None:
