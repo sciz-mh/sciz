@@ -234,15 +234,19 @@ def db_advance_hook(hook_id, last_event_id):
 def db_register(hook_id, token, channel_id):
     # Le jeton doit être exactement celui du hook : un jeton de connexion joueur (même secret,
     # identity = id du joueur) ou un jeton révoqué par « Renouveler » est refusé.
+    # Renvoie aussi le salon que celui-ci remplace, à prévenir : une coterie n'en a qu'un.
     REFUS.pop(str(channel_id), None)
+    ancien = sg.db.session.execute(
+        sql.text("select channel_id from hook where id=:h for update"), {'h': hook_id}).scalar()
     res = sg.db.session.execute(
         sql.text("update hook set channel_id=:c where id=:h and type=:t and jwt=:j"),
         {'c': str(channel_id), 'h': hook_id, 't': HOOK_TYPE, 'j': token})
     sg.db.session.commit()
     if res.rowcount == 0:
-        return 0, None
+        return 0, None, None
     hook = sg.db.session.get(Hook, hook_id)
-    return res.rowcount, (hook.coterie.nom if hook is not None and hook.coterie is not None else None)
+    return (res.rowcount, hook.coterie.nom if hook is not None and hook.coterie is not None else None,
+            ancien if ancien != str(channel_id) else None)
 
 def db_unregister(channel_id):
     res = sg.db.session.execute(
@@ -535,8 +539,23 @@ def _on_fetch_task_done(task):
 MSG_REGISTER_BAD = "Échec à l'enregistrement : jeton non reconnu. Copiez le jeton Discord depuis sciz.fr > Coteries > Intégrations."
 MSG_REGISTER_ERR = "Erreur à l'enregistrement du Hook, réessayez plus tard."
 
-async def do_register(channel_id, token):
-    """Renvoie (succès, message, nom de la coterie)."""
+async def previent_ancien_salon(ancien, nom, salon, serveur, auteur):
+    """Annonce dans l'ancien salon que les notifications de la coterie sont parties ailleurs, et par qui."""
+    canal, _ = await resolve_channel(ancien)
+    if canal is None:
+        return log('ancien salon inaccessible, changement non annoncé : ' + str(ancien))
+    propre = lambda t: discord.utils.escape_markdown(str(t))
+    vers = salon.mention if serveur is not None and getattr(canal, 'guild', None) == serveur else \
+        '« ' + propre(getattr(salon, 'name', None) or salon.id) + ' »' + (' du serveur « ' + propre(serveur.name) + ' »' if serveur is not None else ", sur un autre serveur")
+    try:
+        await canal.send('⚠️ Les notifications de **' + propre(nom) + "** n'arrivent plus ici : " + propre(auteur.display_name) + ' (' + propre(auteur.name) + ') les a déplacées vers le salon ' + vers + '.\n'
+                         'Pour les remettre dans ce salon, tapez ici `/sciz register` avec le jeton Discord de la coterie (sciz.fr > Coteries > Intégrations).',
+                         allowed_mentions=discord.AllowedMentions.none())
+    except discord.HTTPException as e:
+        log("changement non annoncé dans l'ancien salon " + str(ancien) + ' : ' + str(e))
+
+async def do_register(channel_id, token, auteur):
+    """Renvoie (succès, message, nom de la coterie, ancien salon à prévenir)."""
     token = (token or '').strip()
     try:
         payload = jwt.decode(token, sg.conf[sg.CONF_WEB_SECTION][sg.CONF_WEB_SECRET],
@@ -544,18 +563,18 @@ async def do_register(channel_id, token):
         hook_id = int(payload['identity'])
     except (jwt.InvalidTokenError, KeyError, TypeError, ValueError):
         log('register : code invalide, canal ' + str(channel_id))
-        return False, MSG_REGISTER_BAD, None
+        return False, MSG_REGISTER_BAD, None, None
     try:
-        n, coterie_nom = await run_db(db_register, hook_id, token, channel_id)
+        n, coterie_nom, ancien = await run_db(db_register, hook_id, token, channel_id)
     except Exception:
         log('exception sur register, canal ' + str(channel_id), err=True)
         traceback.print_exc()
-        return False, MSG_REGISTER_ERR, None
+        return False, MSG_REGISTER_ERR, None, None
     if n == 0:
         log("échec à l'enregistrement du hook (jeton non reconnu), canal " + str(channel_id))
-        return False, MSG_REGISTER_BAD, None
-    log('Hook enregistré pour le canal ' + str(channel_id) + ', hook.id=' + str(hook_id))
-    return True, 'Hook enregistré pour le canal', coterie_nom
+        return False, MSG_REGISTER_BAD, None, None
+    log('Hook enregistré pour le canal ' + str(channel_id) + ', hook.id=' + str(hook_id) + ', par ' + str(auteur) + ' (' + str(auteur.id) + ')' + (', ancien salon ' + ancien if ancien else ''))
+    return True, 'Hook enregistré pour le canal', coterie_nom, ancien
 
 async def do_unregister(channel_id):
     try:
@@ -578,11 +597,13 @@ sciz_group = app_commands.Group(name='sciz', description='SCIZ : notifications e
 async def slash_register(interaction: discord.Interaction, jeton: str):
     # Réponse visible seulement par l'auteur : le jeton n'apparaît jamais dans le salon
     await interaction.response.defer(ephemeral=True, thinking=True)
-    ok, message, coterie_nom = await do_register(interaction.channel_id, jeton)
+    ok, message, coterie_nom, ancien = await do_register(interaction.channel_id, jeton, interaction.user)
     if not ok:
         await interaction.followup.send(message, ephemeral=True)
         return
     nom = coterie_nom or 'la coterie'
+    if ancien:
+        await previent_ancien_salon(ancien, nom, interaction.channel, interaction.guild, interaction.user)
     # Message public : annonce au salon, et vérifie que le bot peut y écrire
     try:
         await interaction.channel.send('Ce salon reçoit maintenant les notifications de **' + nom + '**.')
