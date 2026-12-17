@@ -34,6 +34,18 @@
         </v-list>
       </template>
 
+      <template v-if="groups.admin">
+        <v-divider />
+        <div class="section-title px-4 pt-3 pb-1">Admin : se connecter en tant que</div>
+        <div class="px-4 pb-3">
+          <v-autocomplete
+            v-model="asUser" :items="users" item-title="label" item-value="id" :loading="usersLoading" aria-label="Trõll inscrit"
+            placeholder="Nom ou numéro du trõll" no-data-text="Aucun inscrit trouvé (2 caractères au moins)" no-filter clearable density="compact" hide-details
+            @update:search="searchUsers"
+          />
+          <v-btn v-if="asUser" color="warning" variant="flat" size="small" block class="mt-2" :loading="switching !== null" :prepend-icon="mdiIncognito" @click="switchTo({ id: asUser }, impersonate)">Se connecter pour une heure</v-btn>
+        </div>
+      </template>
 
       <v-divider />
       <v-list density="comfortable" class="py-1">
@@ -47,12 +59,12 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { mdiAccountCircleOutline, mdiLogout } from '@mdi/js'
+import { mdiAccountCircleOutline, mdiIncognito, mdiLogout } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
 import { session, clearSession } from '../lib/session'
-import { getMaisonnee, loginAs } from '../lib/api'
+import { getAdminUsers, getMaisonnee, impersonate, loginAs } from '../lib/api'
 import { notify } from '../lib/notify'
-import { resetGroups } from '../lib/coteries'
+import { groups, resetGroups } from '../lib/coteries'
 
 defineProps({ location: { type: String, default: 'bottom end' } })
 
@@ -74,10 +86,26 @@ watch(open, async (v) => {
   }
 })
 
-async function switchTo (t) {
+// Administrateur : prendre la place d'un inscrit pour le dépanner (un bandeau permet de revenir, le serveur le note dans son journal)
+const asUser = ref(null)
+const users = ref([])
+const usersLoading = ref(false)
+let usersTimer = null
+function searchUsers (q) {
+  clearTimeout(usersTimer)
+  if (!q || q.length < 2) return
+  usersTimer = setTimeout(async () => {
+    usersLoading.value = true
+    try {
+      users.value = (await getAdminUsers(q)).users.map((u) => ({ ...u, label: `${u.nom} (${u.id})` }))
+    } catch (e) { notify.error(e.message) } finally { usersLoading.value = false }
+  }, 300)
+}
+
+async function switchTo (t, login = loginAs) {
   switching.value = t.id
   try {
-    await loginAs(t.id)
+    await login(t.id)
     // Le serveur a déposé un nouveau cookie de session : on recharge pour repartir proprement
     window.location.assign('/voliere')
   } catch (e) {

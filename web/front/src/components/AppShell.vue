@@ -100,8 +100,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useDisplay } from 'vuetify'
-import { mdiChevronDoubleLeft, mdiChevronDoubleRight, mdiBat, mdiBookOpenPageVariantOutline, mdiAccountGroupOutline, mdiAccountCircleOutline, mdiShieldAccountOutline, mdiIncognito, mdiChartBar, mdiMapOutline } from '@mdi/js'
-import { getProfil } from '../lib/api'
+import { mdiChevronDoubleLeft, mdiChevronDoubleRight, mdiBat, mdiBookOpenPageVariantOutline, mdiAccountGroupOutline, mdiAccountCircleOutline, mdiIncognito, mdiChartBar, mdiMapOutline } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
 import UserMenu from './UserMenu.vue'
 import ThemeToggle from './ThemeToggle.vue'
@@ -126,21 +125,16 @@ const nav = computed(() => [
   { to: '/coteries', title: 'Coteries', icon: mdiAccountGroupOutline, badge: groups.invitations.length || null },
   { to: '/stats', title: 'Stats', icon: mdiChartBar },
   { to: '/profil', title: 'Profil', icon: mdiAccountCircleOutline },
-  ...(admin.value ? [{ to: '/admin', title: 'Admin', icon: mdiShieldAccountOutline }] : []),
 ])
-const admin = ref(false)   // affichage seulement : le serveur vérifie lui-même chaque appel d'administration
 
-onMounted(() => {
-  loadGroups().catch(() => {})
-  getProfil().then((p) => { admin.value = !!p.admin }).catch(() => {})
-})
+onMounted(() => loadGroups().catch(() => {}))
 
 const leaving = ref(false)
 async function leave () {
   leaving.value = true
   try {
     await stopImpersonation()
-    window.location.assign('/admin')
+    window.location.assign('/voliere')
   } catch (e) {
     notify.error(e.message)
     leaving.value = false
@@ -173,7 +167,7 @@ async function leave () {
   border-top: thin solid rgba(var(--v-border-color), var(--v-border-opacity));
   padding-bottom: env(safe-area-inset-bottom);
 }
-/* Les six entrées (avec Admin) doivent tenir dans 360 px */
+/* Les six entrées doivent tenir dans 360 px */
 .shell-bottom :deep(.v-btn) { min-width: 0 !important; padding: 0 2px; }
 .shell-bottom :deep(.v-btn__content > span) { font-size: 0.68rem; white-space: nowrap; }
 .shell-main { min-height: 100vh; }

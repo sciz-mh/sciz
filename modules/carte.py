@@ -134,7 +134,8 @@ def _details(sql, ids, **params):
 def carte(coterie, user_id, jours=7):
     """Tout ce qui se place sur la carte de la coterie ; `vu` est en minutes depuis l'observation"""
     profil, events, vue = coterie_sharers(coterie)
-    membres, starts, now = set(share_starts(coterie)), share_starts(coterie), datetime.datetime.now()
+    # Toutes coteries confondues (administrateur, id 0), personne n'est « de la coterie »
+    membres, starts, now = set(share_starts(coterie)) if coterie.id else set(), share_starts(coterie), datetime.datetime.now()
     min_ = lambda t: max(0, int((now - t).total_seconds() // 60))
     out = {'heure': now.isoformat(timespec='seconds'), 'jours': jours, 'partagent': len(vue)}
 

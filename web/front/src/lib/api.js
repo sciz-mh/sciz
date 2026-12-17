@@ -101,12 +101,13 @@ export const renewHook = (id) => post('/hook/renew/' + id)
 
 // ÉVÉNEMENTS
 // lastTime : horodatage (ms epoch) ; revert = événements antérieurs à lastTime, sinon postérieurs
-export function getEvents (coterieId, { limit = 30, offset = 0, lastTime = 0, revert = false, types = [], numero = '' } = {}) {
+export function getEvents (coterieId, { limit = 30, offset = 0, lastTime = 0, revert = false, types = [], numero = '', coterie = null } = {}) {
   let url = `/events/${coterieId}/${limit}/${offset}/${Math.max(0, Math.round(lastTime))}`
   if (revert) url += '/revert'
   const q = new URLSearchParams()
   if (types && types.length) q.set('types', types.join(','))
   if (numero) q.set('numero', numero)
+  if (coterie) q.set('coterie', coterie) // administrateur : une seule parmi toutes
   return get(url + (q.size ? '?' + q : ''))
 }
 export const deleteEvent = (id) => del('/events/' + id)
@@ -127,10 +128,4 @@ export const getMesStats = (p) => get('/mes-stats?' + periodeQuery(p))
 export const getStatsTrolls = () => get('/stats/trolls')
 
 // Administration (le serveur refuse tout autre trõll que le créateur)
-export const getAdminEvents = (limit, lastTime, { types = [], coterie = null, numero = '' } = {}) => {
-  const q = new URLSearchParams(types.map((t) => ['type', t]))
-  if (coterie) q.set('coterie', coterie)
-  if (numero) q.set('numero', numero)
-  return get(`/admin/events/${limit}/${Math.max(0, Math.round(lastTime))}${q.size ? '?' + q : ''}`)
-}
 export const getAdminCoteries = () => get('/admin/coteries')

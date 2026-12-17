@@ -18,7 +18,7 @@ function readMode () {
   return 'system'
 }
 
-// Rythmes d'actualisation automatique proposés (Volière, administration)
+// Rythmes d'actualisation automatique proposés (Volière)
 export const REFRESH_OPTIONS = [
   { sec: 0, label: 'Désactivée' },
   { sec: 30, label: 'Toutes les 30 secondes' },

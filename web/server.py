@@ -5,7 +5,7 @@
 from classes.user import User
 from classes.user_mh_call import MhCall
 from classes.user_partage import Partage
-from classes.coterie import Coterie
+from classes.coterie import Coterie, ToutesCoteries
 from classes.coterie_hook import Hook
 from classes.being import Being
 from classes.being_troll import Troll
@@ -145,7 +145,7 @@ def hook_jwt_check(view_function):
         return view_function(*args, **kwargs)
     return wrapper
 
-ADMIN_TROLL_ID = 104126   # créateur de SCIZ : seul à avoir la page d'administration (pas sa maisonnée)
+ADMIN_TROLL_ID = 104126   # créateur de SCIZ : seul à voir toutes les coteries et à se connecter comme un autre (pas sa maisonnée)
 
 def is_admin(user_id):
     return user_id is not None and int(user_id) == ADMIN_TROLL_ID
@@ -327,8 +327,7 @@ def get_profil():
     res = jsonify(sciz_mail=user.mail, user_mail=user.user_mail,
                   session=user.web_session_duration // 60, pwd_mh=user.mh_api_key,
                   max_sp_dyn=user.appels_par_jour, desactive=user.mh_sp_avant_desactivation is not None, max_sp_sta=user.max_mh_sp_static,
-                  count_sp_dyn=user.nb_calls_today('Dynamique'), count_sp_sta=user.nb_calls_today('Statique'),
-                  admin=is_admin(user.id))
+                  count_sp_dyn=user.nb_calls_today('Dynamique'), count_sp_sta=user.nb_calls_today('Statique'))
     return res, 200
 
 @webapp.route('/api/maisonnee', endpoint='get_maisonnee', methods=('GET',))
@@ -396,7 +395,7 @@ def get_coteries(path):
         if 'withhooks' in path:
             c['hooks'] = [sg.row2dict(h) for h in p.coterie.hooks]
     # Result
-    return jsonify(coterie_perso=coterie_perso, coteries=coteries, invitations=invitations), 200
+    return jsonify(coterie_perso=coterie_perso, coteries=coteries, invitations=invitations, admin=is_admin(user.id)), 200
 
 @webapp.route('/api/group/<int:id>', endpoint='get_coterie', methods=('GET',))
 @user_jwt_check
@@ -490,6 +489,13 @@ def delete_partage(id):
         return jsonify(message='Partage supprimé'), 200
     return jsonify(message='Partage non supprimé'), 400
 
+def coterie_lisible(coterie_id):
+    """La coterie si l'utilisateur connecté en est membre, sinon None. 0 : toutes les coteries, pour l'administrateur seul"""
+    if coterie_id == 0:
+        return ToutesCoteries() if is_admin(get_jwt_identity()) else None
+    coterie = sg.db.session.get(Coterie, coterie_id)
+    return coterie if coterie is not None and coterie.has_partage(get_jwt_identity(), False) else None
+
 # EVENTS
 EVENT_TYPES_FILTERABLE = ('Combat', 'Connaissance des Monstres', 'Analyse Anatomique', 'Trésor', 'Champignon',
                           'Téléportation', 'Construire un Piège', 'Suivant', 'Utilisateur', 'Déplacement')
@@ -498,11 +504,13 @@ EVENT_TYPES_FILTERABLE = ('Combat', 'Connaissance des Monstres', 'Analyse Anatom
 @webapp.route('/api/events/<int:coterie_id>/<int:limit>/<int:offset>/<int:last_time>/revert', endpoint='get_user_events', methods=('GET',))
 @user_jwt_check
 def get_user_events(coterie_id, limit, offset, last_time):
-    coterie = sg.db.session.get(Coterie, coterie_id)
-    if coterie is not None and coterie.has_partage(get_jwt_identity(), False):
+    coterie, viewer_id = coterie_lisible(coterie_id), get_jwt_identity()
+    if coterie_id == 0 and coterie is not None and request.args.get('coterie', type=int):   # ?coterie= : l'administrateur en regarde une seule
+        coterie, viewer_id = sg.db.session.get(Coterie, request.args.get('coterie', type=int)), None
+    if coterie is not None:
         # Optional filter on event types: ?types=Combat,Analyse Anatomique
         types = [t for t in request.args.get('types', '').split(',') if t in EVENT_TYPES_FILTERABLE] or None
-        return jsonify(events=coterie.get_events(min(limit, 100), offset, abs(last_time), 'revert' in request.url_rule.rule, types, get_jwt_identity(), request.args.get('numero', type=int))), 200
+        return jsonify(events=coterie.get_events(min(limit, 100), offset, abs(last_time), 'revert' in request.url_rule.rule, types, viewer_id, request.args.get('numero', type=int))), 200
     return jsonify(message='Autorisation requise'), 401
 
 # CARTE
@@ -533,8 +541,8 @@ def get_carte_stations():
 @user_jwt_check
 def get_carte(coterie_id, genre=None, id=None):
     """Carte de la coterie (?jours=1|7|30), ou fiche d'un de ses éléments"""
-    coterie = sg.db.session.get(Coterie, coterie_id)
-    if coterie is None or not coterie.has_partage(get_jwt_identity(), False):
+    coterie = coterie_lisible(coterie_id)
+    if coterie is None:
         return jsonify(message='Autorisation requise'), 401
     if genre is not None:
         fiche = carte.fiche(coterie, genre, id)
@@ -601,28 +609,6 @@ def get_stats_trolls():
     return jsonify(stats.trolls(sg.db.session)), 200
 
 # ADMINISTRATION (créateur seulement)
-@webapp.route('/api/admin/events/<int:limit>/<int:last_time>', endpoint='admin_events', methods=('GET',))
-@admin_check
-def admin_events(limit, last_time):
-    """Tous les événements, du plus récent au plus ancien (curseur : time <= last_time).
-    Filtres facultatifs : ?type=<sciz_type> (répétable), ?coterie=<id> (événements de ses membres qui partagent)
-    et ?numero=<identifiant> (trõll, monstre, trésor, lieu...)."""
-    limit, types = min(limit, 100), request.args.getlist('type')
-    coterie_id, numero = request.args.get('coterie', type=int), request.args.get('numero', type=int)
-    if coterie_id:
-        coterie = sg.db.session.get(Coterie, coterie_id)
-        return jsonify(events=coterie.get_events(limit, 0, last_time, True, types or None, numero=numero) if coterie else []), 200
-    if numero is not None:
-        return jsonify(events=Coterie.chercher_numero(numero, limit, last_time, True, types)), 200
-    params, cond = {'n': limit}, ''
-    if last_time:
-        cond, params['since'] = cond + ' and time <= :since', datetime.datetime.fromtimestamp(last_time / 1000.0)
-    if types:
-        cond, params['types'] = cond + ' and sciz_type = any(:types)', types
-    sg.db.session.execute(text('set local statement_timeout = 20000'))   # un type rare oblige à parcourir loin
-    ids = [r[0] for r in sg.db.session.execute(text('select id from sciz.event where time is not null %s order by time desc, id desc limit :n' % cond), params)]
-    return jsonify(events=Coterie.render_events(ids) if ids else []), 200
-
 @webapp.route('/api/admin/coteries', endpoint='admin_coteries', methods=('GET',))
 @admin_check
 def admin_coteries():

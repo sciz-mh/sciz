@@ -65,6 +65,11 @@
       </v-menu>
     </div>
 
+    <v-autocomplete
+      v-if="coterieId === TOUTES.id" v-model="parmi" :items="parmiListe" :item-title="(c) => `${c.nom} (${c.id})`" item-value="id"
+      placeholder="Toutes les coteries" aria-label="Coterie à regarder" clearable hide-details density="compact" class="parmi mb-2"
+    />
+
     <!-- Filtres par type -->
     <div class="filters-row">
       <v-chip-group v-model="prefs.eventFilters" multiple :column="desktop" class="filters" selected-class="filter-on">
@@ -194,9 +199,9 @@ import {
 import CoterieSelect from '../components/CoterieSelect.vue'
 import NumeroField from '../components/NumeroField.vue'
 import EventRow from '../components/EventRow.vue'
-import { getEvents, deleteEvent } from '../lib/api'
+import { deleteEvent, getAdminCoteries, getEvents } from '../lib/api'
 import { EVENT_TYPES, normalizeEvent } from '../lib/events'
-import { groups, loadGroups, allMemberCoteries } from '../lib/coteries'
+import { TOUTES, groups, loadGroups, allMemberCoteries } from '../lib/coteries'
 import { prefs, REFRESH_OPTIONS } from '../lib/prefs'
 import { copyText, notify } from '../lib/notify'
 import { dayKey, dayLabel, formatDateTime, wallToEpoch } from '../lib/time'
@@ -212,6 +217,8 @@ const refreshLabel = computed(() => {
 })
 
 const coterieId = ref(null)
+const parmi = ref(null) // administrateur : une coterie parmi toutes
+const parmiListe = ref([])
 const items = ref([])
 const loading = ref(false)
 const loaded = ref(false)
@@ -323,10 +330,10 @@ async function loadMore (manual = false) {
 function nextPageQuery (limit = PAGE) {
   const oldest = items.value[items.value.length - 1]
   if (!oldest) {
-    return { limit, offset: 0, lastTime: anchor.value ? wallToEpoch(anchor.value) : 0, revert: !!anchor.value, types: serverTypes(), numero: numero.value }
+    return { limit, offset: 0, lastTime: anchor.value ? wallToEpoch(anchor.value) : 0, revert: !!anchor.value, types: serverTypes(), numero: numero.value, coterie: parmiQuery() }
   }
   const sameSecond = items.value.filter((i) => i.time === oldest.time).length
-  return { limit, offset: sameSecond, lastTime: wallToEpoch(oldest.time), revert: true, types: serverTypes(), numero: numero.value }
+  return { limit, offset: sameSecond, lastTime: wallToEpoch(oldest.time), revert: true, types: serverTypes(), numero: numero.value, coterie: parmiQuery() }
 }
 
 // Les filtres de type sont appliqués par le serveur : sinon, pour un type rare, il faudrait
@@ -366,7 +373,7 @@ async function poll () {
   const gen = generation
   try {
     const newest = items.value[0].time
-    const res = await getEvents(coterieId.value, { limit: 50, offset: 0, lastTime: wallToEpoch(newest), revert: false, types: serverTypes(), numero: numero.value })
+    const res = await getEvents(coterieId.value, { limit: 50, offset: 0, lastTime: wallToEpoch(newest), revert: false, types: serverTypes(), numero: numero.value, coterie: parmiQuery() })
     if (gen !== generation) return
     const known = new Set(items.value.map((i) => i.id).concat(incoming.value.map((i) => i.id)))
     const fresh = (res.events || []).map(normalizeEvent).filter((i) => !known.has(i.id))
@@ -408,9 +415,11 @@ async function confirmDelete () {
   }
 }
 
+const parmiQuery = () => (coterieId.value === TOUTES.id ? parmi.value : null)
+
 // --- Filtres : rechargement depuis le serveur (après une courte pause si on en coche plusieurs) ---
 let filterTimer = null
-watch([() => prefs.eventFilters.join(','), numero], () => {
+watch([() => prefs.eventFilters.join(','), numero, parmi], () => {
   if (coterieId.value === null) return
   reset() // vide la liste tout de suite : plus aucun chargement avec les anciens filtres
   clearTimeout(filterTimer)
@@ -421,6 +430,7 @@ watch([() => prefs.eventFilters.join(','), numero], () => {
 watch(coterieId, (id, old) => {
   if (id === null || id === old) return
   prefs.coterieId = id
+  if (id === TOUTES.id && !parmiListe.value.length) getAdminCoteries().then((r) => { parmiListe.value = r.coteries }).catch((e) => notify.error(e.message))
   reload()
 })
 
@@ -467,6 +477,7 @@ onBeforeUnmount(() => {
 .toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .toolbar-search { flex: 1 1 auto; }
 .toolbar-numero { flex: 0 0 175px; }
+.parmi { max-width: 360px; }
 .toolbar-btn { height: 40px !important; }
 .filters { margin-bottom: 12px; }
 .filters :deep(.v-chip) { margin-top: 2px; margin-bottom: 2px; }

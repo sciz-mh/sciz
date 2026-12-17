@@ -44,17 +44,19 @@
             <TrajetPanel v-if="donnees" ref="panneau" v-model:depart="trajetDe" v-model:arrivee="trajetVers" v-model:opts="trajetOpts" class="mt-2" :moi="donnees.moi || null" :terrain="leTerrain" @trajet="traceTrajet" />
           </details>
 
-          <div class="rang mt-3">
-            <div class="section-title flex-grow-1">Diplomatie</div>
-            <v-btn size="x-small" variant="text" :disabled="!donnees" @click="ouvreDiplo(null)">{{ donnees?.admin ? 'Modifier' : 'Voir la liste' }}</v-btn>
-          </div>
-          <div v-if="donnees && !surveilles.length" class="text-body-small text-medium-emphasis">{{ donnees.diplomatie.length ? 'Personne de la liste n\'est en vue.' : 'Aucun ennemi, ami ou monstre à surveiller n\'est inscrit.' }}</div>
-          <div v-else-if="surveilles.length" class="trouves mt-1">
-            <button v-for="{ e, l } in surveilles.slice(0, 50)" :key="e.genre + e.id" type="button" class="trouve" @click="montre(e)">
-              <span class="marque" :style="{ borderColor: STATUTS[l.statut].color }" :class="l.statut" :title="STATUTS[l.statut].label" /><span class="text-truncate flex-grow-1">{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template></span><span class="pos">{{ e.x }}/{{ e.y }}/{{ e.n }}</span>
-            </button>
-            <div v-if="surveilles.length > 50" class="text-body-small text-medium-emphasis">et {{ fmt(surveilles.length - 50) }} autres sur la carte</div>
-          </div>
+          <template v-if="coterieId">
+            <div class="rang mt-3">
+              <div class="section-title flex-grow-1">Diplomatie</div>
+              <v-btn size="x-small" variant="text" :disabled="!donnees" @click="ouvreDiplo(null)">{{ donnees?.admin ? 'Modifier' : 'Voir la liste' }}</v-btn>
+            </div>
+            <div v-if="donnees && !surveilles.length" class="text-body-small text-medium-emphasis">{{ donnees.diplomatie.length ? 'Personne de la liste n\'est en vue.' : 'Aucun ennemi, ami ou monstre à surveiller n\'est inscrit.' }}</div>
+            <div v-else-if="surveilles.length" class="trouves mt-1">
+              <button v-for="{ e, l } in surveilles.slice(0, 50)" :key="e.genre + e.id" type="button" class="trouve" @click="montre(e)">
+                <span class="marque" :style="{ borderColor: STATUTS[l.statut].color }" :class="l.statut" :title="STATUTS[l.statut].label" /><span class="text-truncate flex-grow-1">{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template></span><span class="pos">{{ e.x }}/{{ e.y }}/{{ e.n }}</span>
+              </button>
+              <div v-if="surveilles.length > 50" class="text-body-small text-medium-emphasis">et {{ fmt(surveilles.length - 50) }} autres sur la carte</div>
+            </div>
+          </template>
 
           <div class="rang mt-3">
             <span class="section-title">Profondeur</span>
@@ -79,7 +81,7 @@
           <label v-for="c in CATEGORIES" :key="c.key" class="categorie">
             <input v-model="cats" type="checkbox" :value="c.key" :style="{ accentColor: c.color }">
             <span class="pastille" :class="c.danger && 'hachures ' + c.key" :style="{ background: c.danger ? undefined : c.color }" />
-            <span class="flex-grow-1">{{ c.label }}<span v-if="c.key === 'trolls'" class="dont"><span class="pastille" :style="{ background: CAT.membres.color }" /> coterie</span></span>
+            <span class="flex-grow-1">{{ c.label }}<span v-if="c.key === 'trolls' && coterieId" class="dont"><span class="pastille" :style="{ background: CAT.membres.color }" /> coterie</span></span>
             <span class="compte">{{ fmt((comptes[c.key] || 0) + (c.key === 'danger' ? trous.size : 0)) }}</span>
           </label>
         </v-card>
@@ -102,7 +104,7 @@
         </div>
         <div class="text-body-small text-medium-emphasis mt-2">
           <template v-if="donnees && !donnees.partagent">Aucun membre ne partage sa vue dans cette coterie : seuls les lieux sont affichés.</template>
-          <template v-else-if="donnees">Vue de {{ donnees.partagent }} membre{{ donnees.partagent > 1 ? 's' : '' }}, chargée à {{ donnees.heure.slice(11, 16).replace(':', 'h') }}. Plus un élément est pâle, plus il a été vu il y a longtemps.</template>
+          <template v-else-if="donnees">{{ coterieId ? `Vue de ${donnees.partagent} membre${donnees.partagent > 1 ? 's' : ''}` : 'Vue de tous les inscrits' }}, chargée à {{ donnees.heure.slice(11, 16).replace(':', 'h') }}. Plus un élément est pâle, plus il a été vu il y a longtemps.</template>
           <template v-else>Chargement de la carte…</template>
         </div>
       </div>
@@ -143,7 +145,7 @@ const fmt = (v) => v.toLocaleString('fr-FR')
 const nombre = (v, d) => (v === undefined || v === null || v === '' || Number.isNaN(Number(v)) ? d : Number(v))
 
 const q = route.query
-const coterieId = computed(() => (Number(route.params.id) > 0 ? Number(route.params.id) : null))
+const coterieId = computed(() => (route.params.id ? Number(route.params.id) : null))
 const vue = ref({ x: nombre(q.x, 0), y: nombre(q.y, 0), z: Math.min(VUE_MAX, Math.max(8, nombre(q.z, VUE_DEPART))) })
 
 // --- Réglages --- Un lien (il a toujours un zoom) les porte tous : ce qu'il ne dit pas est au réglage d'origine.
@@ -205,7 +207,7 @@ async function charge () {
 watch(coterieId, (id) => {
   if (id === null) { choix.value = null; if (route.name === 'carte') parDefaut(); return } // null aussi quand on quitte la page
   donnees.value = null; elements.value = []; choix.value = null; trajet.value = null
-  if (id && allMemberCoteries().some((c) => c.id === id)) prefs.coterieId = id
+  if (allMemberCoteries().some((c) => c.id === id)) prefs.coterieId = id
   charge()
 })
 watch(jours, charge)
@@ -220,7 +222,7 @@ onMounted(async () => {
 function parDefaut () {
   const liste = allMemberCoteries()
   const id = (liste.find((c) => c.id === prefs.coterieId) || liste[0])?.id
-  if (id) router.replace({ path: '/carte/' + id, query: route.query })
+  if (id !== undefined) router.replace({ path: '/carte/' + id, query: route.query })
   else erreur.value = 'Vous n\'êtes membre d\'aucune coterie.'
 }
 

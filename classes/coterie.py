@@ -11,6 +11,7 @@ from classes.event_battle import battleEvent
 from classes.user_partage import Partage
 from classes.coterie_hook import Hook
 from operator import itemgetter
+from types import SimpleNamespace
 from sqlalchemy import Column, Integer, Boolean, String, CheckConstraint, desc, text
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship, with_polymorphic
@@ -405,3 +406,30 @@ class Coterie(sg.sqlalchemybase):
                 poly = with_polymorphic(cls, '*')
                 kept.extend(sg.db.session.query(poly).filter(poly.id.in_(ids)).all())
         return kept
+
+
+class ToutesCoteries:
+    """Sélection de l'administrateur : tout ce que SCIZ sait, partagé ou non. Se lit comme une coterie (carte, fiches, Volière).
+    À ne construire qu'après is_admin."""
+    id = 0
+
+    def __init__(self):
+        oui = dict(start=None, sharingProfile=True, sharingEvents=True, sharingView=True, hookPropagation=True)
+        self.partages_actifs = [SimpleNamespace(user_id=r[0], **oui) for r in sg.db.session.execute(text('select id from sciz."user"'))]
+
+    members_list_sharing = Coterie.members_list_sharing
+
+    def has_partage(self, user_id, admin=False):
+        return not admin   # rien à modifier : pas de diplomatie commune
+
+    def get_events(self, limit, offset, last_time, revert=False, types=None, viewer_id=None, numero=None):
+        if numero is not None:
+            return Coterie.chercher_numero(numero, offset + limit, last_time, revert, types)[offset:]
+        cond, params = '', {}
+        if last_time:
+            cond, params['since'] = ' and time %s :since' % ('<=' if revert else '>'), datetime.datetime.fromtimestamp(last_time / 1000.0)
+        if types:
+            cond, params['types'] = cond + ' and sciz_type = any(:types)', list(types)
+        sg.db.session.execute(text('set local statement_timeout = 20000'))   # un type rare oblige à parcourir loin
+        lire = lambda n: [r[0] for r in sg.db.session.execute(text('select id from sciz.event where time is not null %s order by time desc, id desc limit :n' % cond), {**params, 'n': n})]
+        return Coterie._remplir(lire, lambda r: not r['event'].get('doublon'), offset + limit)[offset:]

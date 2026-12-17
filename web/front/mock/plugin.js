@@ -76,7 +76,7 @@ const routes = [
     const actifs = mine.filter((c) => c.grouped && !myPartage(c.id).pending)
     const invites = path.includes('withinvites') ? mine.filter((c) => c.grouped && myPartage(c.id).pending) : []
     const wh = path.includes('withhooks')
-    return [200, { coterie_perso: coterieOut(perso, wh), coteries: actifs.map((c) => coterieOut(c, wh)), invitations: invites.map((c) => coterieOut(c, wh)) }]
+    return [200, { coterie_perso: coterieOut(perso, wh), coteries: actifs.map((c) => coterieOut(c, wh)), invitations: invites.map((c) => coterieOut(c, wh)), admin: currentUser.id === 104001 }]
   }],
   ['GET', /^\/shares\/(\d+)$/, (req, res, [id]) => {
     const list = partagesOf(+id).filter((p) => !p.end)
@@ -171,6 +171,8 @@ const routes = [
   }],
 
   // Profil
+  ['GET', /^\/admin\/coteries$/, () => [200, { coteries: db.coteries.filter((c) => c.grouped).map(({ id, nom }) => ({ id, nom })) }]],
+  ['GET', /^\/admin\/users/, () => [200, { users: [{ id: 104002, nom: 'Exemple' }] }]],
   ['GET', /^\/profil$/, () => [200, db.profil]],
   ['POST', /^\/profil$/, (req, res, m, body) => {
     const s = parseInt(body.session, 10)
@@ -202,7 +204,7 @@ const routes = [
   ['DELETE', /^\/diplomatie\/(\d+)\/(\d+)$/, (req, res, [, id]) => { CARTE.coterie.diplomatie = CARTE.coterie.diplomatie.filter((l) => l.id !== Number(id)); return [200, CARTE.coterie.diplomatie] }],
   ['GET', /^\/carte\/stations$/, () => [200, CARTE.stations]],
   ['GET', /^\/carte\/lieux$/, () => [200, CARTE.lieux]],
-  ['GET', /^\/carte\/(\d+)$/, (req, res, [cid]) => (myPartage(cid) ? [200, CARTE.coterie] : [401, { message: 'Autorisation requise' }])],
+  ['GET', /^\/carte\/(\d+)$/, (req, res, [cid]) => (myPartage(cid) || (cid === '0' && currentUser.id === 104001) ? [200, CARTE.coterie] : [401, { message: 'Autorisation requise' }])],
   ['GET', /^\/carte\/(\d+)\/(\w+)\/(\d+)$/, (req, res, [, genre, id]) => (genre === 'champignons' ? [404, { message: 'La coterie ne sait rien de plus.' }]
     : [200, { titre: `Exemple (${id})`, lien: genre === 'monstres' ? 'https://games.mountyhall.com' : null, blason: null, lignes: [['Niveau', '26 à 28'], ['PV', '90 à 110'], ['Capacité', 'Vampirisme : PV -8 pour 3T']] }])],
   ['GET', /^\/nbCDM$/, () => [200, 48213]],
@@ -210,9 +212,12 @@ const routes = [
 
   // Événements
   ['GET', /^\/events\/(\d+)\/(\d+)\/(\d+)\/(\d+)(\/revert)?$/, (req, res, [cid, limit, offset, last, revert]) => {
-    if (!myPartage(+cid) || myPartage(+cid).pending) return [401, { message: 'Autorisation requise' }]
+    const toutes = cid === '0' && currentUser.id === 104001
+    const une = +new URL(req.url, 'http://x').searchParams.get('coterie')
+    if (toutes) cid = une || 0
+    else if (!myPartage(+cid) || myPartage(+cid).pending) return [401, { message: 'Autorisation requise' }]
     maybeNewEvent()
-    const members = new Set(partagesOf(+cid).filter((p) => !p.pending && !p.end && p.sharingEvents).map((p) => p.user_id))
+    const members = toutes && !une ? { has: () => true } : new Set(partagesOf(+cid).filter((p) => !p.pending && !p.end && p.sharingEvents).map((p) => p.user_id))
     let list = db.events.filter((e) => members.has(e.event.owner_id))
     const args = new URL(req.url, 'http://x').searchParams
     const types = args.get('types')
