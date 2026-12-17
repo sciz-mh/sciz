@@ -38,6 +38,7 @@ const emit = defineEmits(['choisir'])
 const REGLE = 22
 const TRAJET = '#1565d8'
 const Z_MIN = 8
+const ICONE = 20 // pixels : la pastille d'une icône, dans les cases comme dans les tas
 const LIMITE = 1000
 const boite = ref(null)
 const toile = ref(null)
@@ -235,11 +236,13 @@ function peint () {
   const P = (p) => [X(p.x) + t / 2, Y(p.y) + t / 2]
 
   if (!palier.value) {
+    // Même taille pour toutes, seules ou à plusieurs dans la case, et sans la remplir quand on zoome
+    const s = Math.min(28, Math.max(t / 2, Math.min(ICONE, t * 0.75)))
     for (const v of visibles) {
       const gr = groupes(v.els).slice(0, 4)
       const n = gr.length > 1 ? 2 : 1
-      const s = t / n
-      gr.forEach(([c, els], i) => pastille(c, els, X(v.x) + s * (i % n + 0.5), Y(v.y) + (gr.length < 3 ? t / 2 : s * (Math.floor(i / n) + 0.5)), s))
+      const d = t / n
+      gr.forEach(([c, els], i) => pastille(c, els, X(v.x) + d * (i % n + 0.5), Y(v.y) + (gr.length < 3 ? t / 2 : d * (Math.floor(i / n) + 0.5)), s))
     }
   }
   // Un tas : un anneau aux couleurs de ce qu'il contient, l'icône du plus nombreux et le nombre
@@ -247,7 +250,7 @@ function peint () {
     const [cx, cy] = P(a)
     if (cx < -a.r || cy < -a.r || cx > w + a.r || cy > h + a.r) continue
     const total = a.els.length
-    if (total === 1) { pastille(a.gr[0][0], a.els, cx, cy, a.r * 2); continue }
+    if (total === 1) { pastille(a.gr[0][0], a.els, cx, cy, ICONE); continue }
     const trait = Math.max(3.5, a.r * 0.2)
     g.fillStyle = coul.surface; g.beginPath(); g.arc(cx, cy, a.r, 0, 7); g.fill()
     // Chaque couleur garde un arc visible, même pour un seul trõll au milieu de cent monstres
@@ -260,7 +263,7 @@ function peint () {
       g.strokeStyle = CAT[c].color; g.beginPath(); g.arc(cx, cy, a.r - trait / 2, angle, fin); g.stroke()
       angle = fin
     }
-    const avecIcone = a.r >= 16 && icone(icones[[...a.gr].sort((p, q) => q[1].length - p[1].length)[0][0]], cx, cy - a.r * 0.27, a.r * 0.72)
+    const avecIcone = a.r >= 16 && icone(icones[[...a.gr].sort((p, q) => q[1].length - p[1].length)[0][0]], cx, cy - a.r * 0.27, ICONE * 0.7)
     const f = avecIcone ? Math.max(10, a.r * 0.46) : Math.max(10, a.r * 0.78)
     g.font = `700 ${f}px 'Inter Variable', sans-serif`
     g.fillStyle = encre; g.fillText(total, cx, avecIcone ? cy + a.r * 0.36 : cy + 0.5)

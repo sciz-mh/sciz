@@ -95,7 +95,7 @@
       <div class="zone">
         <div class="barre">
           <v-btn v-if="!desktop" size="small" variant="tonal" :prepend-icon="mdiTune" @click="tiroir = true">Filtres</v-btn>
-          <v-btn v-if="donnees?.moi" size="small" variant="tonal" :prepend-icon="mdiCrosshairsGps" @click="vue = { ...vue, x: donnees.moi.x, y: donnees.moi.y, z: Math.min(vue.z, PRES) }">Mon trõll</v-btn>
+          <v-btn v-if="donnees?.moi" size="small" variant="tonal" :prepend-icon="mdiCrosshairsGps" @click="surMoi">Mon trõll</v-btn>
           <v-btn size="small" variant="tonal" @click="vue = { x: 0, y: 0, z: VUE_MAX }">0 / 0</v-btn>
           <form class="aller" @submit.prevent="aller"><input v-model="saisie" aria-label="Aller à une position X / Y" placeholder="X / Y" maxlength="12"><v-btn size="small" variant="text" type="submit">Aller</v-btn></form>
           <v-spacer />
@@ -209,7 +209,7 @@ async function charge () {
     if (moi !== tour) return
     donnees.value = d
     elements.value = elementsCoterie(d)
-    if (centrer && d.moi && !vue.value.x && !vue.value.y) vue.value = { ...vue.value, x: d.moi.x, y: d.moi.y }
+    if (centrer && d.moi && !vue.value.x && !vue.value.y) surMoi()
     centrer = false
   } catch (e) {
     if (moi !== tour) return
@@ -326,6 +326,7 @@ watch(pret, (v) => { if (v && q.de && q.vers && panneau.value) panneau.value.cal
 
 // --- Case ou tas choisi ---
 const PRES = computed(() => (desktop.value ? 22 : 14)) // assez près pour voir chaque case
+const surMoi = () => { vue.value = { x: donnees.value.moi.x, y: donnees.value.moi.y, z: Math.min(vue.value.z, PRES.value) } }
 function approche () {
   const l = detail.value.els
   const [x0, x1, y0, y1] = [Math.min(...l.map((e) => e.x)), Math.max(...l.map((e) => e.x)), Math.min(...l.map((e) => e.y)), Math.max(...l.map((e) => e.y))]
