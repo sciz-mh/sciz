@@ -16,7 +16,7 @@
 
     <div v-else class="plan">
       <!-- Réglages : colonne sur grand écran, tiroir du bas sur mobile -->
-      <component :is="desktop ? 'aside' : VBottomSheet" v-bind="desktop ? { class: 'reglages' } : { modelValue: tiroir, scrollable: true, 'onUpdate:modelValue': (v) => { tiroir = v } }">
+      <component :is="desktop ? 'aside' : VBottomSheet" v-bind="desktop ? { class: 'reglages' } : { modelValue: tiroir, scrollable: true, eager: true, 'onUpdate:modelValue': (v) => { tiroir = v } }">
         <v-card class="card-outlined pa-4 reglages-carte">
           <v-text-field v-model="recherche" :prepend-inner-icon="mdiMagnify" label="Chercher" placeholder="Nom, âge, guilde ou numéro" list="carte-noms" clearable hide-details density="compact" />
           <datalist id="carte-noms"><option v-for="n in noms" :key="n" :value="n" /></datalist>
@@ -26,6 +26,11 @@
               <span class="pastille" :style="{ background: CAT[e.cat].color }" /><span class="text-truncate flex-grow-1">{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template></span><span class="pos">{{ e.x }}/{{ e.y }}/{{ e.n }}</span>
             </button>
           </div>
+
+          <details ref="blocTrajet" class="mt-4" :open="!!(trajetDe || trajetVers)">
+            <summary class="section-title">Trajet</summary>
+            <TrajetPanel v-if="donnees" ref="panneau" v-model:depart="trajetDe" v-model:arrivee="trajetVers" class="mt-2" :moi="donnees.moi || null" :portails="donnees.portails" :terrain="leTerrain" @trajet="traceTrajet" />
+          </details>
 
           <div class="d-flex align-center mt-4">
             <div class="section-title flex-grow-1">Diplomatie</div>
@@ -68,9 +73,8 @@
             <input v-model="cats" type="checkbox" :value="c.key" :style="{ accentColor: c.color }">
             <span class="pastille" :class="{ hachures: c.danger }" :style="{ background: c.danger ? undefined : c.color }" />
             <span class="flex-grow-1">{{ c.label }}</span>
-            <span class="compte">{{ c.key === 'trous' ? (trous.masques ? '' : fmt(nbTrous)) : fmt(comptes[c.key] || 0) }}</span>
+            <span class="compte">{{ fmt(c.key === 'trous' ? trous.size : comptes[c.key] || 0) }}</span>
           </label>
-          <div v-if="trous.masques && cats.includes('trous')" class="text-body-small text-medium-emphasis mt-1">Les trous s'affichent quand la profondeur est réduite à {{ TRANCHE_TROUS }} niveaux ou moins.</div>
         </v-card>
       </component>
 
@@ -86,8 +90,8 @@
           <v-btn icon size="small" variant="text" aria-label="Copier l'image de la carte" @click="copieImage"><v-icon :icon="mdiImageOutline" /><v-tooltip activator="parent">Copier l'image</v-tooltip></v-btn>
         </div>
         <div class="toile">
-          <CarteCanvas ref="canvas" v-model:vue="vue" :cases="cases" :trous="cats.includes('trous') ? trous.cases : VIDE" :moi="donnees?.moi || null" :marques="marques" :choix="choix" class="fill-height" @choisir="choisir" />
-          <v-card v-if="choix && desktop" class="card-outlined detail pa-4"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" /></v-card>
+          <CarteCanvas ref="canvas" v-model:vue="vue" :cases="cases" :trous="cats.includes('trous') ? trous : VIDE" :moi="donnees?.moi || null" :marques="marques" :trajet="trajet" :choix="choix" class="fill-height" @choisir="choisir" />
+          <v-card v-if="choix && desktop" class="card-outlined detail pa-4"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" /></v-card>
         </div>
         <div class="text-body-small text-medium-emphasis mt-2">
           <template v-if="donnees && !donnees.partagent">Aucun membre ne partage sa vue dans cette coterie : seuls les lieux sont affichés.</template>
@@ -98,7 +102,7 @@
     </div>
 
     <v-bottom-sheet v-if="!desktop" :model-value="!!choix" scrollable @update:model-value="choix = null">
-      <v-card v-if="choix" class="pa-4 detail-mobile"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" /></v-card>
+      <v-card v-if="choix" class="pa-4 detail-mobile"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" /></v-card>
     </v-bottom-sheet>
     <DiplomatieDialog v-if="donnees" v-model="diploOuverte" :coterie-id="coterieId" :lignes="donnees.diplomatie" :admin="donnees.admin" :depart="diploDepart" @change="(l) => { donnees = { ...donnees, diplomatie: l } }" />
   </div>
@@ -115,12 +119,15 @@ import CarteCanvas from '../components/CarteCanvas.vue'
 import CarteCase from '../components/CarteCase.vue'
 import DiplomatieDialog from '../components/DiplomatieDialog.vue'
 import CoterieSelect from '../components/CoterieSelect.vue'
+import TrajetPanel from '../components/TrajetPanel.vue'
 import VoliereTabs from '../components/VoliereTabs.vue'
 import { getCarte, getCarteLieux } from '../lib/api'
-import { CAT, CATEGORIES, N_MIN, STATUTS, TRANCHE_TROUS, VUE_MAX, cle, diplomate, elementsCoterie, elementsLieux, filtre, parCase, trousDe } from '../lib/carte'
+import { CAT, CATEGORIES, N_MIN, STATUTS, VUE_MAX, cle, diplomate, elementsCoterie, elementsLieux, filtre, parCase, trousDe } from '../lib/carte'
 import { allMemberCoteries, loadGroups } from '../lib/coteries'
 import { copyText, notify } from '../lib/notify'
 import { prefs } from '../lib/prefs'
+import { session } from '../lib/session'
+import { terrain } from '../lib/trajet'
 
 const VIDE = new Map()
 const route = useRoute()
@@ -167,7 +174,7 @@ async function charge () {
   }
 }
 watch(coterieId, (id) => {
-  donnees.value = null; elements.value = []; choix.value = null
+  donnees.value = null; elements.value = []; choix.value = null; trajet.value = null
   if (id && allMemberCoteries().some((c) => c.id === id)) prefs.coterieId = id
   charge()
 })
@@ -196,7 +203,6 @@ const comptes = computed(() => {
   return out
 })
 const trous = computed(() => trousDe(lieux.value.trous, n.value))
-const nbTrous = computed(() => { let s = 0; for (const l of trous.value.cases.values()) s += l.length; return s })
 const noms = computed(() => [...new Set(elements.value.filter((e) => e.genre === 'monstres' || e.genre === 'trolls').map((e) => e.nom))].sort((a, b) => a.localeCompare(b)))
 const toutesFamilles = computed(() => [...new Set(elements.value.map((e) => e.famille).filter(Boolean))].sort())
 const trouves = computed(() => {
@@ -232,12 +238,42 @@ const diploOuverte = ref(false)
 const diploDepart = ref(null)
 function ouvreDiplo (depart) { diploDepart.value = depart; diploOuverte.value = true }
 
+// --- Trajet ---
+const trajetDe = ref(q.de || '')
+const trajetVers = ref(q.vers || '')
+const trajet = shallowRef(null)
+const panneau = ref(null)
+const blocTrajet = ref(null)
+// Tout ce que la coterie connaît compte, même caché par les filtres ; au-delà d'un jour, on ne sait plus si la case est occupée
+const leTerrain = () => terrain(elements.value.filter((e) => ['trolls', 'monstres'].includes(e.genre) && e.vu < 1440 && e.id !== session.user?.id),
+  tous.value.filter((e) => CAT[e.cat].danger), lieux.value.trous)
+function traceTrajet (t, cadre) {
+  trajet.value = t
+  if (!t?.etapes.length || !cadre) return
+  const p = t.etapes.flatMap((e) => [e.de, e.a])
+  const [x0, x1, y0, y1] = [Math.min(...p.map((e) => e.x)), Math.max(...p.map((e) => e.x)), Math.min(...p.map((e) => e.y)), Math.max(...p.map((e) => e.y))]
+  vue.value = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: Math.min(VUE_MAX, Math.max(14, 1.2 * (x1 - x0) + 4, 1.7 * (y1 - y0) + 4)) }
+  tiroir.value = false
+}
+async function poseTrajet (bout, p) {
+  (bout === 'depart' ? trajetDe : trajetVers).value = `${p.x} / ${p.y} / ${p.n || 0}`
+  if (bout === 'arrivee' && !trajetDe.value && donnees.value?.moi) trajetDe.value = `${donnees.value.moi.x} / ${donnees.value.moi.y} / ${donnees.value.moi.n}`
+  choix.value = null
+  tiroir.value = true
+  await new Promise((r) => setTimeout(r, 60)) // le tiroir mobile se monte
+  if (blocTrajet.value) blocTrajet.value.open = true
+  if (trajetDe.value && trajetVers.value) panneau.value?.calcule()
+}
+// Lien partagé avec un trajet : on le calcule dès que la carte et les lieux sont là
+const pret = computed(() => !!donnees.value && lieux.value.els.length > 0)
+watch(pret, (v) => { if (v && q.de && q.vers && panneau.value) panneau.value.calcule() }, { flush: 'post', once: true })
+
 // --- Case choisie ---
 const choix = ref(null)
 const choisir = (c) => { choix.value = c }
 const detail = computed(() => {
   const k = cle(choix.value.x, choix.value.y)
-  return { diplo: diplo.value, admin: !!donnees.value?.admin, coterieId: coterieId.value, choix: choix.value, els: cases.value.get(k)?.els || [], trous: (cats.value.includes('trous') && trous.value.cases.get(k)) || null }
+  return { diplo: diplo.value, admin: !!donnees.value?.admin, coterieId: coterieId.value, choix: choix.value, els: cases.value.get(k)?.els || [], trous: (cats.value.includes('trous') && trous.value.get(k)) || null, fond: n.value[0] === n.value[1] ? n.value[0] : donnees.value?.moi?.n ?? 0 }
 })
 function montre (e) {
   tiroir.value = false
@@ -282,6 +318,8 @@ function adresse () {
   const o = { x: Math.round(vue.value.x), y: Math.round(vue.value.y), z: Math.round(vue.value.z) }
   if (!toutN.value) { o.n0 = n.value[0]; o.n1 = n.value[1] }
   if (recherche.value) o.q = recherche.value
+  if (trajetDe.value) o.de = trajetDe.value
+  if (trajetVers.value) o.vers = trajetVers.value
   if (jours.value !== 7) o.j = jours.value
   if (nivMin.value !== '' && nivMin.value !== null) o.niv0 = nivMin.value
   if (nivMax.value !== '' && nivMax.value !== null) o.niv1 = nivMax.value
@@ -289,7 +327,7 @@ function adresse () {
 }
 const lien = () => location.origin + router.resolve(adresse()).href
 let attente = null
-watch([vue, n, recherche, jours, nivMin, nivMax], () => {
+watch([vue, n, recherche, jours, nivMin, nivMax, trajetDe, trajetVers], () => {
   clearTimeout(attente)
   attente = setTimeout(() => router.replace(adresse()), 400)
 })
@@ -309,6 +347,7 @@ onBeforeUnmount(() => { clearTimeout(attente); tour++ })
 .toile { position: relative; height: max(420px, calc(100vh - 290px)); }
 .detail { position: absolute; top: 34px; right: 12px; width: 320px; max-height: calc(100% - 130px); overflow-y: auto; z-index: 3; }
 .detail-mobile { max-height: 70vh; overflow-y: auto; }
+details summary { cursor: pointer; }
 .categorie { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 0.88rem; cursor: pointer; }
 .pastille { flex: 0 0 12px; height: 12px; border-radius: 99px; }
 .pastille.hachures { border-radius: 3px; background: repeating-linear-gradient(135deg, rgba(214, 40, 40, 0.9) 0 2px, rgba(214, 40, 40, 0.2) 2px 5px); }

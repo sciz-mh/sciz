@@ -1,6 +1,5 @@
 // Carte 2D : catégories, filtres et regroupement par case. Un élément : { cat, genre, id, nom, x, y, n, vu… }
 export const N_MIN = -110 // la borne basse du curseur : « tout ce qui est plus profond » compris
-export const TRANCHE_TROUS = 10 // trous visibles jusqu'à cette épaisseur : au-delà, la moitié du Hall serait hachurée
 export const VUE_MAX = 100 // cases visibles au plus, dans chaque direction
 
 export const CATEGORIES = [
@@ -67,19 +66,8 @@ export function filtre ({ cats, n, recherche, nivMin, nivMax, familles }) {
       (!familles.length || familles.includes(e.famille))))
 }
 
-/** Trous d'une tranche de profondeur : { cases: Map(clé -> [n…]), masques: vrai si la tranche est trop épaisse } */
-export function trousDe (trous, [lo, hi]) {
-  const cases = new Map()
-  if (hi - lo >= TRANCHE_TROUS) return { cases, masques: true }
-  for (let i = 0; i < trous.length; i += 3) {
-    const n = trous[i + 2]
-    if (n < lo || n > hi || n === 0) continue // en surface, ils sont recouverts de végétation
-    const k = cle(trous[i], trous[i + 1])
-    if (cases.has(k)) cases.get(k).push(n)
-    else cases.set(k, [n])
-  }
-  return { cases, masques: false }
-}
+/** Puits de météorite qui traversent la tranche de profondeur : Map(clé -> N du fond). En surface, ils sont recouverts */
+export const trousDe = (trous, [lo, hi]) => new Map(trous.filter(([, , fond]) => lo < 0 && hi >= fond).map(([x, y, fond]) => [cle(x, y), fond]))
 
 /** Map(clé -> { x, y, els, danger }) */
 export function parCase (els) {

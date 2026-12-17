@@ -20,7 +20,7 @@ from modules import diplomatie
 from modules.mob_lookup import mob_fiche
 from modules.troll_lookup import coterie_sharers, share_starts, troll_fiche
 from sqlalchemy import text
-import datetime, re, time
+import datetime, re, requests, time
 import modules.globals as sg
 
 JOURS = (1, 7, 30)
@@ -29,7 +29,7 @@ BORD = 120   # au-delà : arènes et autres lieux hors du Hall
 VUS = {'trolls': ('being_troll_private', 'troll_id'), 'monstres': ('being_mob_private', 'mob_id'),
        'tresors': ('tresor_private', 'tresor_id'), 'champignons': ('champi_private', 'champi_id')}
 SUIVANT = re.compile(r'apprivois|^familier\b|nâ-hàniym|^gowap express', re.I)
-GENRES_LIEUX = (('danger', re.compile(r'^(Puits|Geyser|Fissure|Fosse)\b')), ('nid', re.compile(r'^(Nid|Couvoir|Cocon|Terrier)$')),
+GENRES_LIEUX = (('danger', re.compile(r'^(Puits|Geyser|Gouffre|Fissure|Fosse)\b')), ('nid', re.compile(r'^(Nid|Couvoir|Cocon|Terrier)$')),
                 ('taniere', re.compile(r'^(Grande )?Tanière\b')), ('portail', re.compile(r'^(Portail|Téléporteur)\b')))
 
 
@@ -49,19 +49,33 @@ def genre_lieu(type_, nom):
 
 
 def lieux():
-    """Lieux vus depuis 30 jours : {'noms': […], 'genres': […], 'lieux': [[id, nom, genre, x, y, n]], 'trous': [x, y, n, x, y, n…]}"""
+    """Lieux vus depuis 30 jours : {'noms': […], 'genres': […], 'lieux': [[id, nom, genre, x, y, n]], 'trous': [[x, y, fond]]}"""
     def calcul():
-        noms, genres, out, trous = {}, {}, [], []
+        noms, genres, out, trous = {}, {}, [], {}
         for i, type_, nom, x, y, n in sg.db.session.execute(text(
                 "select id, type, nom, pos_x, pos_y, pos_n from sciz.lieu where destroyed is not true and type <> 'Piège' and nom not like 'Piège%' "
                 "and last_seen_at > now() - interval '30 days' and abs(pos_x) <= :b and abs(pos_y) <= :b and pos_n is not null"), {'b': BORD}):
-            if (nom or '').startswith('Trou de Météorite'):   # 28 000 : rien que leur position
-                trous += (x, y, n)
+            if (nom or '').startswith('Trou de Météorite'):   # 28 000 lieux, mais 306 puits verticaux qui partent tous de la surface
+                trous[x, y] = min(n, trous.get((x, y), 0))
                 continue
             nom = (nom or 'Lieu').strip()
             out.append((i, noms.setdefault(nom, len(noms)), genres.setdefault(genre_lieu(type_, nom), len(genres)), x, y, n))
-        return {'noms': list(noms), 'genres': list(genres), 'lieux': out, 'trous': trous}
+        return {'noms': list(noms), 'genres': list(genres), 'lieux': out, 'trous': [[x, y, n] for (x, y), n in trous.items()]}
     return _garde('lieux', 600, calcul)
+
+
+def stations():
+    """Stations de T.G.V. et leurs tarifs publics, rafraîchis chaque nuit par MountyHall : [[id, x, y, n, prix, facteur, nom]]"""
+    def calcul():
+        r = requests.get('https://ftp.mountyhall.com/Public_StationsTGV.txt', timeout=10)
+        r.raise_for_status()
+        out = []
+        for ligne in r.content.decode('utf-8-sig', 'replace').splitlines():
+            m = re.fullmatch(r'(\d+);(-?\d+);(-?\d+);(-?\d+);(\d+);(\d+(?:\.\d+)?);(.*)', ligne.strip())
+            if m:
+                out.append([int(v) for v in m.groups()[:5]] + [float(m.group(6)), m.group(7).strip() or 'Station'])
+        return out
+    return _garde('stations', 6 * 3600, calcul)
 
 
 def niveaux():
@@ -156,6 +170,7 @@ def carte(coterie, user_id, jours=7):
     out['champignons'] = [{'id': i, 'nom': 'Champignon', 'x': x, 'y': y, 'n': n, 'vu': min_(t)} for i, (t, x, y, n, _) in champis.items() if i in d]
 
     out['pieges'] = [{'id': p.id, 'nom': 'Piège' + (' à ' + p.piege_type if p.piege_type else ''), 'x': p.pos_x, 'y': p.pos_y, 'n': p.pos_n} for p in _pieges(coterie)]
+    out['portails'] = [{k: p[k] for k in ('id', 'x', 'y', 'n', 'xd', 'yd', 'nd')} for p in portails(coterie)]
     out['diplomatie'], out['admin'] = diplomatie.liste(coterie.id), coterie.has_partage(user_id, True)
     return out
 

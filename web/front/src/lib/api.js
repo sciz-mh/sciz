@@ -114,6 +114,7 @@ export const deleteEvent = (id) => del('/events/' + id)
 // CARTE
 export const getCarte = (coterieId, jours) => get(`/carte/${coterieId}?jours=${jours}`)
 export const getCarteLieux = () => get('/carte/lieux')
+export const getCarteStations = () => get('/carte/stations')
 export const getCarteFiche = (coterieId, genre, id) => get(`/carte/${coterieId}/${genre}/${id}`)
 export const saveDiplomatie = (coterieId, ligne) => post('/diplomatie/' + coterieId, ligne)
 export const deleteDiplomatie = (coterieId, id) => del(`/diplomatie/${coterieId}/${id}`)

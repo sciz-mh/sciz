@@ -18,6 +18,11 @@
         </span>
         <span class="n">N {{ e.n }}</span>
       </button>
+      <div class="d-flex align-center flex-wrap ga-2 mt-3">
+        <label class="text-body-small">N <input v-model.number="n" type="number" min="-125" max="0" class="champ-n" aria-label="Profondeur pour le trajet"></label>
+        <v-btn size="small" variant="tonal" @click="$emit('trajet', 'depart', { ...choix, n })">Partir d'ici</v-btn>
+        <v-btn size="small" variant="tonal" @click="$emit('trajet', 'arrivee', { ...choix, n })">Aller ici</v-btn>
+      </div>
     </template>
 
     <!-- Fiche d'un élément -->
@@ -38,6 +43,8 @@
         </template>
         <div class="d-flex flex-wrap ga-2 mt-4">
           <v-btn v-if="events.length" size="small" variant="tonal" :to="{ path: '/voliere', query: { numero: element.id } }">Tous ses événements</v-btn>
+          <v-btn size="small" variant="tonal" @click="$emit('trajet', 'depart', element)">Partir d'ici</v-btn>
+          <v-btn size="small" variant="tonal" @click="$emit('trajet', 'arrivee', element)">Aller ici</v-btn>
           <v-btn v-for="m in marquables" :key="m.genre" size="small" variant="tonal" @click="$emit('marquer', m)">{{ m.label }}</v-btn>
           <v-btn v-if="fiche?.lien" size="small" variant="tonal" :href="fiche.lien" target="_blank" rel="noopener">MountyHall</v-btn>
         </div>
@@ -59,18 +66,20 @@ const props = defineProps({
   coterieId: { type: Number, required: true },
   choix: { type: Object, required: true },
   els: { type: Array, required: true },
-  trous: { type: Array, default: null },
+  trous: { type: Number, default: null }, // fond du puits de météorite de la case
   diplo: { type: Function, required: true }, // élément -> ligne de diplomatie ou null
   admin: Boolean,
+  fond: { type: Number, default: 0 }, // profondeur proposée pour un trajet depuis une case vide
 })
-defineEmits(['fermer', 'marquer'])
+defineEmits(['fermer', 'marquer', 'trajet'])
 
 const element = ref(null)
+const n = ref(props.fond)
 const fiche = ref(null)
 const events = ref([])
 const chargement = ref(false)
 const erreur = ref('')
-watch(() => props.choix, (c) => { element.value = c.element || null }, { immediate: true })
+watch(() => props.choix, (c) => { element.value = c.element || null; n.value = props.els[0]?.n ?? props.fond }, { immediate: true })
 
 // Ce qu'un admin peut inscrire dans la diplomatie depuis cette fiche
 const marquables = computed(() => {
@@ -81,7 +90,7 @@ const marquables = computed(() => {
   return []
 })
 const tries = computed(() => [...props.els].sort((a, b) => b.n - a.n || CAT[a.cat].rang - CAT[b.cat].rang))
-const dangers = computed(() => [resume(props.els.filter((e) => CAT[e.cat].danger)), props.trous && `trou de météorite (N ${props.trous.join(', ')})`].filter(Boolean).join(', '))
+const dangers = computed(() => [resume(props.els.filter((e) => CAT[e.cat].danger)), props.trous && `trou de météorite (jusqu'à N ${props.trous})`].filter(Boolean).join(', '))
 const niveau = (e) => (e.niv == null ? '' : 'niveau ' + (Array.isArray(e.niv) ? (e.niv[0] === e.niv[1] ? e.niv[0] : `${e.niv[0]} à ${e.niv[1]}`) : e.niv))
 const sous = (e) => [CAT[e.cat].label, e.race, niveau(e), e.guilde, e.vu ? 'vu ' + anciennete(e.vu) : ''].filter(Boolean).join(', ')
 
@@ -106,6 +115,7 @@ watch(element, async (e) => {
 .nom { display: block; font-weight: 600; font-size: 0.9rem; overflow-wrap: anywhere; }
 .sous { display: block; font-size: 0.76rem; opacity: 0.7; }
 .statut { font-size: 0.76rem; font-weight: 700; }
+.champ-n { width: 62px; margin-left: 4px; padding: 4px 6px; border: thin solid rgba(var(--v-border-color), 0.4); border-radius: 8px; }
 .diplo { padding: 6px 10px; font-size: 0.86rem; border-left: 4px solid; border-radius: 4px; background: rgba(var(--v-theme-on-surface), 0.05); overflow-wrap: anywhere; }
 .n { font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
 .min-w-0 { min-width: 0; }

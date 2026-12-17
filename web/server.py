@@ -519,6 +519,15 @@ def compresse(data):
 def get_carte_lieux():
     return compresse(carte.lieux())
 
+@webapp.route('/api/carte/stations', endpoint='get_carte_stations', methods=('GET',))
+@user_jwt_check
+def get_carte_stations():
+    try:
+        return compresse(carte.stations())
+    except requests.RequestException as e:
+        sg.logger.warning('Stations TGV indisponibles : %s' % e)
+        return jsonify(message='MountyHall ne répond pas, réessayez plus tard.'), 503
+
 @webapp.route('/api/carte/<int:coterie_id>', endpoint='get_carte', methods=('GET',))
 @webapp.route('/api/carte/<int:coterie_id>/<string:genre>/<int:id>', endpoint='get_carte', methods=('GET',))
 @user_jwt_check

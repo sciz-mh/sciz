@@ -23,9 +23,10 @@ const CARTE = (() => {
       trolls: [{ id: 104001, nom: 'Grümf le Vaillant', race: 'Durakuir', niv: 42, guilde: 'Les Essais', guilde_id: 77, membre: true, x: 12, y: -8, n: -30, vu: 5 }, ...suite(120, (i) => ({ id: 105000 + i, nom: 'Trõll ' + i, race: 'Skrim', niv: r(1, 60), guilde: i % 3 ? null : 'Les Essais', guilde_id: i % 3 ? null : 77, membre: i < 6, ...pt() }))],
       monstres: [{ id: 8000001, nom: 'Daemonite', age: 'Novice', tag: null, niv: [26, 28], famille: 'Démon', suivant: false, x: 12, y: -8, n: -31, vu: 5 }, ...suite(3000, (i) => { const m = noms[r(0, 3)]; return { id: 8100000 + i, nom: i % 9 ? m[0] : 'Gowap Apprivoisé', age: 'Novice', tag: null, niv: i % 11 ? [m[2], m[2] + 2] : null, famille: m[1], suivant: i % 9 === 0, ...pt() } })],
       tresors: suite(900, (i) => ({ id: 17000000 + i, nom: 'Potion', type: 'Potion', ...pt() })), champignons: suite(200, (i) => ({ id: 9000000 + i, nom: 'Champignon', ...pt() })),
-      pieges: [{ id: 4000001, nom: 'Piège à Feu', x: 13, y: -8, n: -30 }],
+      portails: [{ id: 4100004, x: 20, y: -10, n: -30, xd: -60, yd: 40, nd: -50 }], pieges: [{ id: 4000001, nom: 'Piège à Feu', x: 13, y: -8, n: -30 }],
     },
-    lieux: { noms: ['Puits', 'Grande Tanière (9)', 'Forge', 'Nid', 'Portail de Téléportation'], genres: ['danger', 'taniere', 'lieu', 'nid', 'portail'], lieux: suite(1500, (i) => { const k = r(0, 4); return [4100000 + i, k, k, r(-100, 100), r(-100, 100), r(-100, -1)] }), trous: suite(28000, () => [r(-100, 100), r(-100, 100), r(-99, -1)]).flat() },
+    lieux: { noms: ['Puits', 'Grande Tanière (9)', 'Forge', 'Nid', 'Portail de Téléportation'], genres: ['danger', 'taniere', 'lieu', 'nid', 'portail'], lieux: suite(1500, (i) => { const k = r(0, 4); return [4100000 + i, k, k, r(-100, 100), r(-100, 100), r(-100, -1)] }), trous: suite(306, () => [r(-100, 100), r(-100, 100), [-99, -69, -59][r(0, 2)]]) },
+    stations: suite(350, (i) => [1900000 + i, r(-100, 100), r(-100, 100), r(-95, -10), [0, 0, 100, 1000, 99999][r(0, 4)], [0.6, 1, 1.4][r(0, 2)], 'Téléporteur ' + i]),
   }
 })()
 
@@ -199,6 +200,7 @@ const routes = [
   ['GET', /^\/diplomatie\/cherche$/, (req) => { const p = new URL(req.url, 'http://x').searchParams; return [200, p.get('genre') === 'guilde' ? [{ cible: '77', nom: 'Les Essais' }] : [{ cible: '105010', nom: 'Trõll 10' }]] }],
   ['POST', /^\/diplomatie\/(\d+)$/, (req, res, p, body) => { const d = CARTE.coterie.diplomatie; const i = d.findIndex((l) => l.genre === body.genre && l.cible === body.cible); const l = { id: i < 0 ? 90 + d.length : d[i].id, nom: body.cible, auteur: 'Grümf le Vaillant', ...body }; i < 0 ? d.push(l) : d.splice(i, 1, l); return [200, d] }],
   ['DELETE', /^\/diplomatie\/(\d+)\/(\d+)$/, (req, res, [, id]) => { CARTE.coterie.diplomatie = CARTE.coterie.diplomatie.filter((l) => l.id !== Number(id)); return [200, CARTE.coterie.diplomatie] }],
+  ['GET', /^\/carte\/stations$/, () => [200, CARTE.stations]],
   ['GET', /^\/carte\/lieux$/, () => [200, CARTE.lieux]],
   ['GET', /^\/carte\/(\d+)$/, (req, res, [cid]) => (myPartage(cid) ? [200, CARTE.coterie] : [401, { message: 'Autorisation requise' }])],
   ['GET', /^\/carte\/(\d+)\/(\w+)\/(\d+)$/, (req, res, [, genre, id]) => (genre === 'champignons' ? [404, { message: 'La coterie ne sait rien de plus.' }]

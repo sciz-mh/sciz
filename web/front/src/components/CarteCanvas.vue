@@ -29,12 +29,14 @@ const props = defineProps({
   cases: { type: Map, required: true },
   trous: { type: Map, required: true },
   moi: { type: Object, default: null },
+  trajet: { type: Object, default: null }, // { etapes } de lib/trajet.js
   marques: { type: Map, required: true }, // clé de case -> statut de diplomatie
   choix: { type: Object, default: null }, // case sélectionnée { x, y }
 })
 const emit = defineEmits(['choisir'])
 
 const REGLE = 22
+const TRAJET = '#1565d8'
 const Z_MIN = 8
 const LIMITE = 115
 const boite = ref(null)
@@ -114,7 +116,7 @@ function survole (p) {
   const els = props.cases.get(cle(x, y))?.els || []
   const trous = props.trous.get(cle(x, y))
   survol.value = { x, y, px: borne(p[0] + 14, 0, Math.max(0, taille.value.w - 230)), py: p[1] + 18 > taille.value.h - 60 ? p[1] - 46 : p[1] + 18,
-    texte: [resume(els), trous && `trou de météorite (N ${trous.join(', ')})`].filter(Boolean).join(', ') }
+    texte: [resume(els), trous && `trou de météorite (jusqu'à N ${trous})`].filter(Boolean).join(', ') }
 }
 const roule = (e) => zoome(Math.exp(-borne(e.deltaY * (e.deltaMode ? 30 : 1), -300, 300) / 400), ...pos(e))
 function clavier (e) {
@@ -127,7 +129,7 @@ function clavier (e) {
 // --- Dessin ---
 let prevu = 0
 function dessine () { prevu ||= requestAnimationFrame(() => { prevu = 0; peint() }) }
-watch([() => props.cases, () => props.trous, () => props.choix, () => props.moi, () => props.marques, vue, taille, couleurs], dessine)
+watch([() => props.cases, () => props.trous, () => props.choix, () => props.moi, () => props.marques, () => props.trajet, vue, taille, couleurs], dessine)
 
 const opacite = (vu) => (vu < 1440 ? 1 : vu < 10080 ? 0.6 : 0.4)
 
@@ -224,6 +226,28 @@ function peint () {
     g.strokeStyle = coul.surface; g.lineWidth = 5; g.stroke()
     g.setLineDash(statut === 'surveille' ? [5, 3] : [])
     g.strokeStyle = STATUTS[statut].color; g.lineWidth = 2.5; g.stroke(); g.setLineDash([])
+  }
+
+  if (props.trajet) {
+    const C = (p) => [X(p.x) + t / 2, Y(p.y) + t / 2]
+    const trait = (points, pointille) => {
+      g.setLineDash(pointille ? [9, 6] : []); g.lineJoin = g.lineCap = 'round'
+      for (const [coulTrait, epais] of [[coul.surface, 7], [TRAJET, 3.5]]) {
+        g.strokeStyle = coulTrait; g.lineWidth = epais
+        g.beginPath(); points.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](...C(p))); g.stroke()
+      }
+      g.setLineDash([])
+    }
+    const et = props.trajet.etapes
+    for (const e of et) trait(e.cases || [e.de, e.a], e.type !== 'marche') // pointillé : T.G.V. ou portail
+    const bornes = et.length ? [et[0].de, ...et.map((e) => e.a)] : []
+    g.font = "700 11px 'Inter Variable', sans-serif"
+    bornes.forEach((p, i) => {
+      const [cx, cy] = C(p)
+      g.fillStyle = coul.surface; g.beginPath(); g.arc(cx, cy, 11, 0, 7); g.fill()
+      g.fillStyle = TRAJET; g.beginPath(); g.arc(cx, cy, 9.5, 0, 7); g.fill()
+      g.fillStyle = '#fff'; g.fillText(i === 0 ? 'D' : i === bornes.length - 1 ? 'A' : i, cx, cy + 0.5)
+    })
   }
 
   if (props.moi && dedans(props.moi.x, props.moi.y)) {
