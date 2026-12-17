@@ -86,7 +86,7 @@
           <label v-for="c in categories" :key="c.key" class="categorie">
             <input v-model="cats" type="checkbox" :value="c.key" :style="{ accentColor: c.color }">
             <span class="pastille" :class="c.danger && 'hachures ' + c.key" :style="{ background: c.danger ? undefined : c.color }" />
-            <span class="flex-grow-1">{{ c.label }}<span v-if="c.key === 'trolls' && coterieId > 0" class="dont"><span class="pastille" :style="{ background: CAT.membres.color }" /> coterie</span></span>
+            <span class="flex-grow-1">{{ c.label }}<span v-if="c.key === 'trolls' && coterieId > 0" class="dont"><span class="pastille" :style="{ background: CAT.membres.color }" /> Coterie</span></span>
             <span class="compte">{{ fmt((comptes[c.key] || 0) + (c.key === 'danger' ? trous.size : 0)) }}</span>
           </label>
         </v-card>

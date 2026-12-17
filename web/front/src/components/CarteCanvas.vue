@@ -40,8 +40,8 @@ const TRAJET = '#1565d8'
 const Z_MIN = 8
 const ICONE = 20 // pixels : la pastille d'une icône seule sur la carte dézoomée
 // Dans une case, les icônes grandissent avec elle sans la remplir ni se toucher : [part de la case, centres], selon leur nombre
-const COINS = [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]
-const PLACES = [null, [0.7, [[0.5, 0.5]]], [0.6, [[0.3, 0.3], [0.7, 0.7]]], [0.5, COINS], [0.5, COINS]]
+const COINS = [[0.24, 0.24], [0.76, 0.24], [0.24, 0.76], [0.76, 0.76]]
+const PLACES = [null, [0.7, [[0.5, 0.5]]], [0.54, [[0.28, 0.28], [0.72, 0.72]]], [0.44, COINS], [0.44, COINS]]
 const LIMITE = 1000
 const boite = ref(null)
 const toile = ref(null)
