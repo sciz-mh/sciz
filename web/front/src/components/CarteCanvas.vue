@@ -38,7 +38,7 @@ const emit = defineEmits(['choisir'])
 const REGLE = 22
 const TRAJET = '#1565d8'
 const Z_MIN = 8
-const ICONE = 20 // pixels : la pastille d'une icône, dans les cases comme dans les tas
+const ICONE = 24 // pixels : la pastille d'une icône seule
 const LIMITE = 1000
 const boite = ref(null)
 const toile = ref(null)
@@ -237,7 +237,7 @@ function peint () {
 
   if (!palier.value) {
     // Même taille pour toutes, seules ou à plusieurs dans la case, et sans la remplir quand on zoome
-    const s = Math.min(28, Math.max(t / 2, Math.min(ICONE, t * 0.75)))
+    const s = Math.min(34, Math.max(t / 2, Math.min(ICONE, t * 0.9)))
     for (const v of visibles) {
       const gr = groupes(v.els).slice(0, 4)
       const n = gr.length > 1 ? 2 : 1
@@ -263,7 +263,7 @@ function peint () {
       g.strokeStyle = CAT[c].color; g.beginPath(); g.arc(cx, cy, a.r - trait / 2, angle, fin); g.stroke()
       angle = fin
     }
-    const avecIcone = a.r >= 16 && icone(icones[[...a.gr].sort((p, q) => q[1].length - p[1].length)[0][0]], cx, cy - a.r * 0.27, ICONE * 0.7)
+    const avecIcone = a.r >= 16 && icone(icones[[...a.gr].sort((p, q) => q[1].length - p[1].length)[0][0]], cx, cy - a.r * 0.27, 14)
     const f = avecIcone ? Math.max(10, a.r * 0.46) : Math.max(10, a.r * 0.78)
     g.font = `700 ${f}px 'Inter Variable', sans-serif`
     g.fillStyle = encre; g.fillText(total, cx, avecIcone ? cy + a.r * 0.36 : cy + 0.5)
