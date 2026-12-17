@@ -1,7 +1,6 @@
-// Trajets dans le Hall : à pied, par T.G.V. et par portail. Trous, puits, geysers et pièges sont toujours évités.
+// Trajets dans le Hall : à pied (ou en Déplacement Éclair) et par T.G.V. Trous, puits, geysers et pièges sont toujours évités.
 // Une position : { x, y, n } avec n négatif sous terre. Coûts vérifiés sur 60 000 déplacements réels.
 export const PA_TGV = 6
-export const PA_PORTAIL = 4
 export const DISSUASIF = 20000 // à partir de ce prix public, la station est fermée au public
 const BORD = 125
 const FOND = 130
@@ -103,92 +102,43 @@ export function marche (a, b, t, de) {
   return null
 }
 
-// --- Enchaînement des portails ---
 /**
- * PA pour atteindre chaque portail depuis `o` (ou, à l'envers, pour aller de chaque portail à `o`).
- * Renvoie [{ p: position de départ suivante, pa, via: portail, suite }], `o` compris.
- */
-function portee (o, portails, de, envers) {
-  const fini = [{ p: o, pa: 0, via: null, suite: null }]
-  const reste = portails.map((r) => ({ r, pa: Infinity, suite: null }))
-  let dernier = fini[0]
-  while (reste.length) {
-    let m = 0
-    reste.forEach((e, i) => {
-      // à l'endroit : de la sortie du précédent à mon entrée ; à l'envers : de ma sortie à l'entrée du suivant
-      const pa = dernier.pa + PA_PORTAIL + (envers ? pas(e.r.sortie, dernier.p, de) : pas(dernier.p, e.r.entree, de))
-      if (pa < e.pa) { e.pa = pa; e.suite = dernier }
-      if (e.pa < reste[m].pa) m = i
-    })
-    const [e] = reste.splice(m, 1)
-    dernier = { p: envers ? e.r.entree : e.r.sortie, pa: e.pa, via: e.r, suite: e.suite }
-    fini.push(dernier)
-  }
-  return fini
-}
-
-function meilleur (points, cible, de) {
-  let m = null
-  for (const e of points) {
-    const pa = e.pa + pas(e.p, cible, de)
-    if (!m || pa < m.pa) m = { pa, e }
-  }
-  return m
-}
-
-/**
- * Trajets possibles, du plus rapide au moins cher : [{ pa, gg, etapes: [{ type, pa, gg, de, a, cases, … }] }].
+ * Trajets possibles, du plus rapide au moins cher : [{ pa, gg, etapes: [{ type: 'marche' | 'tgv', pa, gg, de, a, cases }] }].
  * Au plus un T.G.V. par trajet : toutes les stations se rejoignent en un voyage.
- * shortcut: le choix des portails ignore les obstacles, comptés ensuite case par case ; à revoir si les cases occupées deviennent nombreuses.
+ * shortcut: le choix des stations ignore les obstacles, comptés ensuite case par case ; à revoir si les cases occupées deviennent nombreuses.
  */
-export function trajets (depart, arrivee, { de = true, stations = [], portails = [], terrain: t, budget = null }) {
-  const aller = portee(depart, portails, de, false)
-  const retour = portee(arrivee, portails, de, true)
-  const choix = []
-  const sans = meilleur(aller, arrivee, de)
-  choix.push({ pa: sans.pa, gg: 0, debut: sans.e, fin: null, a: null, b: null })
+export function trajets (depart, arrivee, { de = true, stations = [], terrain: t, budget = null }) {
+  const aPied = pas(depart, arrivee, de)
+  const choix = [{ pa: aPied, gg: 0 }]
   const ouvertes = stations.filter((s) => s.prix < DISSUASIF)
-  const monte = ouvertes.map((s) => meilleur(aller, s, de))
-  const descend = ouvertes.map((s) => meilleur(retour, s, de))
+  const monte = ouvertes.map((s) => pas(depart, s, de))
+  const descend = ouvertes.map((s) => pas(s, arrivee, de))
   ouvertes.forEach((a, i) => ouvertes.forEach((b, j) => {
-    const pa = monte[i].pa + PA_TGV + descend[j].pa
-    if (i === j || pa >= sans.pa) return
+    const pa = monte[i] + PA_TGV + descend[j]
+    if (i === j || pa >= aPied) return
     const gg = prixTgv(a, b)
-    if (budget === null || gg <= budget) choix.push({ pa, gg, debut: monte[i].e, fin: descend[j].e, a, b })
+    if (budget === null || gg <= budget) choix.push({ pa, gg, a, b })
   }))
-  // Du plus rapide au moins cher ; une étape n'est gardée que si elle fait vraiment baisser le prix
+  // Du plus rapide au moins cher ; un choix n'est gardé que s'il fait vraiment baisser le prix
   choix.sort((p, q) => p.pa - q.pa || p.gg - q.gg)
   const front = []
   for (const c of choix) if (!front.length || c.gg === 0 || c.gg <= front.at(-1).gg * 0.8) { front.push(c); if (c.gg === 0) break }
   const gardes = front.length > 6 ? [...front.slice(0, 5), front.at(-1)] : front
 
-  const detaille = (c) => {
+  const detaille = ({ gg, a, b }) => {
     const etapes = []
-    let ici = depart
-    const va = (but, quoi) => {
+    const va = (ici, but, quoi) => {
       if (ici.x === but.x && ici.y === but.y && ici.n === but.n) return true
       const m = marche(ici, but, t, de)
       if (m) etapes.push({ type: 'marche', de: ici, a: but, gg: 0, quoi, ...m })
-      ici = but
       return !!m
     }
-    const prend = (r) => {
-      const ok = va(r.entree, 'portail')
-      etapes.push({ type: 'portail', pa: PA_PORTAIL, gg: 0, de: r.entree, a: r.sortie })
-      ici = r.sortie
-      return ok
+    if (a) {
+      if (!va(depart, a, 'tgv')) return null
+      etapes.push({ type: 'tgv', pa: PA_TGV, gg, de: a, a: b })
     }
-    const avant = []
-    for (let e = c.debut; e.via; e = e.suite) avant.unshift(e.via)
-    let ok = avant.every(prend)
-    if (c.a) {
-      ok = ok && va(c.a, 'tgv')
-      etapes.push({ type: 'tgv', pa: PA_TGV, gg: c.gg, de: c.a, a: c.b })
-      ici = c.b
-      for (let e = c.fin; e.via; e = e.suite) ok = ok && prend(e.via)
-    }
-    ok = ok && va(arrivee, 'arrivee')
-    return ok && { pa: etapes.reduce((s, e) => s + e.pa, 0), gg: c.gg, etapes }
+    if (!va(b || depart, arrivee, 'arrivee')) return null
+    return { pa: etapes.reduce((s, e) => s + e.pa, 0), gg, etapes }
   }
   return gardes.map(detaille).filter(Boolean).sort((p, q) => p.pa - q.pa || p.gg - q.gg).filter((c, i, l) => !i || c.gg < l[i - 1].gg)
 }

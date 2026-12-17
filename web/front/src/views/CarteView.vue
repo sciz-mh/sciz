@@ -27,7 +27,7 @@
 
           <details ref="blocTrajet" class="mt-3" :open="!!(trajetDe || trajetVers)">
             <summary class="section-title">Trajet</summary>
-            <TrajetPanel v-if="donnees" ref="panneau" v-model:depart="trajetDe" v-model:arrivee="trajetVers" v-model:opts="trajetOpts" class="mt-2" :moi="donnees.moi || null" :portails="donnees.portails" :terrain="leTerrain" @trajet="traceTrajet" />
+            <TrajetPanel v-if="donnees" ref="panneau" v-model:depart="trajetDe" v-model:arrivee="trajetVers" v-model:opts="trajetOpts" class="mt-2" :moi="donnees.moi || null" :terrain="leTerrain" @trajet="traceTrajet" />
           </details>
 
           <div class="rang mt-3">
@@ -148,7 +148,7 @@ const vue = ref({ x: nombre(q.x, 0), y: nombre(q.y, 0), z: Math.min(VUE_MAX, Mat
 // Sans lien, on reprend ceux du dernier passage de ce trõll, les mêmes pour toutes ses coteries.
 const CLE = 'sciz.carte.' + session.user?.id
 const liste = (t) => t.split(',').filter(Boolean)
-const ORIGINE = { n: [N_MIN, 0], recherche: '', jours: 7, nivMin: '', nivMax: '', familles: [], cats: CATEGORIES.filter((c) => !c.off).map((c) => c.key), trajet: { de: true, portails: true, tgv: true, budget: '' } }
+const ORIGINE = { n: [N_MIN, 0], recherche: '', jours: 7, nivMin: '', nivMax: '', familles: [], cats: CATEGORIES.filter((c) => !c.off).map((c) => c.key), trajet: { de: true, tgv: true, budget: '' } }
 const reglages = { ...ORIGINE, ...(q.z === undefined ? read(CLE, {}) : {
   n: [nombre(q.n0, N_MIN), nombre(q.n1, 0)].sort((a, b) => a - b),
   recherche: q.q || '',
@@ -157,7 +157,7 @@ const reglages = { ...ORIGINE, ...(q.z === undefined ? read(CLE, {}) : {
   nivMax: q.niv1 ?? '',
   ...(q.f ? { familles: liste(q.f) } : {}),
   ...(typeof q.c === 'string' ? { cats: liste(q.c) } : {}),
-  ...(typeof q.t === 'string' ? { trajet: { de: q.t.includes('d'), portails: q.t.includes('p'), tgv: q.t.includes('t'), budget: q.gg ?? '' } } : {}),
+  ...(typeof q.t === 'string' ? { trajet: { de: q.t.includes('d'), tgv: q.t.includes('t'), budget: q.gg ?? '' } } : {}),
 }) }
 const n = ref(reglages.n)
 const recherche = ref(reglages.recherche)
@@ -355,7 +355,7 @@ function adresse () {
   if (trajetVers.value) o.vers = trajetVers.value
   if (trajetDe.value || trajetVers.value) {
     const t = trajetOpts.value
-    o.t = (t.de ? 'd' : '') + (t.portails ? 'p' : '') + (t.tgv ? 't' : '')
+    o.t = (t.de ? 'd' : '') + (t.tgv ? 't' : '')
     if (t.budget) o.gg = t.budget
   }
   if (jours.value !== 7) o.j = jours.value

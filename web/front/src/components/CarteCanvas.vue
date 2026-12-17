@@ -245,7 +245,7 @@ function peint () {
       g.setLineDash([])
     }
     const et = props.trajet.etapes
-    for (const e of et) trait(e.cases || [e.de, e.a], e.type !== 'marche') // pointillé : T.G.V. ou portail
+    for (const e of et) trait(e.cases || [e.de, e.a], e.type !== 'marche') // pointillé : T.G.V.
     const bornes = et.length ? [et[0].de, ...et.map((e) => e.a)] : []
     g.font = "700 11px 'Inter Variable', sans-serif"
     bornes.forEach((p, i) => {

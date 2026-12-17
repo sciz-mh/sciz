@@ -180,7 +180,6 @@ def carte(coterie, user_id, jours=7):
     out['champignons'] = [{'id': i, 'nom': 'Champignon', 'x': x, 'y': y, 'n': n, 'vu': min_(t)} for i, (t, x, y, n, _) in champis.items() if i in d]
 
     out['pieges'] = [{'id': p.id, 'nom': 'Piège' + (' à ' + p.piege_type if p.piege_type else ''), 'x': p.pos_x, 'y': p.pos_y, 'n': p.pos_n} for p in _pieges(coterie)]
-    out['portails'] = [{k: p[k] for k in ('id', 'x', 'y', 'n', 'xd', 'yd', 'nd')} for p in portails(coterie)]
     out['diplomatie'], out['admin'] = diplomatie.liste(coterie.id), coterie.has_partage(user_id, True)
     return out
 

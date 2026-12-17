@@ -32,10 +32,4 @@ let t = trajets(P(0, 0, -10), P(100, 0, -10), { stations: gares, terrain: vide }
 assert.deepEqual([t[0].pa, t[0].etapes.map((e) => e.type)], [10, ['marche', 'tgv', 'marche']])
 assert.equal(t.at(-1).gg, 0); assert.ok(t.at(-1).pa > 50 && t.every((c, i) => !i || (c.pa > t[i - 1].pa && c.gg < t[i - 1].gg)))
 assert.equal(trajets(P(0, 0, -10), P(100, 0, -10), { stations: gares, terrain: vide, budget: 10 }).length, 1)
-const portail = { entree: P(0, 3, -10), sortie: P(100, 3, -10) }
-t = trajets(P(0, 0, -10), P(100, 0, -10), { portails: [portail], terrain: vide })
-assert.deepEqual([t.length, t[0].pa, t[0].etapes.map((e) => e.type)], [1, 10, ['marche', 'portail', 'marche']])
-// T.G.V. puis portail : le retour se lit bien à l'endroit
-t = trajets(P(0, 0, -10), P(100, 90, -10), { stations: gares, portails: [{ ...portail, entree: P(97, 0, -10), sortie: P(100, 89, -10) }], terrain: vide })
-assert.deepEqual([t[0].pa, t[0].etapes.map((e) => e.type)], [2 + 6 + 1 + 4 + 1, ['marche', 'tgv', 'marche', 'portail', 'marche']])
 console.log('trajets OK')

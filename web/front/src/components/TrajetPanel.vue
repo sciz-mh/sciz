@@ -4,7 +4,6 @@
       <label class="rang"><span class="quoi">Départ</span><input v-model="depart" class="champ" placeholder="X / Y / N" maxlength="20"><v-btn v-if="moi" size="x-small" variant="tonal" @click.prevent="depart = texte(moi)">Moi</v-btn></label>
       <label class="rang"><span class="quoi">Arrivée</span><input v-model="arrivee" class="champ" placeholder="X / Y / N" maxlength="20"></label>
       <label class="rang option"><input v-model="opts.de" type="checkbox"> Avec Déplacement Éclair</label>
-      <label class="rang option"><input v-model="opts.portails" type="checkbox"> Portails de la coterie ({{ portails.length }})</label>
       <div class="rang"><label class="rang option flex-grow-1"><input v-model="opts.tgv" type="checkbox"> T.G.V.</label>
         <label v-if="opts.tgv" class="rang">max <input v-model="opts.budget" type="number" min="0" class="champ budget" aria-label="Budget maximum en GG"> GG</label></div>
       <div class="d-flex ga-2">
@@ -23,15 +22,13 @@
       <ol class="etapes">
         <li v-for="(e, i) in resultats[choisi].etapes" :key="i">
           <template v-if="e.type === 'marche'">{{ opts.de ? 'Déplacement Éclair' : 'À pied' }} jusqu'à {{ QUOI[e.quoi] }} <b>{{ texte(e.a) }}</b></template>
-          <template v-else-if="e.type === 'tgv'">T.G.V. vers <b>{{ e.a.nom }}</b> ({{ e.a.id }}), {{ texte(e.a) }}</template>
-          <template v-else>Portail vers <b>{{ texte(e.a) }}</b></template>
+          <template v-else>T.G.V. vers <b>{{ e.a.nom }}</b> ({{ e.a.id }}), {{ texte(e.a) }}</template>
           <span class="note"> {{ e.pa }} PA<template v-if="e.type === 'tgv'">, {{ e.gg ? fmt(e.gg) + ' GG' : 'gratuit' }}</template></span>
         </li>
       </ol>
       <div class="note">
         PA au minimum : une case occupée que la coterie ne voit pas coûte 1 PA de plus au départ. Trous, puits, geysers et pièges connus sont évités.
         <template v-if="resultats.some((r) => r.gg)"> Les GG viennent des prix publics de MountyHall, sans les diplomaties de guilde, qui peuvent les changer.</template>
-        <template v-if="resultats[choisi].etapes.some((e) => e.type === 'portail')"> Un portail fait arriver à quelques cases près et peut avoir disparu.</template>
       </div>
     </div>
   </div>
@@ -46,15 +43,14 @@ import { trajets } from '../lib/trajet'
 
 const props = defineProps({
   moi: { type: Object, default: null },
-  portails: { type: Array, required: true }, // [{ x, y, n, xd, yd, nd }]
   terrain: { type: Function, required: true },
 })
 const depart = defineModel('depart', { type: String, required: true })
 const arrivee = defineModel('arrivee', { type: String, required: true })
 const emit = defineEmits(['trajet'])
 
-const QUOI = { arrivee: 'l\'arrivée', tgv: 'la station', portail: 'le portail' }
-const opts = defineModel('opts', { type: Object, required: true }) // { de, portails, tgv, budget }
+const QUOI = { arrivee: 'l\'arrivée', tgv: 'la station' }
+const opts = defineModel('opts', { type: Object, required: true }) // { de, tgv, budget }
 const resultats = ref(null)
 const choisi = ref(0)
 const calcul = ref(false)
@@ -84,7 +80,6 @@ async function calcule () {
     const max = opts.value.budget ? Number(opts.value.budget) : null
     resultats.value = trajets(a, b, {
       de: opts.value.de, terrain: props.terrain(), stations: opts.value.tgv ? stations || [] : [], budget: max,
-      portails: opts.value.portails ? props.portails.map((p) => ({ entree: { x: p.x, y: p.y, n: p.n }, sortie: { x: p.xd, y: p.yd, n: p.nd } })) : [],
     })
     choisi.value = 0
     montre(true)
