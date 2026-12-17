@@ -6,7 +6,7 @@ import { clearSession } from './lib/session'
 const routes = [
   { path: '/', name: 'accueil', component: () => import('./views/LandingView.vue'), meta: { public: true, title: 'Accueil' } },
   { path: '/voliere', name: 'voliere', component: () => import('./views/VoliereView.vue'), meta: { title: 'Volière' } },
-  { path: '/voliere/carte/:id(\\d+)?', name: 'carte', component: () => import('./views/CarteView.vue'), meta: { title: 'Carte' } },
+  { path: '/carte/:id(\\d+)?', name: 'carte', component: () => import('./views/CarteView.vue'), meta: { title: 'Carte' } },
   { path: '/bestiaire', name: 'bestiaire', component: () => import('./views/BestiaireView.vue'), meta: { title: 'Bestiaire' } },
   { path: '/coteries/:id?', name: 'coteries', component: () => import('./views/CoteriesView.vue'), meta: { title: 'Coteries' } },
   { path: '/stats', name: 'stats', component: () => import('./views/StatsView.vue'), meta: { title: 'Stats' } },
@@ -15,6 +15,7 @@ const routes = [
   // Anciennes adresses (favoris, liens partagés)
   { path: '/conditions', name: 'conditions', component: () => import('./views/LegalView.vue'), meta: { public: true, title: 'Conditions et confidentialité' } },
   { path: '/home', redirect: '/' },
+  { path: '/voliere/carte/:id(\\d+)?', redirect: (to) => ({ name: 'carte', params: to.params, query: to.query }) },
   { path: '/event', redirect: '/voliere' },
   { path: '/bestiary', redirect: '/bestiaire' },
   { path: '/share', redirect: '/coteries' },

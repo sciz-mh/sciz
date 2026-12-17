@@ -2,13 +2,12 @@
   <div class="page vue-carte">
     <div class="head">
       <div class="d-none d-md-block">
-        <h1 class="page-title">Volière</h1>
+        <h1 class="page-title">Carte</h1>
         <div class="page-subtitle">Ce que voient les membres de la coterie, sur la carte du Hall.</div>
       </div>
       <v-spacer class="d-none d-md-flex" />
-      <CoterieSelect :model-value="coterieId" class="head-select" @update:model-value="(id) => router.replace('/voliere/carte/' + id)" />
+      <CoterieSelect :model-value="coterieId" class="head-select" @update:model-value="(id) => router.replace('/carte/' + id)" />
     </div>
-    <VoliereTabs />
 
     <v-empty-state v-if="erreur && !donnees" :icon="mdiMapMarkerOffOutline" title="Carte indisponible" :text="erreur">
       <template #actions><v-btn color="primary" @click="charge">Réessayer</v-btn></template>
@@ -104,7 +103,7 @@
     <v-bottom-sheet v-if="!desktop" :model-value="!!choix" scrollable @update:model-value="choix = null">
       <v-card v-if="choix" class="pa-4 detail-mobile"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" /></v-card>
     </v-bottom-sheet>
-    <DiplomatieDialog v-if="donnees" v-model="diploOuverte" :coterie-id="coterieId" :lignes="donnees.diplomatie" :admin="donnees.admin" :depart="diploDepart" @change="(l) => { donnees = { ...donnees, diplomatie: l } }" />
+    <DiplomatieDialog v-if="donnees && coterieId" v-model="diploOuverte" :coterie-id="coterieId" :lignes="donnees.diplomatie" :admin="donnees.admin" :depart="diploDepart" @change="(l) => { donnees = { ...donnees, diplomatie: l } }" />
   </div>
 </template>
 
@@ -120,7 +119,6 @@ import CarteCase from '../components/CarteCase.vue'
 import DiplomatieDialog from '../components/DiplomatieDialog.vue'
 import CoterieSelect from '../components/CoterieSelect.vue'
 import TrajetPanel from '../components/TrajetPanel.vue'
-import VoliereTabs from '../components/VoliereTabs.vue'
 import { getCarte, getCarteLieux } from '../lib/api'
 import { CAT, CATEGORIES, N_MIN, STATUTS, VUE_MAX, cle, diplomate, elementsCoterie, elementsLieux, filtre, parCase, trousDe } from '../lib/carte'
 import { allMemberCoteries, loadGroups } from '../lib/coteries'
@@ -174,6 +172,7 @@ async function charge () {
   }
 }
 watch(coterieId, (id) => {
+  if (id === null) { choix.value = null; if (route.name === 'carte') parDefaut(); return } // null aussi quand on quitte la page
   donnees.value = null; elements.value = []; choix.value = null; trajet.value = null
   if (id && allMemberCoteries().some((c) => c.id === id)) prefs.coterieId = id
   charge()
@@ -183,12 +182,16 @@ watch(jours, charge)
 onMounted(async () => {
   getCarteLieux().then((d) => { lieux.value = { els: elementsLieux(d), trous: d.trous } }).catch((e) => notify.error('Lieux indisponibles : ' + e.message))
   try { await loadGroups() } catch (e) { if (coterieId.value === null) { erreur.value = e.message; return } }
-  if (coterieId.value !== null) return charge()
+  if (coterieId.value !== null) charge()
+  else parDefaut()
+})
+// Adresse sans coterie (menu) : la dernière consultée
+function parDefaut () {
   const liste = allMemberCoteries()
   const id = (liste.find((c) => c.id === prefs.coterieId) || liste[0])?.id
-  if (id) router.replace({ path: '/voliere/carte/' + id, query: route.query })
+  if (id) router.replace({ path: '/carte/' + id, query: route.query })
   else erreur.value = 'Vous n\'êtes membre d\'aucune coterie.'
-})
+}
 
 // --- Filtres ---
 const tous = computed(() => elements.value.concat(lieux.value.els))
@@ -336,7 +339,7 @@ onBeforeUnmount(() => { clearTimeout(attente); tour++ })
 
 <style scoped>
 .page.vue-carte { max-width: none; }
-.head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 8px; }
+.head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 20px; }
 .head-select { flex: 0 1 340px; }
 .plan { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 16px; align-items: start; }
 /* block : dans le tiroir mobile, la carte est une colonne flex qui écrasait son contenu */
@@ -344,7 +347,7 @@ onBeforeUnmount(() => { clearTimeout(attente); tour++ })
 .barre { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
 .aller { display: flex; align-items: center; }
 .aller input { width: 84px; padding: 4px 8px; font-size: 0.84rem; border: thin solid rgba(var(--v-border-color), 0.4); border-radius: 8px; }
-.toile { position: relative; height: max(420px, calc(100vh - 290px)); }
+.toile { position: relative; height: max(420px, calc(100vh - 245px)); }
 .detail { position: absolute; top: 34px; right: 12px; width: 320px; max-height: calc(100% - 130px); overflow-y: auto; z-index: 3; }
 .detail-mobile { max-height: 70vh; overflow-y: auto; }
 details summary { cursor: pointer; }

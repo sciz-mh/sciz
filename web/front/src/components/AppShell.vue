@@ -89,7 +89,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useDisplay } from 'vuetify'
-import { mdiBat, mdiBookOpenPageVariantOutline, mdiAccountGroupOutline, mdiAccountCircleOutline, mdiShieldAccountOutline, mdiIncognito, mdiChartBar } from '@mdi/js'
+import { mdiBat, mdiBookOpenPageVariantOutline, mdiAccountGroupOutline, mdiAccountCircleOutline, mdiShieldAccountOutline, mdiIncognito, mdiChartBar, mdiMapOutline } from '@mdi/js'
 import { getProfil } from '../lib/api'
 import TrollAvatar from './TrollAvatar.vue'
 import UserMenu from './UserMenu.vue'
@@ -109,6 +109,7 @@ const logo = image('logo')
 
 const nav = computed(() => [
   { to: '/voliere', title: 'Volière', icon: mdiBat },
+  { to: '/carte', title: 'Carte', icon: mdiMapOutline },
   { to: '/bestiaire', title: 'Bestiaire', icon: mdiBookOpenPageVariantOutline },
   { to: '/coteries', title: 'Coteries', icon: mdiAccountGroupOutline, badge: groups.invitations.length || null },
   { to: '/stats', title: 'Stats', icon: mdiChartBar },
