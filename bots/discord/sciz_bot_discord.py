@@ -111,7 +111,7 @@ COLORS = {'moveEvent': 0x27ae60,      # déplacements
           'cpEvent': 0xd35400}        # pièges
 COLOR_AUTRE = 0x95a5a6
 
-CARAC_RE = re.compile(r'(?<![\w*])(?:(?:Dé )?(?:ATT|ESQ|DEG|REG|VUE|ARM|PV|PVMAX|PA|PX|RM|MM|SR|RESI|REF|STAB|DESTAB|TOUR|SOIN|VIE|FAT|CONC|DURÉE|ZONE|LANCER)\b)')
+CARAC_RE = re.compile(r'(?<![\w*])(?:(?:Dé )?(?:ATT|ESQ|DEG|REG|VUE|ARM|PV|PVMAX|PA|PX|PI|RM|MM|SR|RESI|REF|STAB|DESTAB|TOUR|SOIN|VIE|FAT|CONC|DURÉE|ZONE|LANCER|DLA(?= (?:[-+]|à )\d))\b)')   # DLA : seulement suivie d'une valeur, pas dans « DLA activée »
 
 def notif_markdown(event, text):
     """Notification en Markdown Discord : noms des trõlls en gras, numéros (trõlls, monstres,
