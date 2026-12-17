@@ -554,7 +554,7 @@ async def previent_ancien_salon(ancien, nom, salon, serveur, auteur):
     except discord.HTTPException as e:
         log("changement non annoncé dans l'ancien salon " + str(ancien) + ' : ' + str(e))
 
-async def do_register(channel_id, token, auteur):
+async def do_register(channel_id, token):
     """Renvoie (succès, message, nom de la coterie, ancien salon à prévenir)."""
     token = (token or '').strip()
     try:
@@ -573,7 +573,8 @@ async def do_register(channel_id, token, auteur):
     if n == 0:
         log("échec à l'enregistrement du hook (jeton non reconnu), canal " + str(channel_id))
         return False, MSG_REGISTER_BAD, None, None
-    log('Hook enregistré pour le canal ' + str(channel_id) + ', hook.id=' + str(hook_id) + ', par ' + str(auteur) + ' (' + str(auteur.id) + ')' + (', ancien salon ' + ancien if ancien else ''))
+    # Jamais l'auteur dans le journal : la page Informations promet de ne rien garder des utilisateurs Discord
+    log('Hook enregistré pour le canal ' + str(channel_id) + ', hook.id=' + str(hook_id) + (', ancien salon ' + ancien if ancien else ''))
     return True, 'Hook enregistré pour le canal', coterie_nom, ancien
 
 async def do_unregister(channel_id):
@@ -597,7 +598,7 @@ sciz_group = app_commands.Group(name='sciz', description='SCIZ : notifications e
 async def slash_register(interaction: discord.Interaction, jeton: str):
     # Réponse visible seulement par l'auteur : le jeton n'apparaît jamais dans le salon
     await interaction.response.defer(ephemeral=True, thinking=True)
-    ok, message, coterie_nom, ancien = await do_register(interaction.channel_id, jeton, interaction.user)
+    ok, message, coterie_nom, ancien = await do_register(interaction.channel_id, jeton)
     if not ok:
         await interaction.followup.send(message, ephemeral=True)
         return

@@ -661,8 +661,6 @@ class battleEvent(Event):
                 self.capa_desc = 'Portail ' + ('d\'arrivée ' if 'arrivant' in self.capa_desc else 'de départ ') + self.capa_desc.split(' ')[0]
         # Fix Baroufle
         if self.type is not None and 'baroufle' in self.type.lower():
-            if self.capa_effet is not None and 'concentration' in self.capa_effet.lower() and self.capa_effet.count('\n-') == 0:
-                self.capa_tour = None
             for r,v in [(r'(E|e)ffet\s+(I|i)mm(é|e)diat\s*\:(.*?)(;|\n|$)', r'\4'),
                         (r'-.*?quelque\s+chose\s+de\s+magique.*?(;|\n|$)', ''),
                         (r'-.*?(donne\s+envie\s+de\s+danser|Vous\s+dansez).*?(;|\n|$)', ''),
