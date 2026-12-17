@@ -102,11 +102,13 @@ export const renewHook = (id) => post('/hook/renew/' + id)
 
 // ÉVÉNEMENTS
 // lastTime : horodatage (ms epoch) ; revert = événements antérieurs à lastTime, sinon postérieurs
-export function getEvents (coterieId, { limit = 30, offset = 0, lastTime = 0, revert = false, types = [] } = {}) {
+export function getEvents (coterieId, { limit = 30, offset = 0, lastTime = 0, revert = false, types = [], numero = '' } = {}) {
   let url = `/events/${coterieId}/${limit}/${offset}/${Math.max(0, Math.round(lastTime))}`
   if (revert) url += '/revert'
-  if (types && types.length) url += '?types=' + encodeURIComponent(types.join(','))
-  return get(url)
+  const q = new URLSearchParams()
+  if (types && types.length) q.set('types', types.join(','))
+  if (numero) q.set('numero', numero)
+  return get(url + (q.size ? '?' + q : ''))
 }
 export const deleteEvent = (id) => del('/events/' + id)
 
@@ -115,9 +117,10 @@ export const getAdminStats = ({ gran, debut, types = [] }) => {
   const q = new URLSearchParams([['gran', gran], ['debut', debut], ...types.map((t) => ['type', t])])
   return get('/admin/stats?' + q)
 }
-export const getAdminEvents = (limit, lastTime, { types = [], coterie = null } = {}) => {
+export const getAdminEvents = (limit, lastTime, { types = [], coterie = null, numero = '' } = {}) => {
   const q = new URLSearchParams(types.map((t) => ['type', t]))
   if (coterie) q.set('coterie', coterie)
+  if (numero) q.set('numero', numero)
   return get(`/admin/events/${limit}/${Math.max(0, Math.round(lastTime))}${q.size ? '?' + q : ''}`)
 }
 export const getAdminCoteries = () => get('/admin/coteries')

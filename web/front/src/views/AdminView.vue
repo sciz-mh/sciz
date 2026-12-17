@@ -25,6 +25,7 @@
       <v-spacer />
       <v-select v-model="types" :items="EVENT_TYPES" item-title="label" item-value="sciz" label="Types" multiple chips closable-chips clearable density="compact" hide-details class="filter" />
       <v-autocomplete v-model="coterie" :items="coteries" item-title="nom" item-value="id" label="Coterie" clearable density="compact" hide-details class="filter" />
+      <NumeroField v-model="numero" class="numero" />
       <v-btn icon variant="text" aria-label="Actualiser maintenant" :loading="loading && !items.length" @click="reload">
         <v-icon :icon="mdiRefresh" />
         <v-tooltip activator="parent">Actualiser maintenant</v-tooltip>
@@ -54,6 +55,7 @@
       />
     </div>
     <div class="text-center py-4">
+      <div v-if="done && !visibles.length" class="text-medium-emphasis">Aucune notification ne correspond.</div>
       <v-btn v-if="!done" variant="tonal" :loading="loading" @click="loadMore">Charger plus</v-btn>
     </div>
 
@@ -71,6 +73,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { mdiRefresh, mdiTimerOutline, mdiIncognito } from '@mdi/js'
 import EventRow from '../components/EventRow.vue'
+import NumeroField from '../components/NumeroField.vue'
 import AdminStats from '../components/AdminStats.vue'
 import { getAdminEvents, getAdminCoteries, getAdminUsers, impersonate } from '../lib/api'
 import { normalizeEvent, EVENT_TYPES } from '../lib/events'
@@ -88,6 +91,7 @@ const error = ref(null)
 const mailItem = ref(null)
 const types = ref([])
 const coterie = ref(null)
+const numero = ref('')
 const coteries = ref([])
 let pollTimer = null
 
@@ -118,7 +122,7 @@ async function switchTo () {
   }
 }
 let gen = 0   // incrémenté à chaque rechargement : une réponse arrivée après un changement de filtre est ignorée
-const filters = () => ({ types: types.value, coterie: coterie.value })
+const filters = () => ({ types: types.value, coterie: coterie.value, numero: numero.value })
 const refreshLabel = computed(() => {
   const o = REFRESH_OPTIONS.find((x) => x.sec === prefs.refreshSec)
   return o && o.sec ? 'Actualisation automatique : ' + o.label.toLowerCase() : 'Actualisation automatique désactivée'
@@ -172,7 +176,7 @@ function startPolling () {
   pollTimer = prefs.refreshSec ? setInterval(poll, prefs.refreshSec * 1000) : null
 }
 
-watch([types, coterie], reload)
+watch([types, coterie, numero], reload)
 watch(() => prefs.refreshSec, startPolling)
 
 onMounted(() => {
@@ -190,5 +194,6 @@ onBeforeUnmount(() => {
 <style scoped>
 .mail { white-space: pre-wrap; font-size: 0.85rem; }
 .filter { min-width: 200px; max-width: 320px; }
+.numero { flex: 0 0 175px; }
 .as-user { min-width: 260px; max-width: 420px; }
 </style>

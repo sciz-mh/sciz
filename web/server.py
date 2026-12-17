@@ -507,7 +507,7 @@ def get_user_events(coterie_id, limit, offset, last_time):
     if coterie is not None and coterie.has_partage(get_jwt_identity(), False):
         # Optional filter on event types: ?types=Combat,Analyse Anatomique
         types = [t for t in request.args.get('types', '').split(',') if t in EVENT_TYPES_FILTERABLE] or None
-        return jsonify(events=coterie.get_events(min(limit, 100), offset, abs(last_time), 'revert' in request.url_rule.rule, types, get_jwt_identity())), 200
+        return jsonify(events=coterie.get_events(min(limit, 100), offset, abs(last_time), 'revert' in request.url_rule.rule, types, get_jwt_identity(), request.args.get('numero', type=int))), 200
     return jsonify(message='Autorisation requise'), 401
 
 # ADMINISTRATION (créateur seulement)
@@ -546,12 +546,15 @@ def admin_stats():
 @admin_check
 def admin_events(limit, last_time):
     """Tous les événements, du plus récent au plus ancien (curseur : time <= last_time).
-    Filtres facultatifs : ?type=<sciz_type> (répétable) et ?coterie=<id> (événements de ses membres qui partagent)."""
+    Filtres facultatifs : ?type=<sciz_type> (répétable), ?coterie=<id> (événements de ses membres qui partagent)
+    et ?numero=<identifiant> (trõll, monstre, trésor, lieu...)."""
     limit, types = min(limit, 100), request.args.getlist('type')
-    coterie_id = request.args.get('coterie', type=int)
+    coterie_id, numero = request.args.get('coterie', type=int), request.args.get('numero', type=int)
     if coterie_id:
         coterie = sg.db.session.get(Coterie, coterie_id)
-        return jsonify(events=coterie.get_events(limit, 0, last_time, True, types or None) if coterie else []), 200
+        return jsonify(events=coterie.get_events(limit, 0, last_time, True, types or None, numero=numero) if coterie else []), 200
+    if numero is not None:
+        return jsonify(events=Coterie.chercher_numero(numero, limit, last_time, True, types)), 200
     params, cond = {'n': limit}, ''
     if last_time:
         cond, params['since'] = cond + ' and time <= :since', datetime.datetime.fromtimestamp(last_time / 1000.0)

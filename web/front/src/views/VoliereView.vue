@@ -22,6 +22,7 @@
         class="toolbar-search"
         aria-label="Rechercher dans les notifications"
       />
+      <NumeroField v-model="numero" class="toolbar-numero" />
       <v-menu v-model="dateMenu" :close-on-content-click="false" location="bottom end">
         <template #activator="{ props: p }">
           <v-btn v-if="desktop" v-bind="p" variant="outlined" :prepend-icon="mdiCalendarClock" :color="anchor ? 'primary' : undefined" class="toolbar-btn">
@@ -125,11 +126,11 @@
       <div v-if="!loading && loaded && !visible.length" class="state">
         <v-empty-state
           :image="image('confused')"
-          :title="items.length ? 'Aucune notification ne correspond' : 'Aucune chauve-souris pour le moment'"
-          :text="items.length ? 'Modifiez la recherche ou les filtres.' : emptyText"
+          :title="items.length || numero ? 'Aucune notification ne correspond' : 'Aucune chauve-souris pour le moment'"
+          :text="items.length || numero ? 'Modifiez la recherche ou les filtres.' : emptyText"
         >
-          <template v-if="items.length" #actions>
-            <v-btn variant="tonal" @click="search = ''; prefs.eventFilters = []">Effacer les filtres</v-btn>
+          <template v-if="items.length || numero" #actions>
+            <v-btn variant="tonal" @click="search = ''; numero = ''; prefs.eventFilters = []">Effacer les filtres</v-btn>
           </template>
         </v-empty-state>
       </div>
@@ -190,6 +191,7 @@ import {
   mdiEmailOutline, mdiContentCopy, mdiViewHeadline, mdiViewAgendaOutline,
 } from '@mdi/js'
 import CoterieSelect from '../components/CoterieSelect.vue'
+import NumeroField from '../components/NumeroField.vue'
 import EventRow from '../components/EventRow.vue'
 import { getEvents, deleteEvent } from '../lib/api'
 import { EVENT_TYPES, normalizeEvent } from '../lib/events'
@@ -216,6 +218,7 @@ const refreshing = ref(false)
 const done = ref(false)
 const error = ref(null)
 const search = ref('')
+const numero = ref('')
 const expanded = reactive(new Set())
 const incoming = ref([])
 const anchor = ref(null) // heure murale (ms) ou null
@@ -319,10 +322,10 @@ async function loadMore (manual = false) {
 function nextPageQuery (limit = PAGE) {
   const oldest = items.value[items.value.length - 1]
   if (!oldest) {
-    return { limit, offset: 0, lastTime: anchor.value ? wallToEpoch(anchor.value) : 0, revert: !!anchor.value, types: serverTypes() }
+    return { limit, offset: 0, lastTime: anchor.value ? wallToEpoch(anchor.value) : 0, revert: !!anchor.value, types: serverTypes(), numero: numero.value }
   }
   const sameSecond = items.value.filter((i) => i.time === oldest.time).length
-  return { limit, offset: sameSecond, lastTime: wallToEpoch(oldest.time), revert: true, types: serverTypes() }
+  return { limit, offset: sameSecond, lastTime: wallToEpoch(oldest.time), revert: true, types: serverTypes(), numero: numero.value }
 }
 
 // Les filtres de type sont appliqués par le serveur : sinon, pour un type rare, il faudrait
@@ -362,7 +365,7 @@ async function poll () {
   const gen = generation
   try {
     const newest = items.value[0].time
-    const res = await getEvents(coterieId.value, { limit: 50, offset: 0, lastTime: wallToEpoch(newest), revert: false, types: serverTypes() })
+    const res = await getEvents(coterieId.value, { limit: 50, offset: 0, lastTime: wallToEpoch(newest), revert: false, types: serverTypes(), numero: numero.value })
     if (gen !== generation) return
     const known = new Set(items.value.map((i) => i.id).concat(incoming.value.map((i) => i.id)))
     const fresh = (res.events || []).map(normalizeEvent).filter((i) => !known.has(i.id))
@@ -406,7 +409,7 @@ async function confirmDelete () {
 
 // --- Filtres : rechargement depuis le serveur (après une courte pause si on en coche plusieurs) ---
 let filterTimer = null
-watch(() => prefs.eventFilters.join(','), () => {
+watch([() => prefs.eventFilters.join(','), numero], () => {
   if (coterieId.value === null) return
   reset() // vide la liste tout de suite : plus aucun chargement avec les anciens filtres
   clearTimeout(filterTimer)
@@ -462,6 +465,7 @@ onBeforeUnmount(() => {
 .head-select { flex: 0 1 340px; }
 .toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .toolbar-search { flex: 1 1 auto; }
+.toolbar-numero { flex: 0 0 175px; }
 .toolbar-btn { height: 40px !important; }
 .filters { margin-bottom: 12px; }
 .filters :deep(.v-chip) { margin-top: 2px; margin-bottom: 2px; }
@@ -520,6 +524,11 @@ onBeforeUnmount(() => {
   .toolbar { gap: 2px; }
   .filters { margin-left: -12px; margin-right: -12px; padding: 0 8px; }
   .day-list { margin: 0 -4px; }
+}
+@media (max-width: 599px) {
+  .toolbar { flex-wrap: wrap; row-gap: 8px; }
+  .toolbar-search { flex-basis: 100%; }
+  .toolbar-numero { flex: 1 1 120px; }
 }
 .filters-row { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 4px; }
 .filters-row .filters { flex: 0 1 auto; min-width: 0; }

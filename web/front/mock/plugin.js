@@ -171,7 +171,9 @@ const routes = [
     maybeNewEvent()
     const members = new Set(partagesOf(+cid).filter((p) => !p.pending && !p.end && p.sharingEvents).map((p) => p.user_id))
     let list = db.events.filter((e) => members.has(e.event.owner_id))
-    const types = new URL(req.url, 'http://x').searchParams.get('types')
+    const args = new URL(req.url, 'http://x').searchParams
+    const types = args.get('types')
+    if (args.get('numero')) list = list.filter((e) => (e.event.owner_id + ' ' + e.repr).match(/\d+/g).includes(args.get('numero')))
     if (types) list = list.filter((e) => types.split(',').includes(e.event.sciz_type))
     const lastTime = +last
     if (lastTime) {
