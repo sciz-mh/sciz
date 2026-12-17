@@ -43,8 +43,8 @@ const delta = computed(() => {
   return { text: (p > 0 ? '+' : '') + p + ' %', cls: p ? (bon ? 'up' : 'down') : '', title: 'Période précédente : ' + fmt(prev) }
 })
 const moyenne = computed(() => {
-  if (!props.stat || !props.sur) return null
   const g = granOf(props.gran)
+  if (!props.stat || !props.sur || !g?.par) return null   // pas de moyenne « depuis le début »
   return { text: `Moyenne : ${fmtMoy(props.stat[2] / props.sur)} ${g.par}`, title: props.sur > 1 ? 'Sur les ' + g.sur(props.sur) : 'Sur une seule période complète' }
 })
 </script>

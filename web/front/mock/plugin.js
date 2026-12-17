@@ -10,6 +10,17 @@ function fakeJwt (t) {
 }
 let currentUser = ME
 
+// Comme le serveur : « depuis le début » n'a ni comparaison ni moyenne
+function statsDe (req, s) {
+  if (!req.url.includes('gran=tout')) return s
+  const seul = (v) => [v[0], 0, 0]
+  return {
+    ...s, moyenne_sur: 0, periode: { ...s.periode, debut: '2021-01-01T00:00:00' }, chiffres: Object.fromEntries(Object.entries(s.chiffres).map(([k, v]) => [k, seul(v)])),
+    courbe: [2021, 2022, 2023, 2024, 2025, 2026].map((a, i) => ({ debut: a + '-01-01', n: s.courbe[i].n })),
+    ...(s.evenements && { evenements: [...seul(s.evenements), 0], appels_mh: [...seul(s.appels_mh), 0] }),
+  }
+}
+
 const coterieOut = (c, withHooks) => {
   const o = { ...c, mp_link: `https://games.mountyhall.com/mountyhall/Messagerie/MH_Messagerie.php?cat=3&dest=${activeMembers(c.id).join(',')}`, px_link: null }
   if (withHooks) o.hooks = db.hooks[c.id] || []
@@ -149,8 +160,8 @@ const routes = [
   }],
   // Statistiques : toujours les mêmes, quelle que soit la période
   ['GET', /^\/stats\/trolls$/, () => [200, STATS.trolls]],
-  ['GET', /^\/stats$/, () => [200, STATS.stats]],
-  ['GET', /^\/mes-stats$/, () => [200, STATS.moi]],
+  ['GET', /^\/stats$/, (req) => [200, statsDe(req, STATS.stats)]],
+  ['GET', /^\/mes-stats$/, (req) => [200, statsDe(req, STATS.moi)]],
   ['DELETE', /^\/profil$/, () => [200, { message: 'Profil supprimé !' }]],
   ['GET', /^\/calls\/(\d+)$/, (req, res, [page]) => [200, { total: CALLS.length, depuis_toujours: CALLS.length + 1843, jours: 30, calls: CALLS.slice((page - 1) * 10, page * 10) }]],
   ['POST', /^\/mh_sp_call\/(\w+)$/, (req, res, [script]) => {

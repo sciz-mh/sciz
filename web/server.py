@@ -510,10 +510,11 @@ def get_user_events(coterie_id, limit, offset, last_time):
 @webapp.route('/api/mes-stats', endpoint='get_stats', methods=('GET',))
 @user_jwt_check
 def get_stats():
-    """Statistiques d'une période (?gran=jour|semaine|mois|annee&debut=AAAA-MM-JJ), comparée à la précédente à durée égale :
+    """Statistiques d'une période (?gran=jour|semaine|mois|annee&debut=AAAA-MM-JJ), comparée à la précédente à durée égale,
+    ou depuis le début (?gran=tout) :
     tous les trõlls (?type=<sciz_type>, répétable, restreint les événements), ou celui qui est connecté."""
     gran, s = request.args.get('gran', 'mois'), sg.db.session
-    if gran not in stats.STEP:
+    if gran not in stats.MOYENNES:
         return jsonify(message='Période inconnue'), 400
     try:
         debut = datetime.date.fromisoformat(request.args.get('debut') or datetime.date.today().replace(day=1).isoformat())

@@ -4,6 +4,7 @@ export const GRANS = [
   { value: 'semaine', label: 'Semaine', par: 'par semaine', sur: (n) => `${n} dernières semaines complètes` },
   { value: 'mois', label: 'Mois', par: 'par mois', sur: (n) => `${n} derniers mois complets` },
   { value: 'annee', label: 'Année', par: 'par an', sur: (n) => `${n} dernières années complètes` },
+  { value: 'tout', label: '∞', titre: 'Depuis le début' },
 ]
 export const granOf = (g) => GRANS.find((x) => x.value === g)
 export const fmt = (n) => (n ?? 0).toLocaleString('fr-FR')
@@ -16,7 +17,7 @@ const pad = (n) => String(n).padStart(2, '0')
 export const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 const day = (s) => new Date(s.length === 10 ? s + 'T00:00:00' : s)
 const JOUR = { day: 'numeric', month: 'short', year: 'numeric' }
-export const jourLong = (s) => day(s).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
+export const jourLong = (s) => day(s).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).replace(/^1 /, '1er ')
 
 export function range (a, b) {
   const A = day(a); const B = new Date(day(b) - 1)
@@ -28,6 +29,7 @@ export function range (a, b) {
 
 // Points de la courbe des événements : libellé court sous la barre, complet au survol
 export function points (courbe, gran) {
+  if (gran === 'tout') gran = 'annee'
   return courbe.map(({ debut, n }) => {
     const d = day(debut)
     const court = gran === 'annee' ? String(d.getFullYear()) : gran === 'mois' ? d.toLocaleDateString('fr-FR', { month: 'short' }) : d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'numeric' })

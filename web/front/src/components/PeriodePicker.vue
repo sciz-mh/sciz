@@ -1,10 +1,10 @@
 <template>
   <div class="d-flex align-center flex-wrap ga-3">
     <v-btn-toggle v-model="gran" mandatory density="compact" variant="outlined" divided color="primary">
-      <v-btn v-for="g in GRANS" :key="g.value" :value="g.value" size="small">{{ g.label }}</v-btn>
+      <v-btn v-for="g in GRANS" :key="g.value" :value="g.value" size="small" :title="g.titre" :aria-label="g.titre" :class="{ infini: g.titre }">{{ g.label }}</v-btn>
     </v-btn-toggle>
     <v-text-field v-if="gran === 'jour'" v-model="jour" type="date" :min="FIRST_YEAR + '-01-01'" :max="iso(today)" density="compact" hide-details class="picker" aria-label="Jour" />
-    <v-select v-else v-model="debut" :items="options" density="compact" hide-details class="picker" aria-label="Période" />
+    <v-select v-else-if="gran !== 'tout'" v-model="debut" :items="options" density="compact" hide-details class="picker" aria-label="Période" />
   </div>
 </template>
 
@@ -42,13 +42,14 @@ const options = computed(() => {
   }
   return list
 })
-watch(gran, () => { if (gran.value !== 'jour') debut.value = options.value[0].value }, { immediate: true })
+watch(gran, () => { if (!['jour', 'tout'].includes(gran.value)) debut.value = options.value[0].value }, { immediate: true })
 watch([gran, debut, jour], () => {
-  const d = gran.value === 'jour' ? jour.value : debut.value
-  if (d) model.value = { gran: gran.value, debut: d }
+  const d = gran.value === 'tout' ? '' : gran.value === 'jour' ? jour.value : debut.value
+  if (d !== null) model.value = { gran: gran.value, debut: d }
 }, { immediate: true })
 </script>
 
 <style scoped>
+.infini { font-size: 1.3rem; }
 .picker { max-width: 220px; min-width: 190px; }
 </style>

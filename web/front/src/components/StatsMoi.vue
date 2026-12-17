@@ -1,13 +1,12 @@
 <template>
-  <div class="page stats">
-    <h1 class="page-title d-none d-md-block">Mes stats</h1>
-    <div class="page-subtitle mb-4">
+  <div>
+    <div class="page-subtitle">
       {{ session.user?.nom }}<template v-if="data?.total.n"> : {{ fmt(data.total.n) }} événement{{ data.total.n > 1 ? 's' : '' }} traité{{ data.total.n > 1 ? 's' : '' }} depuis le {{ jourLong(data.total.depuis) }}</template>. Visible de vous seul.
     </div>
 
-    <PeriodePicker v-model="periode" />
-    <div class="text-body-small text-medium-emphasis mt-2 mb-4 compare">
-      <template v-if="data && !loading">Comparé à la période {{ range(data.precedente.debut, data.precedente.fin) }}</template>
+    <div class="text-body-small text-medium-emphasis mt-1 mb-4 compare">
+      <template v-if="data && !loading && vue.gran === 'tout'">Depuis le {{ jourLong(data.periode.debut.slice(0, 10)) }}</template>
+      <template v-else-if="data && !loading">Comparé à la période {{ range(data.precedente.debut, data.precedente.fin) }}</template>
     </div>
     <v-alert v-if="error" type="error" variant="tonal" class="mb-4">{{ error }}</v-alert>
 
@@ -55,19 +54,18 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
-import PeriodePicker from '../components/PeriodePicker.vue'
-import StatCard from '../components/StatCard.vue'
-import BarList from '../components/BarList.vue'
-import BarChart from '../components/BarChart.vue'
+import StatCard from './StatCard.vue'
+import BarList from './BarList.vue'
+import BarChart from './BarChart.vue'
 import { getMesStats } from '../lib/api'
 import { session } from '../lib/session'
 import { fmt, pct, points, pointsHeures, range, jourLong, rang } from '../lib/stats'
 import { useStats } from '../lib/useStats'
 
-const periode = ref({ gran: 'mois', debut: null })
-const { data, loading, error } = useStats(() => getMesStats(periode.value), periode)
-const vue = ref(periode.value)   // période des chiffres affichés : elle ne change qu'avec eux
-watch(data, () => { vue.value = periode.value })
+const props = defineProps({ periode: { type: Object, required: true } })
+const { data, loading, error } = useStats(() => getMesStats(props.periode), () => props.periode)
+const vue = ref(props.periode)   // période des chiffres affichés : elle ne change qu'avec eux
+watch(data, () => { vue.value = props.periode })
 const commun = computed(() => ({ gran: vue.value.gran, loading: loading.value, sur: data.value.moyenne_sur }))
 const c = computed(() => data.value.chiffres)
 

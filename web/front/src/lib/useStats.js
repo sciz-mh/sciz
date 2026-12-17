@@ -18,6 +18,6 @@ export function useStats (fetcher, sources) {
     } finally {
       if (g === gen) loading.value = false
     }
-  })   // premier chargement : le sélecteur de période donne sa valeur en s'affichant
+  }, { immediate: true })
   return { data, loading, error }
 }

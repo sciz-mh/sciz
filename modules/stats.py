@@ -247,7 +247,7 @@ def remplir(session, tout=False, debut=None, frais=15):
 
 
 # LECTURE
-MOYENNES = {'jour': 30, 'semaine': 12, 'mois': 12, 'annee': 100}   # périodes complètes ; années : toutes
+MOYENNES = {'jour': 30, 'semaine': 12, 'mois': 12, 'annee': 100, 'tout': 0}   # périodes complètes ; années : toutes
 _TRONC = {'jour': 'day', 'semaine': 'week', 'mois': 'month', 'annee': 'year'}
 
 
@@ -380,7 +380,8 @@ def trolls(session):
     inscrits = ' from sciz.being_troll t join sciz."user" u on u.id = t.id'
     races = [dict(r) for r in session.execute(text('select t.race as nom, count(*) as n, count(*) filter (where exists (select 1 from sciz.being_troll_private_capa c '
                                                    'where c.troll_id = t.id and c.viewer_id = t.id)) as connus' + inscrits + ' where t.race is not null group by 1 order by 2 desc')).mappings()]
-    niveaux = [{'nom': '%d à %d' % (max(r[0] * 10, 1), r[0] * 10 + 9), 'n': r[1]} for r in session.execute(text('select t.niv / 10, count(*)' + inscrits + ' where t.niv is not null group by 1 order by 1'))]
+    niveaux = [{'nom': '60' if r[0] == 6 else '%d à %d' % (max(r[0] * 10, 1), r[0] * 10 + 9), 'n': r[1]}   # niveau maximum : 60
+                for r in session.execute(text('select least(t.niv / 10, 6), count(*)' + inscrits + ' where t.niv is not null group by 1 order by 1'))]
     capas = {}
     # La maîtrise est celle du plus haut niveau connu de la compétence
     for nom, type_, race, n, total in session.execute(text(
@@ -415,16 +416,21 @@ def serie(session, troll):
 
 
 def page(session, gran, debut, types=None, troll=None):
-    """Contenu de « Stats » (troll None) ou de « Mes stats » pour une période"""
+    """Contenu de « Stats » (troll None) ou de « Mes stats » pour une période ; « tout » : depuis le début, sans comparaison ni moyenne"""
     remplir(session)
     session.execute(text('set local statement_timeout = 20000'))
-    a, b, pa, pb = periods(gran, debut)
+    if gran == 'tout':
+        premier = session.execute(text('select min(jour) from sciz.stat_troll' + (' where troll_id = :t' if troll else '')), {'t': troll} if troll else {}).scalar()
+        a = pa = pb = _midnight(premier or datetime.date.today())
+        b = datetime.datetime.now()
+    else:
+        a, b, pa, pb = periods(gran, debut)
     ch, n = chiffres(session, gran, a, b, pa, pb, troll)
     maj = session.execute(text("select n from sciz.stat_jour where jour = :j and cle = 'stat_troll'"), {'j': datetime.date.today()}).scalar()
     res = {
         'periode': {'debut': a.isoformat(), 'fin': b.isoformat()}, 'precedente': {'debut': pa.isoformat(), 'fin': pb.isoformat()},
         'maj': None if maj is None else '%02dh%02d' % divmod(maj, 60), 'moyenne_sur': n,
-        'chiffres': ch, 'heures': heures(session, a, b, troll), 'courbe': courbe(session, gran, types, troll),
+        'chiffres': ch, 'heures': heures(session, a, b, troll), 'courbe': courbe(session, 'annee' if gran == 'tout' else gran, types, troll),
         'tues': palmares(session, ['tue'], a, b, troll, nom=ESPECE), 'tueurs': palmares(session, ['tueur'], a, b, troll),
         'coup': record(session, 'max_coup', a, b, troll),
     }
@@ -436,7 +442,7 @@ def page(session, gran, debut, types=None, troll=None):
                    rangs=rangs(session, a, b, troll), serie=serie(session, troll))
     else:
         evt, mh = [c['n'] for c in res['courbe'][:-1]], moyenne_jour(session, gran, ['mh'])
-        res.update(evenements=[events(session, a, b, types), events(session, pa, pb, types), sum(evt), len(evt)],
+        res.update(evenements=[events(session, a, b, types), events(session, pa, pb, types), sum(evt), 0 if gran == 'tout' else len(evt)],
                    appels_mh=[mh_calls(session, a, b), mh_calls(session, pa, pb), *mh],
                    ages=ages(session, a, b), cdm=palmares(session, ['cdm'], a, b), armes=palmares(session, ['capa', 'autre'], a, b, mesure='tues'))
     return res
