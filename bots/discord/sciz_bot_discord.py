@@ -1003,14 +1003,16 @@ def coterie_line(r, now):
         line += ' (' + malus + ')'
     return line
 
-REPORT_MAX = datetime.timedelta(days=2)   # au-delà, profil trop ancien : membre non affiché
+REPORT_MAX = datetime.timedelta(days=2)   # au-delà, profil trop ancien : membre seulement nommé en bas
 
 def coterie_embeds(nom, rows, hidden):
     """Encarts de l'état de la coterie (découpés pour rester dans les limites de Discord)."""
     now = datetime.datetime.now()
     # Ceux qui peuvent jouer, puis les DLA reportées, puis les prochaines DLA. Profil trop ancien
-    # (DLA inconnue, ou reportée depuis plus de REPORT_MAX) : non affiché
-    shown = [r for r in rows if r['dla'] is not None and (not r['stale'] or now - r['dla'] <= REPORT_MAX)]
+    # (DLA inconnue, ou reportée depuis plus de REPORT_MAX) : seulement nommé en bas
+    recent = lambda r: r['dla'] is not None and (not r['stale'] or now - r['dla'] <= REPORT_MAX)
+    shown = [r for r in rows if recent(r)]
+    old = [r for r in rows if not recent(r)]
     order = lambda r: 0 if r['can_play'] else 1 if r['stale'] else 2
     lines = [coterie_line(r, now) for r in sorted(shown, key=order)]
     if not lines:
@@ -1026,8 +1028,10 @@ def coterie_embeds(nom, rows, hidden):
     for i, c in enumerate(chunks):
         e = discord.Embed(title=nom + (' (suite)' if i else ''), description=c.strip(), color=0x8b5a2b)
         embeds.append(e)
-    if hidden:
-        embeds[-1].set_footer(text=('Profil non partagé : ' + ', '.join(h['nom'] for h in hidden))[:2048])
+    notes = [label + ' : ' + ', '.join(m['nom'] for m in l)
+             for label, l in (('Sans DLA récente', old), ('Profil non partagé ou vide', hidden)) if l]
+    if notes:
+        embeds[-1].set_footer(text='\n'.join(notes)[:2048])
     return embeds
 
 def group_embeds(embeds, limit=5800):
