@@ -1,6 +1,6 @@
 // Carte 2D : catégories, filtres et regroupement par case. Un élément : { cat, genre, id, nom, x, y, n, vu… }
 export const N_MIN = -110 // la borne basse du curseur : « tout ce qui est plus profond » compris
-export const VUE_MAX = 200 // au dézoom maximum, on voit tout le Hall : de -100 à 100 sur les deux axes
+export const VUE_MAX = 200 // au dézoom maximum, on voit 200 × 200 cases : de quoi couvrir le Hall entier
 export const VUE_DEPART = 100
 
 export const CATEGORIES = [
@@ -91,24 +91,53 @@ export function groupes (els) {
   return Object.entries(g).sort((a, b) => CAT[a[0]].rang - CAT[b[0]].rang)
 }
 
-/** Coin haut gauche de la zone de b × b cases qui contient x / y (calée sur le quadrillage) */
-export const coinZone = (x, y, b) => ({ x: Math.floor(x / b) * b, y: Math.ceil(y / b) * b })
-export const nomCase = ({ x, y, b }) => (b ? `${x} à ${x + b - 1} / ${y - b + 1} à ${y}` : `${x} / ${y}`)
-export const dansZone = (z, x, y) => x >= z.x && x < z.x + z.b && y <= z.y && y > z.y - z.b
-
-/** Cases regroupées en zones de b × b : Map(clé du coin -> { x, y, mx, my, n, els, gr }), mx / my étant le milieu de ses n cases occupées */
-export function amas (cases, b) {
-  const out = new Map()
-  for (const c of cases.values()) {
-    const z = coinZone(c.x, c.y, b)
-    const k = cle(z.x, z.y)
-    let a = out.get(k)
-    if (!a) out.set(k, a = { ...z, mx: 0, my: 0, n: 0, els: [] })
-    a.mx += c.x; a.my += c.y; a.n++
-    for (const e of c.els) a.els.push(e)
+const R_MAX = 34
+/**
+ * Tas d'éléments pour la carte dézoomée, à t pixels par case : [{ x, y, r, cases, els, gr }], r étant le rayon en pixels.
+ * Un tas grossit avec son nombre d'éléments, doucement et jusqu'à une limite : sinon les plus gros avaleraient toute la carte. Deux tas qui se toucheraient n'en font qu'un.
+ */
+export function amas (cases, t, echelle = 1) {
+  const rayon = (n) => echelle * Math.min(R_MAX, 11 + 3 * Math.log(n))
+  const unis = (a, b) => {
+    const n = a.n + b.n
+    a.x = (a.x * a.n + b.x * b.n) / n; a.y = (a.y * a.n + b.y * b.n) / n
+    a.n = n; a.r = rayon(n); a.cases.push(...b.cases)
   }
-  for (const a of out.values()) { a.mx /= a.n; a.my /= a.n; a.gr = groupes(a.els).map(([k, l]) => [k, l.length, l.reduce((m, e) => Math.min(m, e.vu ?? 0), Infinity)]) }
-  return out
+  // Les cases voisines d'abord, par carrés d'environ une icône, puis les tas qui se touchent, les plus gros en premier
+  const cote = 2 * rayon(1) / t
+  const grille = new Map()
+  for (const c of cases.values()) {
+    const n = c.els.filter((e) => !CAT[e.cat].danger).length // pièges, puits, geysers : hachures à leur place exacte, jamais dans un tas
+    if (!n) continue
+    const k = cle(Math.floor(c.x / cote), Math.floor(c.y / cote))
+    const seul = { x: c.x, y: c.y, n, r: rayon(n), cases: [c] }
+    if (grille.has(k)) unis(grille.get(k), seul)
+    else grille.set(k, seul)
+  }
+  let tas = [...grille.values()]
+  for (let change = true; change;) {
+    change = false
+    tas.sort((a, b) => b.n - a.n)
+    // Rangés par carrés assez grands pour que deux tas qui se touchent soient toujours dans des carrés voisins
+    const large = (2 * R_MAX * echelle + 3) / t
+    const rang = (v) => Math.floor(v / large)
+    const voisins = new Map()
+    for (const a of tas) { const k = cle(rang(a.x), rang(a.y)); if (voisins.has(k)) voisins.get(k).push(a); else voisins.set(k, [a]) }
+    for (const a of tas) {
+      if (!a.n) continue
+      const [cx, cy] = [rang(a.x), rang(a.y)]
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        for (const b of voisins.get(cle(cx + i, cy + j)) || []) {
+          if (b !== a && b.n && Math.hypot(a.x - b.x, a.y - b.y) * t < a.r + b.r + 3) { unis(a, b); b.n = 0; change = true }
+        }
+      }
+    }
+    tas = tas.filter((a) => a.n)
+  }
+  return tas.map(({ x, y, r, cases }) => {
+    const els = cases.flatMap((c) => c.els).filter((e) => !CAT[e.cat].danger)
+    return { x, y, r, cases, els, gr: groupes(els) }
+  })
 }
 
 export const resume = (els) => groupes(els).map(([k, l]) => `${l.length} ${l.length > 1 ? CAT[k].des : CAT[k].un}`).join(', ')

@@ -1,12 +1,18 @@
 // node src/lib/carte.test.js
 import assert from 'node:assert/strict'
-import { amas, coinZone, dansZone, parCase } from './carte.js'
+import { amas, parCase } from './carte.js'
 
-for (const b of [1, 3, 5, 15]) {
-  for (let x = -31; x <= 31; x++) for (let y = -31; y <= 31; y++) assert.ok(dansZone({ ...coinZone(x, y, b), b }, x, y), `${x}/${y} par ${b}`)
+// 3 000 éléments, les deux tiers serrés autour de deux points
+let g = 7
+const alea = (n) => { g = (g * 16807) % 2147483647; return g % n }
+const els = Array.from({ length: 3000 }, (_, i) => ({ cat: i % 5 ? 'monstres' : 'trolls', vu: 0, ...(i % 3 ? { x: (i % 2 ? 40 : -30) + alea(21), y: alea(21) } : { x: alea(201) - 100, y: alea(201) - 100 }) }))
+els.push({ cat: 'danger', x: 99, y: 99 }, { cat: 'tresors', vu: 0, x: 300, y: 300 })
+for (const t of [1.5, 3, 6, 12, 19]) {
+  const tas = amas(parCase(els), t)
+  assert.equal(tas.reduce((n, a) => n + a.els.length, 0), 3001, 'rien de perdu, dangers à part')
+  for (const a of tas) for (const b of tas) assert.ok(a === b || Math.hypot(a.x - b.x, a.y - b.y) * t >= a.r + b.r - 1e-6, 'pas de chevauchement')
+  for (const a of tas) for (const b of tas) if (a.els.length > b.els.length) assert.ok(a.r >= b.r, 'plus gros = plus nombreux')
+  const seul = tas.find((a) => a.els[0].cat === 'tresors')
+  assert.deepEqual([seul.x, seul.y, seul.els.length], [300, 300, 1], 'un élément isolé reste à sa place')
 }
-const cases = parCase([{ cat: 'monstres', x: 1, y: -1, vu: 50 }, { cat: 'monstres', x: 3, y: -3, vu: 5 }, { cat: 'trolls', x: 3, y: -3, vu: 9 }, { cat: 'trolls', x: -1, y: -1, vu: 9 }])
-const z = [...amas(cases, 5).values()]
-assert.deepEqual(z.map((a) => [a.mx, a.my, a.n, a.gr]), [[2, -2, 2, [['trolls', 1, 9], ['monstres', 2, 5]]], [-1, -1, 1, [['trolls', 1, 9]]]])
-assert.equal(amas(cases, 1).size, 3)
 console.log('carte OK')

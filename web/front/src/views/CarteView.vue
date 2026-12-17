@@ -128,7 +128,7 @@ import DiplomatieDialog from '../components/DiplomatieDialog.vue'
 import CoterieSelect from '../components/CoterieSelect.vue'
 import TrajetPanel from '../components/TrajetPanel.vue'
 import { getCarte, getCarteLieux } from '../lib/api'
-import { CAT, CATEGORIES, N_MIN, STATUTS, VUE_DEPART, VUE_MAX, cle, couleurDe, dansZone, diplomate, elementsCoterie, elementsLieux, filtre, parCase, trousDe } from '../lib/carte'
+import { CAT, CATEGORIES, N_MIN, STATUTS, VUE_DEPART, VUE_MAX, cle, couleurDe, diplomate, elementsCoterie, elementsLieux, filtre, parCase, trousDe } from '../lib/carte'
 import { allMemberCoteries, loadGroups } from '../lib/coteries'
 import { copyText, notify } from '../lib/notify'
 import { prefs, read } from '../lib/prefs'
@@ -301,18 +301,22 @@ async function poseTrajet (bout, p) {
 const pret = computed(() => !!donnees.value && lieux.value.els.length > 0)
 watch(pret, (v) => { if (v && q.de && q.vers && panneau.value) panneau.value.calcule() }, { flush: 'post', once: true })
 
-// --- Case ou zone choisie ---
+// --- Case ou tas choisi ---
 const PRES = computed(() => (desktop.value ? 22 : 14)) // assez près pour voir chaque case
 function approche () {
-  const { x, y, b } = choix.value
-  vue.value = { x: x + (b - 1) / 2, y: y - (b - 1) / 2, z: Math.max(PRES.value, b) }
+  const l = detail.value.els
+  const [x0, x1, y0, y1] = [Math.min(...l.map((e) => e.x)), Math.max(...l.map((e) => e.x)), Math.min(...l.map((e) => e.y)), Math.max(...l.map((e) => e.y))]
+  vue.value = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: Math.min(vue.value.z / 1.5, Math.max(PRES.value, 1.1 * Math.max(x1 - x0, y1 - y0) + 3)) }
   choix.value = null
 }
 const choix = ref(null)
 const choisir = (c) => { choix.value = c }
 const detail = computed(() => {
   const c = choix.value
-  if (c.b) return { diplo: diplo.value, admin: !!donnees.value?.admin, coterieId: coterieId.value, choix: c, els: filtres.value.filter((e) => dansZone(c, e.x, e.y)), nbTrous: cats.value.includes('danger') ? lieux.value.trous.filter(([x, y]) => trous.value.has(cle(x, y)) && dansZone(c, x, y)).length : 0 }
+  if (c.cases) {
+    const cles = new Set(c.cases)
+    return { diplo: diplo.value, admin: !!donnees.value?.admin, coterieId: coterieId.value, choix: c, els: filtres.value.filter((e) => !CAT[e.cat].danger && cles.has(cle(e.x, e.y))) }
+  }
   const k = cle(c.x, c.y)
   return { diplo: diplo.value, admin: !!donnees.value?.admin, coterieId: coterieId.value, choix: choix.value, els: cases.value.get(k)?.els || [], trous: (cats.value.includes('danger') && trous.value.get(k)) || null, fond: n.value[0] === n.value[1] ? n.value[0] : donnees.value?.moi?.n ?? 0 }
 })
