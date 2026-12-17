@@ -33,11 +33,12 @@ const props = defineProps({
   marques: { type: Map, required: true }, // clé de case -> statut de diplomatie
   choix: { type: Object, default: null }, // case { x, y } ou tas { x, y, cases } sélectionné
 })
-const emit = defineEmits(['choisir'])
+const emit = defineEmits(['choisir', 'double'])
 
 const REGLE = 22
 const TRAJET = '#1565d8'
 const Z_MIN = 8
+const DOUBLE = 250 // ms entre deux clics
 const ICONE = 20 // pixels : la pastille d'une icône seule sur la carte dézoomée
 // Dans une case, les icônes grandissent avec elle sans la remplir ni se toucher : [part de la case, centres], selon leur nombre
 const COINS = [[0.24, 0.24], [0.76, 0.24], [0.24, 0.76], [0.76, 0.76]]
@@ -85,6 +86,7 @@ function zoome (facteur, px = taille.value.w / 2, py = taille.value.h / 2) {
 // --- Souris, doigts, clavier ---
 const doigts = new Map()
 let depart = null
+let premier = null // premier clic d'un éventuel double clic
 const pos = (e) => { const r = toile.value.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] }
 function appuie (e) {
   if (e.button > 0) return
@@ -113,7 +115,18 @@ function relache (e) {
   const clic = doigts.has(e.pointerId) && depart && !depart.glisse
   annule(e)
   if (!clic) return
-  emit('choisir', cible(ici(...pos(e))))
+  const p = pos(e)
+  const c = cible(ici(...p))
+  const second = premier && Math.hypot(p[0] - premier.p[0], p[1] - premier.p[1]) < (e.pointerType === 'mouse' ? 8 : 24)
+  clearTimeout(premier?.minuteur)
+  premier = null
+  if (second) {
+    const { x, y } = ici(...p)
+    emit('double', c.cases ? { x: Math.round(x), y: Math.round(y) } : c) // dans un tas : la case exacte
+  } else {
+    // Un simple clic attend de savoir s'il est double : sa fenêtre s'ouvrirait sous le second
+    premier = { p, minuteur: setTimeout(() => { premier = null; emit('choisir', c) }, DOUBLE) }
+  }
 }
 function annule (e) {
   doigts.delete(e.pointerId)
@@ -351,7 +364,7 @@ onMounted(() => {
   observe = new ResizeObserver(([e]) => { taille.value = { w: e.contentRect.width, h: e.contentRect.height } })
   observe.observe(boite.value)
 })
-onBeforeUnmount(() => { observe?.disconnect(); cancelAnimationFrame(prevu) })
+onBeforeUnmount(() => { clearTimeout(premier?.minuteur); observe?.disconnect(); cancelAnimationFrame(prevu) })
 </script>
 
 <style scoped>

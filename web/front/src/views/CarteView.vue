@@ -104,7 +104,7 @@
           <v-btn icon size="small" variant="text" aria-label="Copier l'image de la carte" @click="copieImage"><v-icon :icon="mdiImageOutline" /><v-tooltip activator="parent">Copier l'image</v-tooltip></v-btn>
         </div>
         <div ref="toile" class="toile">
-          <CarteCanvas ref="canvas" v-model:vue="vue" :cases="cases" :trous="cats.includes('danger') ? trous : VIDE" :moi="donnees?.moi || null" :marques="marques" :trajet="trajet" :choix="choix" class="fill-height" @choisir="choisir" />
+          <CarteCanvas ref="canvas" v-model:vue="vue" :cases="cases" :trous="cats.includes('danger') ? trous : VIDE" :moi="donnees?.moi || null" :marques="marques" :trajet="trajet" :choix="choix" class="fill-height" @choisir="choisir" @double="doubleClic" />
           <v-card v-if="choix && desktop" class="card-outlined detail" :style="place" @pointerdown="saisit"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" @zoom="approche" /></v-card>
         </div>
         <div class="text-body-small text-medium-emphasis mt-2">
@@ -304,20 +304,32 @@ const leTerrain = () => terrain(elements.value.filter((e) => ['trolls', 'monstre
   tous.value.filter((e) => CAT[e.cat].danger), lieux.value.trous)
 function traceTrajet (t, cadre) {
   trajet.value = t
-  const depuisLaCarte = pose
-  if (t) pose = false
-  if (!t?.etapes.length || !(cadre || depuisLaCarte)) return
+  const origine = pose
+  if (t || cadre) pose = ''
+  if (!t && cadre && origine === 'double') notify.info('Aucun chemin trouvé')
+  if (!t?.etapes.length || origine === 'double' || !(cadre || origine)) return // double clic : les cases sont sous les yeux, la carte ne bouge pas
   const p = t.etapes.flatMap((e) => [e.de, e.a])
   const [x0, x1, y0, y1] = [Math.min(...p.map((e) => e.x)), Math.max(...p.map((e) => e.x)), Math.min(...p.map((e) => e.y)), Math.max(...p.map((e) => e.y))]
   vue.value = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: Math.min(VUE_MAX, Math.max(14, 1.1 * Math.max(x1 - x0, y1 - y0) + 4)) }
-  if (depuisLaCarte) tiroir.value = false // choisi sur la carte : on y revient
+  if (origine) tiroir.value = false // choisi sur la carte : on y revient
 }
-let pose = false // trajet complété depuis la carte
-async function poseTrajet (bout, p) {
-  (bout === 'depart' ? trajetDe : trajetVers).value = `${p.x} / ${p.y} / ${p.n || 0}`
+let pose = '' // trajet complété depuis la carte : 'fenetre' de la case ou 'double' clic
+let dernier = ''
+function remplit (bout, p) {
+  dernier = bout
+  ;(bout === 'depart' ? trajetDe : trajetVers).value = `${p.x} / ${p.y} / ${p.n || 0}`
   if (bout === 'arrivee' && !trajetDe.value && donnees.value?.moi) trajetDe.value = `${donnees.value.moi.x} / ${donnees.value.moi.y} / ${donnees.value.moi.n}`
   choix.value = null
-  pose = !!(trajetDe.value && trajetVers.value)
+  return !!(trajetDe.value && trajetVers.value)
+}
+// Double clic : l'arrivée, puis le départ, puis l'arrivée…
+function doubleClic (c) {
+  const bout = trajetVers.value && dernier === 'arrivee' ? 'depart' : 'arrivee'
+  pose = remplit(bout, { ...c, n: cases.value.get(cle(c.x, c.y))?.els[0]?.n ?? fond.value }) ? 'double' : ''
+  if (!pose) notify.info('Arrivée choisie. Double-cliquez sur une autre case pour le départ.')
+}
+async function poseTrajet (bout, p) {
+  pose = remplit(bout, p) ? 'fenetre' : ''
   tiroir.value = true
   await new Promise((r) => setTimeout(r, 60)) // le tiroir mobile se monte
   if (blocTrajet.value) blocTrajet.value.open = true
@@ -336,6 +348,7 @@ function approche () {
 }
 const choix = ref(null)
 const choisir = (c) => { choix.value = c }
+const fond = computed(() => (n.value[0] === n.value[1] ? n.value[0] : donnees.value?.moi?.n ?? 0)) // profondeur proposée pour une case vide
 const detail = computed(() => {
   const c = choix.value
   if (c.cases) {
@@ -343,7 +356,7 @@ const detail = computed(() => {
     return { diplo: diplo.value, admin: !!donnees.value?.admin, coterieId: coterieId.value, choix: c, els: affiches.value.filter((e) => !CAT[e.cat].danger && cles.has(cle(e.x, e.y))) }
   }
   const k = cle(c.x, c.y)
-  return { diplo: diplo.value, admin: !!donnees.value?.admin, coterieId: coterieId.value, choix: choix.value, els: cases.value.get(k)?.els || [], trous: (cats.value.includes('danger') && trous.value.get(k)) || null, fond: n.value[0] === n.value[1] ? n.value[0] : donnees.value?.moi?.n ?? 0 }
+  return { diplo: diplo.value, admin: !!donnees.value?.admin, coterieId: coterieId.value, choix: choix.value, els: cases.value.get(k)?.els || [], trous: (cats.value.includes('danger') && trous.value.get(k)) || null, fond: fond.value }
 })
 function effaceRecherche () { recherche.value = ''; nivMin.value = ''; nivMax.value = ''; familles.value = [] }
 
