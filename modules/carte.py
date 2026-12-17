@@ -4,6 +4,7 @@
 # Carte 2D d'une coterie : ce que voient ses membres, les lieux du Hall et les pièges de la coterie.
 # - trõlls, monstres, trésors, champignons : la vue des membres qui la partagent, depuis le début de leur partage ;
 # - lieux (portails, tanières, trous…) : connus de SCIZ, publics pour tous les inscrits, sauf les pièges ;
+# - destination et provenance d'un portail : seulement pour les portails créés par la coterie ;
 # - pièges : seulement ceux posés par les membres de la coterie qui partagent leurs événements et leur vue.
 
 # IMPORTS
@@ -159,6 +160,16 @@ def carte(coterie, user_id, jours=7):
     return out
 
 
+def portails(coterie):
+    """Portails créés par la coterie, avec leur destination. Celle des autres ne doit JAMAIS sortir d'ici : ils ne sont pour eux que des lieux"""
+    createurs = coterie.members_list_sharing(True, None, True)
+    if not createurs:
+        return []
+    rows = sg.db.session.query(Portail, Being.nom).outerjoin(Being, Being.id == Portail.owner_id).filter(
+        Lieu.owner_id.in_(createurs), Lieu.destroyed.isnot(True), Lieu.last_seen_at > datetime.datetime.now() - datetime.timedelta(days=30), Lieu.pos_n.isnot(None))
+    return [{'id': p.id, 'x': p.pos_x, 'y': p.pos_y, 'n': p.pos_n, 'xd': p.pos_x_dst, 'yd': p.pos_y_dst, 'nd': p.pos_n_dst, 'creation': p.creation_datetime, 'createur': nom} for p, nom in rows]
+
+
 def _pieges(coterie):
     poseurs = coterie.members_list_sharing(True, None, True)
     return sg.db.session.query(Piege).filter(Lieu.owner_id.in_(poseurs), Lieu.destroyed.isnot(True), Lieu.pos_x.isnot(None), Lieu.pos_n.isnot(None)).all() if poseurs else []
@@ -242,13 +253,12 @@ def fiche(coterie, genre, id_):
         if p is None or isinstance(p, Piege) or (p.nom or '').startswith('Piège'):
             return None
         l = []
-        t = Portail.__table__.c   # lu à part : un portail seulement aperçu dans une vue n'a pas de ligne ici
-        d = sg.db.session.execute(Portail.__table__.select().where(t.id == id_)).mappings().first()
-        if d:
-            l = [('Destination', '%(pos_x_dst)s / %(pos_y_dst)s / %(pos_n_dst)s' % d),
-                 ('Dispersion', '%(pos_x_disp)s / %(pos_y_disp)s / %(pos_n_disp)s' % d), ('Créé le', _date(d['creation_datetime']))]
-        elif p.type == 'Portail':
-            l = [('Destination', 'inconnue')]
+        if p.type == 'Portail':
+            siens = portails(coterie)
+            sien = next((d for d in siens if d['id'] == id_), None)
+            if sien:
+                l = [('Destination', '%(xd)s / %(yd)s / %(nd)s' % sien), ('Créé le', _date(sien['creation'])), ('Créé par', sien['createur'])]
+            l += [('Vient de', '%(x)s / %(y)s / %(n)s' % d) for d in siens if (d['xd'], d['yd'], d['nd']) == (p.pos_x, p.pos_y, p.pos_n)]
         return _fiche('%s (%s)' % ((p.nom or 'Lieu').strip(), id_), l + [('Vu le', _date(p.last_seen_at))])
     return None
 
