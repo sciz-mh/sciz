@@ -4,14 +4,17 @@
     <div class="tete">
       <div class="d-flex align-center ga-1">
         <v-btn v-if="element" icon variant="text" size="x-small" aria-label="Retour à la case" @click="element = null"><v-icon :icon="mdiArrowLeft" /></v-btn>
-        <div class="titre flex-grow-1">{{ element ? fiche?.titre || element.nom : `Case ${choix.x} / ${choix.y}` }}</div>
+        <div class="titre flex-grow-1">{{ element ? fiche?.titre || element.nom : (choix.b ? 'Zone ' : 'Case ') + nomCase(choix) }}</div>
         <v-btn icon variant="text" size="x-small" aria-label="Fermer" @click="$emit('fermer')"><v-icon :icon="mdiClose" /></v-btn>
       </div>
       <div v-if="element" class="sous">{{ element.x }} / {{ element.y }} / {{ element.n }}<template v-if="element.genre !== 'lieux' && element.genre !== 'pieges'">, vu {{ anciennete(element.vu) }}</template></div>
       <div class="boutons">
+        <v-btn v-if="!element && choix.b" size="x-small" variant="tonal" @click="$emit('zoom')">Zoomer ici</v-btn>
+        <template v-else>
         <label v-if="!element" class="sous">N <input v-model.number="n" type="number" min="-125" max="0" class="champ-n" aria-label="Profondeur pour le trajet"></label>
         <v-btn size="x-small" variant="tonal" @click="$emit('trajet', 'depart', element || { ...choix, n })">Partir d'ici</v-btn>
         <v-btn size="x-small" variant="tonal" @click="$emit('trajet', 'arrivee', element || { ...choix, n })">Aller ici</v-btn>
+        </template>
         <template v-if="element">
           <v-btn v-for="m in marquables" :key="m.genre" size="x-small" variant="tonal" @click="$emit('marquer', m)">{{ m.label }}</v-btn>
           <v-btn v-if="fiche?.lien" size="x-small" variant="tonal" :href="fiche.lien" target="_blank" rel="noopener">MountyHall</v-btn>
@@ -22,15 +25,15 @@
 
     <!-- Contenu de la case, de la surface vers le fond -->
     <div v-if="!element" class="corps">
-      <div v-if="dangers" class="danger"><v-icon :icon="mdiAlert" size="14" /> Case dangereuse : {{ dangers }}</div>
+      <div v-if="dangers" class="danger"><v-icon :icon="mdiAlert" size="14" /> {{ choix.b ? 'Dangers' : 'Case dangereuse' }} : {{ dangers }}</div>
       <div v-if="!els.length && !trous" class="sous">Rien de connu ici avec les filtres choisis.</div>
       <button v-for="e in tries" :key="e.genre + e.id" type="button" class="element" @click="element = e">
-        <span class="pastille" :style="{ background: CAT[e.cat].color }" :title="CAT[e.cat].un" />
+        <span class="pastille" :style="{ background: couleurDe(e) }" :title="CAT[e.cat].un" />
         <span class="min-w-0 flex-grow-1">
           <b>{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template><template v-if="e.tag"> {{ e.tag }}</template></b><b v-if="diplo(e)" :style="{ color: STATUTS[diplo(e).statut].color }"> {{ STATUTS[diplo(e).statut].label }}</b>
           <span class="sous"> {{ sous(e) }}</span>
         </span>
-        <span class="n">N {{ e.n }}</span>
+        <span class="n">{{ choix.b ? `${e.x} / ${e.y} / ${e.n}` : `N ${e.n}` }}</span>
       </button>
     </div>
 
@@ -60,7 +63,7 @@
 import { computed, ref, watch } from 'vue'
 import { mdiAlert, mdiArrowLeft, mdiClose } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
-import { CAT, STATUTS, anciennete, resume } from '../lib/carte'
+import { CAT, STATUTS, anciennete, couleurDe, nomCase, resume } from '../lib/carte'
 import { getCarteFiche, getEvents } from '../lib/api'
 import { normalizeEvent } from '../lib/events'
 import { formatDateTime } from '../lib/time'
@@ -70,11 +73,12 @@ const props = defineProps({
   choix: { type: Object, required: true },
   els: { type: Array, required: true },
   trous: { type: Number, default: null }, // fond du puits de météorite de la case
+  nbTrous: { type: Number, default: 0 }, // puits de météorite de la zone
   diplo: { type: Function, required: true }, // élément -> ligne de diplomatie ou null
   admin: Boolean,
   fond: { type: Number, default: 0 }, // profondeur proposée pour un trajet depuis une case vide
 })
-defineEmits(['fermer', 'marquer', 'trajet'])
+defineEmits(['fermer', 'marquer', 'trajet', 'zoom'])
 
 const element = ref(null)
 const n = ref(props.fond)
@@ -92,8 +96,11 @@ const marquables = computed(() => {
   if (e.genre === 'monstres') return [{ genre: 'monstre', cible: e.id, nom: e.nom, label: 'Marquer' }, { genre: 'espece', cible: e.nom, nom: e.nom + ' (tous les âges)', label: 'Marquer ce type' }]
   return []
 })
-const tries = computed(() => [...props.els].sort((a, b) => b.n - a.n || CAT[a.cat].rang - CAT[b.cat].rang))
-const dangers = computed(() => [resume(props.els.filter((e) => CAT[e.cat].danger)), props.trous && `trou de météorite (jusqu'à N ${props.trous})`].filter(Boolean).join(', '))
+// Zone : d'abord la diplomatie, puis par catégorie
+const tries = computed(() => props.choix.b
+  ? props.els.map((e) => [e, props.diplo(e) ? STATUTS[props.diplo(e).statut].rang : 99]).sort(([a, p], [b, q]) => p - q || CAT[a.cat].rang - CAT[b.cat].rang || b.n - a.n).map(([e]) => e)
+  : [...props.els].sort((a, b) => b.n - a.n || CAT[a.cat].rang - CAT[b.cat].rang))
+const dangers = computed(() => [resume(props.els.filter((e) => CAT[e.cat].danger)), props.trous && `trou de météorite (jusqu'à N ${props.trous})`, props.nbTrous && `${props.nbTrous} trou${props.nbTrous > 1 ? 's' : ''} de météorite`].filter(Boolean).join(', '))
 const niveau = (e) => (e.niv == null ? '' : 'niv. ' + (Array.isArray(e.niv) ? (e.niv[0] === e.niv[1] ? e.niv[0] : `${e.niv[0]} à ${e.niv[1]}`) : e.niv))
 const sous = (e) => [e.genre === 'trolls' ? (e.membre ? 'membre de la coterie' : 'trõll') : '', e.race, niveau(e), e.guilde, e.vu ? anciennete(e.vu) : ''].filter(Boolean).join(', ')
 

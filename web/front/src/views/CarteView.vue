@@ -34,7 +34,7 @@
             <div v-if="trouves" class="trouves mt-2">
               <div class="text-body-small text-medium-emphasis mb-1">{{ fmt(trouves.length) }} trouvé{{ trouves.length > 1 ? 's' : '' }}{{ trouves.length > 30 ? ' (les 30 premiers)' : '' }}, du plus proche au plus loin {{ donnees?.moi ? 'de votre trõll' : 'du centre' }}</div>
               <button v-for="e in trouves.slice(0, 30)" :key="e.genre + e.id" type="button" class="trouve" @click="montre(e)">
-                <span class="pastille" :style="{ background: CAT[e.cat].color }" /><span class="text-truncate flex-grow-1">{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template></span><span class="pos">{{ e.x }}/{{ e.y }}/{{ e.n }}</span>
+                <span class="pastille" :style="{ background: couleurDe(e) }" /><span class="text-truncate flex-grow-1">{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template></span><span class="pos">{{ e.x }}/{{ e.y }}/{{ e.n }}</span>
               </button>
             </div>
           </details>
@@ -79,7 +79,7 @@
           <label v-for="c in CATEGORIES" :key="c.key" class="categorie">
             <input v-model="cats" type="checkbox" :value="c.key" :style="{ accentColor: c.color }">
             <span class="pastille" :class="c.danger && 'hachures ' + c.key" :style="{ background: c.danger ? undefined : c.color }" />
-            <span class="flex-grow-1">{{ c.label }}</span>
+            <span class="flex-grow-1">{{ c.label }}<span v-if="c.key === 'trolls'" class="dont"><span class="pastille" :style="{ background: CAT.membres.color }" /> coterie</span></span>
             <span class="compte">{{ fmt((comptes[c.key] || 0) + (c.key === 'danger' ? trous.size : 0)) }}</span>
           </label>
         </v-card>
@@ -88,7 +88,7 @@
       <div class="zone">
         <div class="barre">
           <v-btn v-if="!desktop" size="small" variant="tonal" :prepend-icon="mdiTune" @click="tiroir = true">Filtres</v-btn>
-          <v-btn v-if="donnees?.moi" size="small" variant="tonal" :prepend-icon="mdiCrosshairsGps" @click="vue = { ...vue, x: donnees.moi.x, y: donnees.moi.y, z: Math.min(vue.z, 40) }">Mon trõll</v-btn>
+          <v-btn v-if="donnees?.moi" size="small" variant="tonal" :prepend-icon="mdiCrosshairsGps" @click="vue = { ...vue, x: donnees.moi.x, y: donnees.moi.y, z: Math.min(vue.z, PRES) }">Mon trõll</v-btn>
           <v-btn size="small" variant="tonal" @click="vue = { x: 0, y: 0, z: VUE_MAX }">0 / 0</v-btn>
           <form class="aller" @submit.prevent="aller"><input v-model="saisie" aria-label="Aller à une position X / Y" placeholder="X / Y" maxlength="12"><v-btn size="small" variant="text" type="submit">Aller</v-btn></form>
           <v-spacer />
@@ -98,7 +98,7 @@
         </div>
         <div ref="toile" class="toile">
           <CarteCanvas ref="canvas" v-model:vue="vue" :cases="cases" :trous="cats.includes('danger') ? trous : VIDE" :moi="donnees?.moi || null" :marques="marques" :trajet="trajet" :choix="choix" class="fill-height" @choisir="choisir" />
-          <v-card v-if="choix && desktop" class="card-outlined detail" :style="place" @pointerdown="saisit"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" /></v-card>
+          <v-card v-if="choix && desktop" class="card-outlined detail" :style="place" @pointerdown="saisit"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" @zoom="approche" /></v-card>
         </div>
         <div class="text-body-small text-medium-emphasis mt-2">
           <template v-if="donnees && !donnees.partagent">Aucun membre ne partage sa vue dans cette coterie : seuls les lieux sont affichés.</template>
@@ -109,7 +109,7 @@
     </div>
 
     <v-bottom-sheet v-if="!desktop" :model-value="!!choix" scrollable @update:model-value="choix = null">
-      <v-card v-if="choix" class="detail-mobile"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" /></v-card>
+      <v-card v-if="choix" class="detail-mobile"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" @zoom="approche" /></v-card>
     </v-bottom-sheet>
     <DiplomatieDialog v-if="donnees && coterieId" v-model="diploOuverte" :coterie-id="coterieId" :lignes="donnees.diplomatie" :admin="donnees.admin" :depart="diploDepart" @change="(l) => { donnees = { ...donnees, diplomatie: l } }" />
   </div>
@@ -128,7 +128,7 @@ import DiplomatieDialog from '../components/DiplomatieDialog.vue'
 import CoterieSelect from '../components/CoterieSelect.vue'
 import TrajetPanel from '../components/TrajetPanel.vue'
 import { getCarte, getCarteLieux } from '../lib/api'
-import { CAT, CATEGORIES, N_MIN, STATUTS, VUE_MAX, cle, diplomate, elementsCoterie, elementsLieux, filtre, parCase, trousDe } from '../lib/carte'
+import { CAT, CATEGORIES, N_MIN, STATUTS, VUE_DEPART, VUE_MAX, cle, couleurDe, dansZone, diplomate, elementsCoterie, elementsLieux, filtre, parCase, trousDe } from '../lib/carte'
 import { allMemberCoteries, loadGroups } from '../lib/coteries'
 import { copyText, notify } from '../lib/notify'
 import { prefs, read } from '../lib/prefs'
@@ -144,7 +144,7 @@ const nombre = (v, d) => (v === undefined || v === null || v === '' || Number.is
 
 const q = route.query
 const coterieId = computed(() => (Number(route.params.id) > 0 ? Number(route.params.id) : null))
-const vue = ref({ x: nombre(q.x, 0), y: nombre(q.y, 0), z: Math.min(VUE_MAX, Math.max(8, nombre(q.z, VUE_MAX))) })
+const vue = ref({ x: nombre(q.x, 0), y: nombre(q.y, 0), z: Math.min(VUE_MAX, Math.max(8, nombre(q.z, VUE_DEPART))) })
 
 // --- Réglages --- Un lien (il a toujours un zoom) les porte tous : ce qu'il ne dit pas est au réglage d'origine.
 // Sans lien, on reprend ceux du dernier passage de ce trõll, les mêmes pour toutes ses coteries.
@@ -301,11 +301,19 @@ async function poseTrajet (bout, p) {
 const pret = computed(() => !!donnees.value && lieux.value.els.length > 0)
 watch(pret, (v) => { if (v && q.de && q.vers && panneau.value) panneau.value.calcule() }, { flush: 'post', once: true })
 
-// --- Case choisie ---
+// --- Case ou zone choisie ---
+const PRES = computed(() => (desktop.value ? 22 : 14)) // assez près pour voir chaque case
+function approche () {
+  const { x, y, b } = choix.value
+  vue.value = { x: x + (b - 1) / 2, y: y - (b - 1) / 2, z: Math.max(PRES.value, b) }
+  choix.value = null
+}
 const choix = ref(null)
 const choisir = (c) => { choix.value = c }
 const detail = computed(() => {
-  const k = cle(choix.value.x, choix.value.y)
+  const c = choix.value
+  if (c.b) return { diplo: diplo.value, admin: !!donnees.value?.admin, coterieId: coterieId.value, choix: c, els: filtres.value.filter((e) => dansZone(c, e.x, e.y)), nbTrous: cats.value.includes('danger') ? lieux.value.trous.filter(([x, y]) => trous.value.has(cle(x, y)) && dansZone(c, x, y)).length : 0 }
+  const k = cle(c.x, c.y)
   return { diplo: diplo.value, admin: !!donnees.value?.admin, coterieId: coterieId.value, choix: choix.value, els: cases.value.get(k)?.els || [], trous: (cats.value.includes('danger') && trous.value.get(k)) || null, fond: n.value[0] === n.value[1] ? n.value[0] : donnees.value?.moi?.n ?? 0 }
 })
 function effaceRecherche () { recherche.value = ''; nivMin.value = ''; nivMax.value = ''; familles.value = [] }
@@ -331,7 +339,7 @@ function montre (e) {
     effaceRecherche(); n.value = [N_MIN, 0]
     if (!cats.value.includes(e.cat)) cats.value = [...cats.value, e.cat]
   }
-  vue.value = { x: e.x, y: e.y, z: Math.min(vue.value.z, 40) }
+  vue.value = { x: e.x, y: e.y, z: Math.min(vue.value.z, PRES.value) }
   choix.value = { x: e.x, y: e.y, element: e }
 }
 
@@ -428,6 +436,7 @@ details summary { cursor: pointer; }
 .pastille { flex: 0 0 12px; height: 12px; border-radius: 99px; }
 .pastille.hachures { border-radius: 3px; background: repeating-linear-gradient(135deg, rgba(214, 40, 40, 0.9) 0 2px, rgba(214, 40, 40, 0.2) 2px 5px); }
 .pastille.hachures.pieges { background: repeating-linear-gradient(45deg, #e8590c 0 1.5px, transparent 1.5px 4px), repeating-linear-gradient(135deg, #e8590c 0 1.5px, rgba(232, 89, 12, 0.2) 1.5px 4px); }
+.dont { display: inline-flex; vertical-align: middle; align-items: center; gap: 5px; margin-left: 10px; font-size: 0.76rem; }
 .compte { font-size: 0.78rem; opacity: 0.65; font-variant-numeric: tabular-nums; }
 .trouves { max-height: 122px; overflow-y: auto; }
 .trouve { display: flex; align-items: center; gap: 8px; width: 100%; padding: 2px 4px; font-size: 0.8rem; text-align: left; border: 0; border-radius: 6px; background: none; color: inherit; }

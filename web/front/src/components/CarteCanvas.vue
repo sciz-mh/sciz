@@ -7,7 +7,7 @@
       @wheel.prevent="roule" @keydown="clavier"
     />
     <div v-if="survol" class="bulle" :style="{ left: survol.px + 'px', top: survol.py + 'px' }">
-      <b>{{ survol.x }} / {{ survol.y }}</b><template v-if="survol.texte"> : {{ survol.texte }}</template>
+      <b>{{ survol.titre }}</b><template v-if="survol.texte"> : {{ survol.texte }}</template>
     </div>
     <div class="zoom">
       <v-btn icon size="small" elevation="2" aria-label="Zoomer" @click="zoome(1.5)"><v-icon :icon="mdiPlus" /></v-btn>
@@ -21,7 +21,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useTheme } from 'vuetify'
 import { mdiMinus, mdiPlus } from '@mdi/js'
-import { CAT, CATEGORIES, STATUTS, VUE_MAX, cle, groupes, resume } from '../lib/carte'
+import { CAT, CATEGORIES, STATUTS, VUE_MAX, amas, cle, coinZone, dansZone, nomCase, resume } from '../lib/carte'
 import { image } from '../lib/images'
 
 const vue = defineModel('vue', { type: Object, required: true })
@@ -31,7 +31,7 @@ const props = defineProps({
   moi: { type: Object, default: null },
   trajet: { type: Object, default: null }, // { etapes } de lib/trajet.js
   marques: { type: Map, required: true }, // clé de case -> statut de diplomatie
-  choix: { type: Object, default: null }, // case sélectionnée { x, y }
+  choix: { type: Object, default: null }, // case { x, y } ou zone { x, y, b } sélectionnée
 })
 const emit = defineEmits(['choisir'])
 
@@ -49,6 +49,10 @@ const borne = (v, a, b) => Math.min(b, Math.max(a, v))
 // Pixels par case : z × z cases autour du centre, entières, sans ce que les règles recouvrent
 const pas = (z = vue.value.z) => Math.max(1, Math.min(taille.value.w - 2 * (REGLE + 10), taille.value.h - 2 * REGLE)) / z
 
+// Côté des zones : une case tant qu'elle reste lisible, sinon de quoi garder des icônes d'environ 26 pixels
+const bloc = computed(() => { const t = pas(); return t >= 20 ? 1 : [3, 5, 10, 20, 30].find((b) => b * t >= 52) || 40 })
+const zones = computed(() => amas(props.cases, bloc.value))
+
 const icones = {}
 for (const c of CATEGORIES) {
   if (!c.icon) continue
@@ -57,10 +61,13 @@ for (const c of CATEGORIES) {
   i.src = image(c.icon)
   icones[c.key] = i
 }
+icones.membres = icones.trolls
 
 function change (v) {
   const n = { ...vue.value, ...v }
-  vue.value = { x: borne(n.x, -LIMITE, LIMITE), y: borne(n.y, -LIMITE, LIMITE), z: borne(n.z, Z_MIN, VUE_MAX) }
+  const z = borne(n.z, Z_MIN, VUE_MAX)
+  const l = LIMITE * Math.min(1, (VUE_MAX - z) / 100) // au-delà de 100 cases, la vue se recentre peu à peu sur le Hall entier
+  vue.value = { x: borne(n.x, -l, l), y: borne(n.y, -l, l), z }
 }
 const ici = (px, py) => ({ x: vue.value.x + (px - taille.value.w / 2) / pas(), y: vue.value.y - (py - taille.value.h / 2) / pas() })
 
@@ -103,27 +110,35 @@ function relache (e) {
   const clic = doigts.has(e.pointerId) && depart && !depart.glisse
   annule(e)
   if (!clic) return
-  const c = ici(...pos(e))
-  emit('choisir', { x: Math.round(c.x), y: Math.round(c.y) })
+  emit('choisir', cible(ici(...pos(e))))
 }
 function annule (e) {
   doigts.delete(e.pointerId)
   if (!doigts.size) depart = null
 }
+// Ce que désigne un point : la zone si elle contient plusieurs cases occupées, la case occupée s'il n'y en a qu'une, sinon la case exacte
+function cible (p) {
+  const c = { x: Math.round(p.x), y: Math.round(p.y) }
+  const b = bloc.value
+  if (b === 1) return c
+  const z = { ...coinZone(c.x, c.y, b), b }
+  const a = zones.value.get(cle(z.x, z.y))
+  if (!a) return c
+  return a.n === 1 ? { x: a.mx, y: a.my } : z
+}
 function survole (p) {
-  const c = ici(...p)
-  const x = Math.round(c.x)
-  const y = Math.round(c.y)
-  const els = props.cases.get(cle(x, y))?.els || []
-  const trous = props.trous.get(cle(x, y))
-  survol.value = { x, y, px: borne(p[0] + 14, 0, Math.max(0, taille.value.w - 230)), py: p[1] + 18 > taille.value.h - 60 ? p[1] - 46 : p[1] + 18,
-    texte: [resume(els), trous && `trou de météorite (jusqu'à N ${trous})`].filter(Boolean).join(', ') }
+  const c = cible(ici(...p))
+  const els = (c.b ? zones.value : props.cases).get(cle(c.x, c.y))?.els || []
+  const trous = c.b ? 0 : props.trous.get(cle(c.x, c.y))
+  const nb = c.b ? [...props.trous.keys()].filter((k) => { const x = Math.round(k / 10000); return dansZone(c, x, k - x * 10000) }).length : 0
+  survol.value = { titre: nomCase(c), px: borne(p[0] + 14, 0, Math.max(0, taille.value.w - 230)), py: p[1] + 18 > taille.value.h - 60 ? p[1] - 46 : p[1] + 18,
+    texte: [resume(els), trous && `trou de météorite (jusqu'à N ${trous})`, nb && `${nb} trou${nb > 1 ? 's' : ''} de météorite`].filter(Boolean).join(', ') }
 }
 const roule = (e) => zoome(Math.exp(-borne(e.deltaY * (e.deltaMode ? 30 : 1), -300, 300) / 400), ...pos(e))
 function clavier (e) {
   const d = vue.value.z / 10
   const f = { ArrowLeft: () => change({ x: vue.value.x - d }), ArrowRight: () => change({ x: vue.value.x + d }), ArrowUp: () => change({ y: vue.value.y + d }), ArrowDown: () => change({ y: vue.value.y - d }),
-    '+': () => zoome(1.3), '-': () => zoome(1 / 1.3), Enter: () => emit('choisir', { x: Math.round(vue.value.x), y: Math.round(vue.value.y) }) }[e.key]
+    '+': () => zoome(1.3), '-': () => zoome(1 / 1.3), Enter: () => emit('choisir', cible(vue.value)) }[e.key]
   if (f) { e.preventDefault(); f() }
 }
 
@@ -137,6 +152,11 @@ const opacite = (vu) => (vu < 1440 ? 1 : vu < 10080 ? 0.6 : 0.4)
 // Trou, puits, geyser : traits rouges montants. Piège : quadrillage orange
 function hachure (g, x, y, t, genre) {
   const piege = genre === 'pieges'
+  if (t < 9) { // trop petit pour des traits
+    const c = Math.max(t, 3)
+    g.globalAlpha = 0.45; g.fillStyle = CAT[genre].color; g.fillRect(x + (t - c) / 2, y + (t - c) / 2, c, c); g.globalAlpha = 1
+    return
+  }
   g.save()
   g.beginPath(); g.rect(x, y, t, t); g.clip()
   g.globalAlpha = 0.18; g.fillStyle = CAT[genre].color; g.fillRect(x, y, t, t)
@@ -170,7 +190,7 @@ function peint () {
   // Quadrillage, plus marqué toutes les 10 cases et sur les axes
   g.strokeStyle = encre
   for (const [a, b, trait] of [[x0, x1, (v) => { g.moveTo(X(v), 0); g.lineTo(X(v), h) }], [y0, y1, (v) => { g.moveTo(0, Y(v)); g.lineTo(w, Y(v)) }]]) {
-    for (const [pasTrait, alpha] of [[1, t >= 9 ? 0.08 : 0.04], [10, 0.22]]) {
+    for (const [pasTrait, alpha] of [...(bloc.value === 1 ? [[1, 0.08]] : []), [10, bloc.value === 1 ? 0.22 : 0.12]]) {
       g.globalAlpha = alpha; g.lineWidth = 1; g.beginPath()
       for (let v = Math.ceil(a / pasTrait) * pasTrait; v <= b; v += pasTrait) trait(v)
       g.stroke()
@@ -189,44 +209,64 @@ function peint () {
   for (const v of visibles) if (v.danger === 'pieges' || (v.danger && !props.trous.has(cle(v.x, v.y)))) hachure(g, X(v.x), Y(v.y), t, v.danger)
 
   g.textAlign = 'center'; g.textBaseline = 'middle'
-  for (const v of visibles) {
-    const gr = groupes(v.els).filter(([k]) => k !== 'danger' || t >= 16).slice(0, 4)
+  const b = bloc.value
+  const boites = new Map() // clé de zone -> [centre x, centre y, côté], pour y accrocher la diplomatie
+  for (const [k, a] of zones.value) {
+    if (a.x + b <= x0 || a.x > x1 || a.y < y0 || a.y - b >= y1) continue
+    let gr = a.gr.filter(([c]) => c !== 'danger' || t >= 16)
     if (!gr.length) continue
-    const n = gr.length > 1 ? 2 : 1
-    const s = t / n
-    gr.forEach(([k, els], i) => {
-      const cx = X(v.x) + s * (i % n + 0.5); const cy = Y(v.y) + (gr.length < 3 ? t / 2 : s * (Math.floor(i / n) + 0.5))
-      g.globalAlpha = opacite(Math.min(...els.map((e) => e.vu ?? 0)))
-      const ic = icones[k]
+    const reste = b > 1 && gr.length > 4 ? gr.slice(3).reduce((n, [, l]) => n + l, 0) : 0
+    gr = gr.slice(0, reste ? 3 : 4)
+    const cotes = gr.length > 1 ? 2 : 1
+    const cote = b === 1 ? t : Math.min(b * t, cotes > 1 ? 52 : 30)
+    // Une zone est dessinée au milieu de ce qu'elle contient, sans déborder sur ses voisines
+    const bx = borne(X(a.mx) + t / 2, X(a.x) + cote / 2, X(a.x) + b * t - cote / 2)
+    const by = borne(Y(a.my) + t / 2, Y(a.y) + cote / 2, Y(a.y) + b * t - cote / 2)
+    boites.set(k, [bx, by, cote])
+    const s = cote / cotes
+    const place = (i) => [bx - cote / 2 + s * (i % cotes + 0.5), gr.length < 3 ? by : by - cote / 2 + s * (Math.floor(i / cotes) + 0.5)]
+    gr.forEach(([c, nb, vu], i) => {
+      const [cx, cy] = place(i)
+      const ic = icones[c]
       if (s >= 14 && ic?.complete && ic.naturalWidth) {
         const r = ic.naturalWidth / ic.naturalHeight
         const m = s * 0.72
         const iw = r > 1 ? m : m * r; const ih = r > 1 ? m / r : m
-        g.fillStyle = CAT[k].color; g.globalAlpha *= 0.22
+        g.fillStyle = CAT[c].color; g.globalAlpha = (c === 'membres' ? 0.5 : 0.22) * opacite(vu)
         g.beginPath(); g.arc(cx, cy, s * 0.46, 0, 7); g.fill()
-        g.globalAlpha = opacite(Math.min(...els.map((e) => e.vu ?? 0)))
+        g.globalAlpha = opacite(vu)
         g.drawImage(ic, cx - iw / 2, cy - ih / 2, iw, ih)
-        if (els.length > 1 && s >= 18) {
+        if (nb > 1 && s >= 18) {
           const f = Math.max(9, Math.min(13, s * 0.36))
           g.font = `700 ${f}px 'Inter Variable', sans-serif`
-          const l = g.measureText(els.length).width + 6
-          g.fillStyle = CAT[k].color; g.beginPath(); g.roundRect(cx + s / 2 - l - 1, cy + s / 2 - f - 3, l, f + 3, 4); g.fill()
-          g.fillStyle = '#fff'; g.fillText(els.length, cx + s / 2 - l / 2 - 1, cy + s / 2 - f / 2 - 1)
+          const l = g.measureText(nb).width + 6
+          g.fillStyle = CAT[c].color; g.beginPath(); g.roundRect(cx + s / 2 - l - 1, cy + s / 2 - f - 3, l, f + 3, 4); g.fill()
+          g.fillStyle = '#fff'; g.fillText(nb, cx + s / 2 - l / 2 - 1, cy + s / 2 - f / 2 - 1)
         }
       } else {
-        g.fillStyle = CAT[k].color
-        g.beginPath(); g.arc(cx, cy, Math.max(1.6, s * (els.length > 1 ? 0.46 : 0.36)), 0, 7); g.fill()
+        g.globalAlpha = opacite(vu); g.fillStyle = CAT[c].color
+        g.beginPath(); g.arc(cx, cy, Math.max(1.6, s * (nb > 1 ? 0.46 : 0.36)), 0, 7); g.fill()
       }
     })
+    g.globalAlpha = 1
+    if (reste) {
+      const [cx, cy] = place(3)
+      g.font = "700 10px 'Inter Variable', sans-serif"; g.fillStyle = encre; g.globalAlpha = 0.75; g.fillText('+' + reste, cx, cy); g.globalAlpha = 1
+    }
   }
-  g.globalAlpha = 1
 
   // Diplomatie : losange pour un ennemi, cercle sinon (pointillé pour « à surveiller »), avec un liseré pour ressortir partout
+  const faites = new Set()
   for (const [k, statut] of props.marques) {
     const x = Math.round(k / 10000); const y = k - x * 10000
-    if (!dedans(x, y)) continue
-    const cx = X(x) + t / 2; const cy = Y(y) + t / 2
-    const r = Math.max(7, t * 0.56) * (statut === 'ennemi' ? 1.25 : 1)
+    const z = coinZone(x, y, b)
+    const kz = cle(z.x, z.y)
+    const boite = boites.get(kz)
+    if (!boite || faites.has(kz)) continue // une marque par zone, la plus urgente : elles arrivent dans cet ordre
+    faites.add(kz)
+    // Sur une case, la marque l'entoure ; sur une zone, petite marque au coin
+    const [cx, cy] = b === 1 ? boite : [boite[0] - boite[2] / 2 + 3, boite[1] - boite[2] / 2 + 3]
+    const r = (b === 1 ? Math.max(7, t * 0.56) : 5) * (statut === 'ennemi' ? 1.25 : 1)
     g.beginPath()
     if (statut === 'ennemi') { g.moveTo(cx, cy - r); g.lineTo(cx + r, cy); g.lineTo(cx, cy + r); g.lineTo(cx - r, cy); g.closePath() } else g.arc(cx, cy, r, 0, 7)
     g.strokeStyle = coul.surface; g.lineWidth = 5; g.stroke()
@@ -262,7 +302,8 @@ function peint () {
   }
   if (props.choix) {
     g.strokeStyle = encre; g.lineWidth = 2
-    g.strokeRect(X(props.choix.x) - 1, Y(props.choix.y) - 1, t + 2, t + 2)
+    const cote = t * (props.choix.b || 1)
+    g.strokeRect(X(props.choix.x) - 1, Y(props.choix.y) - 1, cote + 2, cote + 2)
   }
 
   // Règles de coordonnées, en haut et à gauche
