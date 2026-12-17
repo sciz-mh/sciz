@@ -17,7 +17,7 @@
 </template>
 
 <script setup>
-// Dessin de la carte. La vue : { x, y } au centre, { z } cases visibles dans la plus grande dimension.
+// Dessin de la carte. La vue : { x, y } au centre, { z } cases visibles dans la plus petite dimension.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useTheme } from 'vuetify'
 import { mdiMinus, mdiPlus } from '@mdi/js'
@@ -46,7 +46,8 @@ const taille = ref({ w: 0, h: 0 })
 const theme = useTheme()
 const couleurs = computed(() => theme.current.value.colors)
 const borne = (v, a, b) => Math.min(b, Math.max(a, v))
-const pas = () => Math.max(taille.value.w, taille.value.h) / vue.value.z // pixels par case
+// Pixels par case : z × z cases autour du centre, entières, sans ce que les règles recouvrent
+const pas = (z = vue.value.z) => Math.max(1, Math.min(taille.value.w - 2 * (REGLE + 10), taille.value.h - 2 * REGLE)) / z
 
 const icones = {}
 for (const c of CATEGORIES) {
@@ -67,7 +68,7 @@ const ici = (px, py) => ({ x: vue.value.x + (px - taille.value.w / 2) / pas(), y
 function zoome (facteur, px = taille.value.w / 2, py = taille.value.h / 2) {
   const avant = ici(px, py)
   const z = borne(vue.value.z / facteur, Z_MIN, VUE_MAX)
-  const p = Math.max(taille.value.w, taille.value.h) / z
+  const p = pas(z)
   change({ z, x: avant.x - (px - taille.value.w / 2) / p, y: avant.y + (py - taille.value.h / 2) / p })
 }
 

@@ -1,6 +1,6 @@
 // Carte 2D : catégories, filtres et regroupement par case. Un élément : { cat, genre, id, nom, x, y, n, vu… }
 export const N_MIN = -110 // la borne basse du curseur : « tout ce qui est plus profond » compris
-export const VUE_MAX = 100 // cases visibles au plus, dans chaque direction
+export const VUE_MAX = 100 // au dézoom maximum, on voit 100 × 100 cases autour du centre (un peu plus dans la longueur de l'écran)
 
 export const CATEGORIES = [
   { key: 'membres', label: 'Trõlls de la coterie', un: 'trõll de la coterie', des: 'trõlls de la coterie', color: '#2e9e4f', icon: 'user-map-icon' },
@@ -10,15 +10,13 @@ export const CATEGORIES = [
   { key: 'tresors', label: 'Trésors', un: 'trésor', des: 'trésors', color: '#e0a100', icon: 'treasure-map-icon' },
   { key: 'champignons', label: 'Champignons', un: 'champignon', des: 'champignons', color: '#a443c4', icon: 'mushroom-map-icon' },
   { key: 'pieges', label: 'Pièges de la coterie', un: 'piège', des: 'pièges', color: '#e8590c', icon: 'trap', danger: true },
-  { key: 'danger', label: 'Puits, geysers, fissures', un: 'puits ou geyser', des: 'puits ou geysers', color: '#7a1f1f', icon: 'place-map-icon', danger: true },
-  { key: 'trous', label: 'Trous de météorite', un: 'trou de météorite', des: 'trous de météorite', color: '#7a1f1f', danger: true },
+  { key: 'danger', label: 'Trous, puits, geysers, fissures', un: 'puits ou geyser', des: 'puits ou geysers', color: '#7a1f1f', icon: 'place-map-icon', danger: true },
   { key: 'lieux', label: 'Lieux', un: 'lieu', des: 'lieux', color: '#5b6b75', icon: 'place-map-icon', off: true },
-  { key: 'tanieres', label: 'Tanières', un: 'tanière', des: 'tanières', color: '#3d4f8a', icon: 'place-map-icon', off: true },
   { key: 'portails', label: 'Portails, téléporteurs', un: 'portail', des: 'portails', color: '#0f8f98', icon: 'saut-de-portail', off: true },
   { key: 'nids', label: 'Nids et terriers', un: 'nid', des: 'nids', color: '#8a8d1f', icon: 'place-map-icon', off: true },
 ]
 export const CAT = Object.fromEntries(CATEGORIES.map((c, i) => [c.key, { ...c, rang: i }]))
-const CAT_LIEU = { lieu: 'lieux', taniere: 'tanieres', portail: 'portails', nid: 'nids', danger: 'danger' }
+const CAT_LIEU = { lieu: 'lieux', taniere: 'lieux', portail: 'portails', nid: 'nids', danger: 'danger' }
 
 // Diplomatie de la coterie : du plus au moins urgent à voir
 export const STATUTS = {
