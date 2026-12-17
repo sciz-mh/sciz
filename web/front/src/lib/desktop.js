@@ -1,7 +1,7 @@
 // Notifications desktop (Web Push) : réglées par navigateur, coterie par coterie.
 // Le serveur n'envoie un événement qu'une fois par navigateur, même partagé dans plusieurs coteries.
 import { reactive } from 'vue'
-import { etatDesktop, oublierDesktop, reglerDesktop } from './api'
+import { etatDesktop, oublierDesktop, reglerDesktop, testerDesktop } from './api'
 
 const possible = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
 export const desktop = reactive({ possible, pret: false, bloque: false, coteries: [] })
@@ -37,6 +37,9 @@ export async function regleDesktop (coteries) {
   const { endpoint, keys } = ab.toJSON()
   desktop.coteries = (await reglerDesktop({ endpoint, ...keys, coteries })).coteries
 }
+
+/** Renvoie la dernière notification sur ce navigateur */
+export const testeDesktop = async () => testerDesktop((await abonnement())?.endpoint || '')
 
 /** Déconnexion : plus aucune notification sur ce navigateur */
 export async function oublieDesktop () {

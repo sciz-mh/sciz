@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from sqlalchemy import asc, func
-import base64, datetime, functools, json, jwt, os, re, requests, struct
+import base64, datetime, functools, json, jwt, os, re, requests, struct, time
 import modules.globals as sg
 
 PEM = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'confs', 'desktop.pem')
@@ -61,27 +61,46 @@ def message(event_id, texte):
     return {'id': event_id, 'titre': titre[:150], 'corps': corps[:800]}   # 4 ko au plus une fois chiffré
 
 
+def _recoivent(ev):
+    """(navigateurs qui reçoivent cet événement, son texte) : chaque navigateur une seule fois"""
+    s = sg.db.session
+    coteries = [c for c in s.query(Coterie).filter(Coterie.id.in_(s.query(Partage.coterie_id).filter(Partage.user_id == ev.owner_id)))
+                if ev.owner_id in c.members_list_sharing(None, None, True, True)]
+    navs = s.query(Navigateur).filter(Navigateur.coteries.overlap([c.id for c in coteries])).order_by(Navigateur.id).all() if coteries else []
+    if not navs:
+        return [], ''
+    texte, vus = sg.no.stringify(ev, sg.no.format_for('Desktop')), {}
+    for c in coteries:
+        partages = {p.user_id: p for p in c.partages_actifs}
+        if not texte.strip() or c.masque(ev, texte, CIBLE, partages=partages):
+            continue
+        for n in navs:
+            if c.id in n.coteries and n.user_id in partages:
+                vus.setdefault(n.endpoint, n)   # l'adresse, pas la ligne : deux trõlls d'un même joueur n'en font qu'une
+    return list(vus.values()), texte
+
+
 def destinataires(ids):
     """[(navigateur, message)] pour ces événements : au plus une fois le même navigateur par événement"""
     s, out = sg.db.session, []
     if not ids or s.query(Navigateur.id).first() is None:
         return out
     for ev in s.query(Event).filter(Event.id.in_(ids), Event.time > datetime.datetime.now() - datetime.timedelta(hours=24)).order_by(asc(Event.time)):
-        coteries = [c for c in s.query(Coterie).filter(Coterie.id.in_(s.query(Partage.coterie_id).filter(Partage.user_id == ev.owner_id)))
-                    if ev.owner_id in c.members_list_sharing(None, None, True, True)]
-        navs = s.query(Navigateur).filter(Navigateur.coteries.overlap([c.id for c in coteries])).order_by(Navigateur.id).all() if coteries else []
-        if not navs:
-            continue
-        texte, vus = sg.no.stringify(ev, sg.no.format_for('Desktop')), {}
-        for c in coteries:
-            partages = {p.user_id: p for p in c.partages_actifs}
-            if not texte.strip() or c.masque(ev, texte, CIBLE, partages=partages):
-                continue
-            for n in navs:
-                if c.id in n.coteries and n.user_id in partages:
-                    vus.setdefault(n.endpoint, n)   # l'adresse, pas la ligne : deux trõlls d'un même joueur n'en font qu'une
-        out += [((n.endpoint, n.p256dh, n.auth), message(ev.id, texte)) for n in vus.values()]
+        navs, texte = _recoivent(ev)
+        out += [((n.endpoint, n.p256dh, n.auth), message(ev.id, texte)) for n in navs]
     return out
+
+
+def derniere(nav):
+    """Dernier événement que ce navigateur a dû recevoir, depuis 7 jours, ou un message d'exemple"""
+    s = sg.db.session
+    membres = {u for c in s.query(Coterie).filter(Coterie.id.in_(nav.coteries)) for u in c.members_list_sharing(None, None, True, True)}
+    # shortcut: des filtres qui cachent les 100 derniers événements donnent l'exemple, à revoir si quelqu'un s'en plaint
+    for ev in s.query(Event).filter(Event.owner_id.in_(membres), Event.time > datetime.datetime.now() - datetime.timedelta(days=7)).order_by(Event.time.desc(), Event.id.desc()).limit(100):
+        navs, texte = _recoivent(ev)
+        if any(n.endpoint == nav.endpoint for n in navs):
+            return message(ev.id, texte)
+    return {'titre': 'SCIZ', 'corps': 'Les notifications desktop fonctionnent. Aucun événement à vous renvoyer pour le moment.'}
 
 
 def _poste(nav, msg):
@@ -141,6 +160,19 @@ def regler(user_id, endpoint, p256dh, auth, coteries):
             s.delete(vieux)
     s.commit()
     return sorted(membre)
+
+
+def tester(user_id, endpoint):
+    """Renvoie la dernière notification à ce seul navigateur, en attendant la réponse de son service"""
+    n = sg.db.session.query(Navigateur).filter(Navigateur.user_id == user_id, Navigateur.endpoint == endpoint).first()
+    if n is None:
+        raise ValueError('Les notifications ne sont pas activées sur ce navigateur')
+    # Un id neuf : avec celui de l'événement, le navigateur remplacerait sans rien dire la notification encore affichée
+    code = _poste((n.endpoint, n.p256dh, n.auth), {**derniere(n), 'id': 'test-%d' % time.time()})
+    if code in (404, 410):
+        raise ValueError('Votre navigateur ne répond plus. Si vous venez d\'activer les notifications, réessayez dans une minute, sinon désactivez-les puis réactivez-les')
+    if code is None or code >= 300:
+        raise ValueError('Le service de notification de votre navigateur n\'a pas accepté l\'envoi, réessayez plus tard')
 
 
 def oublier(endpoint):

@@ -219,7 +219,8 @@
               <p v-else-if="desktop.bloque" class="text-body-medium text-warning">Les notifications de SCIZ sont bloquées. Autorisez-les pour ce site dans votre navigateur, puis rechargez la page.</p>
               <div v-else class="d-flex flex-wrap ga-2 mt-auto pt-3">
                 <v-btn v-if="surDesktop" variant="tonal" :loading="busy === 'desktop'" @click="changeDesktop(desktop.coteries.filter((id) => id !== coterie.id))">Désactiver</v-btn>
-                <v-btn v-else color="primary" variant="flat" :loading="busy === 'desktop'" @click="changeDesktop([...desktop.coteries, coterie.id])">Activer</v-btn>
+                <v-btn v-if="surDesktop" variant="tonal" :loading="busy === 'desktop-test'" @click="essaieDesktop">Tester<v-tooltip activator="parent">Renvoie votre dernière notification sur ce navigateur</v-tooltip></v-btn>
+                <v-btn v-if="!surDesktop" color="primary" variant="flat" :loading="busy === 'desktop'" @click="changeDesktop([...desktop.coteries, coterie.id])">Activer</v-btn>
                 <v-btn v-if="mesCoteries.some((id) => id !== coterie.id && !desktop.coteries.includes(id))" variant="tonal" :disabled="busy === 'desktop'" @click="changeDesktop(mesCoteries)">Activer pour toutes mes coteries</v-btn>
               </div>
             </v-card>
@@ -293,7 +294,7 @@ import { session } from '../lib/session'
 import { copyText, notify } from '../lib/notify'
 import { image } from '../lib/images'
 import { allMemberCoteries } from '../lib/coteries'
-import { chargeDesktop, desktop, regleDesktop } from '../lib/desktop'
+import { chargeDesktop, desktop, regleDesktop, testeDesktop } from '../lib/desktop'
 
 const props = defineProps({
   coterie: { type: Object, required: true },
@@ -493,6 +494,14 @@ async function changeDesktop (coteries) {
   try {
     await regleDesktop(coteries)
     notify.success(surDesktop.value ? 'Notifications desktop activées' : 'Notifications desktop désactivées')
+  } catch (e) { notify.error(e.message) } finally { busy.value = null }
+}
+
+async function essaieDesktop () {
+  busy.value = 'desktop-test'
+  try {
+    await testeDesktop()
+    notify.success('Notification envoyée. Rien ne s\'affiche ? Vérifiez les réglages de notification de votre ordinateur.')
   } catch (e) { notify.error(e.message) } finally { busy.value = null }
 }
 

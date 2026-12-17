@@ -52,6 +52,8 @@
           <div v-if="result.basis" class="text-body-medium text-medium-emphasis">{{ result.basis }}</div>
         </div>
         <v-spacer />
+        <v-btn variant="tonal" :prepend-icon="mdiMapSearchOutline" :to="surCarte(`${cible.nom} ${cible.age}`)">Voir sur la carte<v-tooltip activator="parent">Chercher « {{ cible.nom }} {{ cible.age }} » sur la carte communautaire</v-tooltip></v-btn>
+        <v-btn variant="tonal" :prepend-icon="mdiMapSearchOutline" :to="surCarte(cible.espece)">Voir sa famille<v-tooltip activator="parent">Chercher tous les « {{ cible.espece }} » sur la carte communautaire, quel que soit leur âge</v-tooltip></v-btn>
         <v-btn color="primary" variant="tonal" :prepend-icon="mdiContentCopy" @click="copyText(rawText, 'CdM copiée')">Copier</v-btn>
       </div>
 
@@ -86,10 +88,11 @@
 
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { mdiMagnify, mdiContentCopy, mdiBookOpenPageVariantOutline } from '@mdi/js'
+import { mdiMagnify, mdiMapSearchOutline, mdiContentCopy, mdiBookOpenPageVariantOutline } from '@mdi/js'
 import TrollAvatar from '../components/TrollAvatar.vue'
 import { searchMobs, getCdmCount, getBestiaire } from '../lib/api'
 import { parseCapacite } from '../lib/capacite'
+import { VUE_MAX } from '../lib/carte'
 import CapaciteSpeciale from '../components/CapaciteSpeciale.vue'
 import { copyText, notify } from '../lib/notify'
 
@@ -99,6 +102,9 @@ const selected = ref(null)
 const searching = ref(false)
 const loading = ref(false)
 const rawText = ref('')
+const cible = ref(null) // { nom, age, espece } de la fiche affichée
+// Tout le Hall, centré, avec les réglages d'origine de la carte
+const surCarte = (texte) => ({ name: 'carte', params: { id: 'communautaire' }, query: { x: 0, y: 0, z: VUE_MAX, q: `"${texte}"` } })
 const count = ref(null)
 const recent = ref((() => { try { return JSON.parse(localStorage.getItem('sciz.bestiaire.recent')) || [] } catch { return [] } })())
 let loadSeq = 0
@@ -137,6 +143,7 @@ watch(selected, async (mob) => {
     const res = await getBestiaire(m[1], m[2])
     if (seq !== loadSeq) return   // une autre fiche a été demandée entre-temps
     const b = res && res.bestiaire
+    cible.value = { nom: m[1], age: m[2], espece: res?.espece || m[1] }
     rawText.value = Array.isArray(b) ? b.join('') : (b || '')
     recent.value = [mob, ...recent.value.filter((r) => r.nom !== mob.nom)].slice(0, 8)
     localStorage.setItem('sciz.bestiaire.recent', JSON.stringify(recent.value))

@@ -102,6 +102,7 @@ export const renewHook = (id) => post('/hook/renew/' + id)
 // NOTIFICATIONS DESKTOP
 export const etatDesktop = (endpoint) => post('/desktop/etat', { endpoint })
 export const reglerDesktop = (reglage) => post('/desktop', reglage)
+export const testerDesktop = (endpoint) => post('/desktop/test', { endpoint })
 export const oublierDesktop = (endpoint) => post('/desktop/oublier', { endpoint })
 
 // ÉVÉNEMENTS

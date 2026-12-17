@@ -18,5 +18,6 @@ for (const t of [1.5, 3, 6, 12, 19]) {
 assert.deepEqual(['Grosse Liche', 'Balrog de Second Cercle', 'Sidoine', 'Hydre Gargantuesque', 'Petit Beholder', 'Zombi de Khrol le roi Hydre Nouveau', 'Gobelin', 'Liches'].map(estUnique), [true, true, true, true, true, false, false, false])
 assert.deepEqual(['Portail de Téléportation', 'Sortie de Portail', 'Portail Démoniaque', 'Téléporteur'].map((nom) => lieuCommun({ nom })), [false, false, true, true])
 const cherche = (recherche, ou) => ['gobelin novice', 'gobelin doyen', 'liche novice'].filter((c) => filtre({ cats: new Set(['lieux']), n: [-110, 0], recherche, ou, nivMin: null, nivMax: null, familles: [] })({ cat: 'lieux', n: -5, cherche: c })).length
+assert.deepEqual(['"gobelin novice"', '"novice gobelin"', '"gob"', '"liche"', '"', '"gobelin" doyen'].map((t) => cherche(t, false)), [1, 0, 0, 1, 3, 1])
 assert.deepEqual([cherche('Gobelin novice', false), cherche('Gobelin novice', true), cherche('liche doyen', false), cherche('liche doyen', true), cherche('', true)], [1, 3, 0, 2, 3])
 console.log('carte OK')

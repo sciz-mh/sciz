@@ -66,10 +66,15 @@ export const elementsLieux = (d) => d.lieux.map(([id, nom, genre, x, y, n]) => (
 
 /** Un élément passe-t-il les filtres ? Niveau et famille ne concernent que les monstres */
 export function filtre ({ cats, n, recherche, ou = false, nivMin, nivMax, familles }) {
-  const mots = plat(recherche).split(/\s+/).filter(Boolean)
+  // Entre guillemets : ces mots-là, entiers et à la suite (« "rat" » ne trouve pas « cratérien »)
+  const mots = (plat(recherche).match(/"[^"]*"|[^\s"]+/g) || []).filter((m) => m !== '""').map((m) => {
+    if (m[0] !== '"') return (t) => t.includes(m)
+    const exact = new RegExp(`(?<![a-z0-9])${m.slice(1, -1).trim().replace(/[^a-z0-9 ]/g, '\\$&')}(?![a-z0-9])`)
+    return (t) => exact.test(t)
+  })
   const lo = n[0] <= N_MIN ? -Infinity : n[0]
   const hi = n[1] >= 0 ? Infinity : n[1]
-  const trouve = (e) => !mots.length || (ou ? mots.some((m) => e.cherche.includes(m)) : mots.every((m) => e.cherche.includes(m)))
+  const trouve = (e) => !mots.length || (ou ? mots.some((m) => m(e.cherche)) : mots.every((m) => m(e.cherche)))
   const parNiveau = nivMin !== null || nivMax !== null
   return (e) => cats.has(e.cat) && e.n >= lo && e.n <= hi && trouve(e) &&
     (e.genre !== 'monstres' || (
