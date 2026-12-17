@@ -1324,7 +1324,7 @@ moveEvent:
   Attributs:
     Type de déplacement:
       Préfixe: ''
-      Attribut: '{o.type}'
+      Attribut: '{o.type_texte}'
       Suffixe: ''
     Portail:
       Préfixe: '('
