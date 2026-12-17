@@ -38,7 +38,10 @@ const emit = defineEmits(['choisir'])
 const REGLE = 22
 const TRAJET = '#1565d8'
 const Z_MIN = 8
-const ICONE = 24 // pixels : la pastille d'une icône seule
+const ICONE = 20 // pixels : la pastille d'une icône seule sur la carte dézoomée
+// Dans une case, les icônes grandissent avec elle sans la remplir ni se toucher : [part de la case, centres], selon leur nombre
+const COINS = [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]
+const PLACES = [null, [0.7, [[0.5, 0.5]]], [0.6, [[0.3, 0.3], [0.7, 0.7]]], [0.5, COINS], [0.5, COINS]]
 const LIMITE = 1000
 const boite = ref(null)
 const toile = ref(null)
@@ -204,24 +207,24 @@ function peint () {
   for (const v of visibles) if (v.danger === 'pieges' || (v.danger && !props.trous.has(cle(v.x, v.y)))) hachure(g, X(v.x), Y(v.y), t, v.danger)
 
   g.textAlign = 'center'; g.textBaseline = 'middle'
-  // Pastille d'un groupe d'éléments, dans un carré de s pixels
-  const pastille = (c, els, cx, cy, s) => {
+  // Pastille d'un groupe d'éléments, dans un carré de s pixels ; son nombre va dans le coin d'un carré de b pixels
+  const pastille = (c, els, cx, cy, s, b = s) => {
     const alpha = opacite(els.reduce((m, e) => Math.min(m, e.vu ?? 0), Infinity))
     const ic = icones[c]
     g.fillStyle = CAT[c].color
-    if (s < 14 || !icone(ic, cx, cy, s * 0.72, () => {
+    if (s < 12 || !icone(ic, cx, cy, s * 0.72, () => {
       g.globalAlpha = (c === 'membres' ? 0.5 : 0.22) * alpha
       g.beginPath(); g.arc(cx, cy, s * 0.46, 0, 7); g.fill()
       g.globalAlpha = alpha
     })) {
       g.globalAlpha = alpha
       g.beginPath(); g.arc(cx, cy, Math.max(1.6, s * (els.length > 1 ? 0.46 : 0.36)), 0, 7); g.fill()
-    } else if (els.length > 1 && s >= 18) {
+    } else if (els.length > 1 && b >= 18) {
       const f = Math.max(9, Math.min(13, s * 0.36))
       g.font = `700 ${f}px 'Inter Variable', sans-serif`
       const l = g.measureText(els.length).width + 6
-      g.fillStyle = CAT[c].color; g.beginPath(); g.roundRect(cx + s / 2 - l - 1, cy + s / 2 - f - 3, l, f + 3, 4); g.fill()
-      g.fillStyle = '#fff'; g.fillText(els.length, cx + s / 2 - l / 2 - 1, cy + s / 2 - f / 2 - 1)
+      g.fillStyle = CAT[c].color; g.beginPath(); g.roundRect(cx + b / 2 - l - 1, cy + b / 2 - f - 3, l, f + 3, 4); g.fill()
+      g.fillStyle = '#fff'; g.fillText(els.length, cx + b / 2 - l / 2 - 1, cy + b / 2 - f / 2 - 1)
     }
     g.globalAlpha = 1
   }
@@ -236,13 +239,10 @@ function peint () {
   const P = (p) => [X(p.x) + t / 2, Y(p.y) + t / 2]
 
   if (!palier.value) {
-    // Même taille pour toutes, seules ou à plusieurs dans la case, et sans la remplir quand on zoome
-    const s = Math.min(34, Math.max(t / 2, Math.min(ICONE, t * 0.9)))
     for (const v of visibles) {
       const gr = groupes(v.els).slice(0, 4)
-      const n = gr.length > 1 ? 2 : 1
-      const d = t / n
-      gr.forEach(([c, els], i) => pastille(c, els, X(v.x) + d * (i % n + 0.5), Y(v.y) + (gr.length < 3 ? t / 2 : d * (Math.floor(i / n) + 0.5)), s))
+      const [part, places] = PLACES[gr.length]
+      gr.forEach(([c, els], i) => pastille(c, els, X(v.x) + t * places[i][0], Y(v.y) + t * places[i][1], t * part, gr.length > 1 ? t * part : t))
     }
   }
   // Un tas : un anneau aux couleurs de ce qu'il contient, l'icône du plus nombreux et le nombre
@@ -278,7 +278,7 @@ function peint () {
     if (a) faits.add(a)
     const pile = a?.els.length > 1
     const [cx, cy] = pile ? P(a).map((v) => v - a.r * 0.74) : P({ x, y }) // sur un tas, petite marque pleine en haut à gauche
-    const r = (pile ? 5 : a ? a.r : Math.max(7, t * 0.56)) * (statut === 'ennemi' ? 1.25 : 1)
+    const r = (pile ? 5 : a ? a.r : Math.max(7, t * 0.48)) * (statut === 'ennemi' ? 1.25 : 1)
     g.beginPath()
     if (statut === 'ennemi') { g.moveTo(cx, cy - r); g.lineTo(cx + r, cy); g.lineTo(cx, cy + r); g.lineTo(cx - r, cy); g.closePath() } else g.arc(cx, cy, r, 0, 7)
     g.strokeStyle = coul.surface; g.lineWidth = 5; g.stroke()
@@ -313,7 +313,7 @@ function peint () {
   if (props.moi && dedans(props.moi.x, props.moi.y)) {
     const a = tasDe.value.get(cle(props.moi.x, props.moi.y))
     g.strokeStyle = coul.primary; g.lineWidth = 3
-    g.beginPath(); g.arc(...P(a || props.moi), a ? a.r + 3 : Math.max(8, t * 0.72), 0, 7); g.stroke()
+    g.beginPath(); g.arc(...P(a || props.moi), a ? a.r + 3 : Math.max(8, t * 0.58), 0, 7); g.stroke()
   }
   if (props.choix) {
     const a = tasDe.value.get(props.choix.cases?.[0] ?? cle(props.choix.x, props.choix.y))
