@@ -47,7 +47,7 @@
         <v-tab value="general">Général</v-tab>
         <v-tab v-if="coterie.grouped" value="membres">
           Membres
-          <v-badge v-if="loaded && partages.pending.length" :content="partages.pending.length" inline color="surface-variant" />
+          <v-badge v-if="loaded" :content="memberCount" inline color="surface-variant" />
         </v-tab>
         <v-tab value="integrations">Intégrations</v-tab>
         <v-tab v-if="showFiltersTab" value="filtres">Filtres</v-tab>
@@ -126,7 +126,7 @@
           </v-card>
 
           <v-card v-if="loaded && (partages.pending.length || isAdmin)" class="card-outlined pa-5">
-            <div class="section-title mb-3">Invitations</div>
+            <div class="section-title mb-3">Invitations{{ partages.pending.length ? ` en attente (${partages.pending.length})` : '' }}</div>
             <div v-if="partages.pending.length" class="d-flex flex-wrap ga-2 mb-4">
               <v-chip
                 v-for="p in partages.pending"

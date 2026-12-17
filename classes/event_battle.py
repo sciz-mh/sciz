@@ -183,11 +183,10 @@ class battleEvent(Event):
     @property
     def direction_texte(self):
         dirs = ' '.join(d for d in (self.dir_x, self.dir_y, self.dir_n) if d)
-        if self.type != 'Pistage':
-            return '(%s)' % ' '.join(d for d in (self.dir_for, dirs) if d) if self.dir_for or dirs else None
-        if dirs == 'sur zone' or (self.dir_for == 'juste à côté' and not dirs):
+        if self.type == 'Pistage' and (dirs == 'sur zone' or (self.dir_for == 'juste à côté' and not dirs)):
             return ': même case'
-        return ': ' + (dirs if self.dir_for == 'juste à côté' else ' '.join(d for d in (self.dir_for, dirs) if d)) if self.dir_for or dirs else None
+        texte = ' '.join(d for d in (self.dir_for, dirs) if d)
+        return (': %s' if self.type == 'Pistage' else '(%s)') % texte if texte else None
 
     # Potion ou parchemin pris par le trõll lui-même : deux mails, « Résultat » (affiché) et « Utiliser » (masqué, il n'ajoute que les PA)
     @property
