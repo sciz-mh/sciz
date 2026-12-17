@@ -31,6 +31,7 @@ elles peuvent mettre jusqu'à une heure à apparaître sur tous les serveurs) :
 
 - `/sciz register jeton:` : associe au salon le hook Discord dont c'est le jeton
   (sciz.fr > Coteries > Intégrations). Réponse visible seulement par l'auteur.
+  Si la coterie avait déjà un salon, l'ancien est prévenu du changement et de son auteur.
 - `/sciz unregister` : dissocie tous les hooks associés au salon. Réservé aux membres
   qui ont la permission « Gérer les salons ».
 - `/sciz bestiaire monstre:` : fiche consolidée d'un monstre à partir des CdM partagées, avec
