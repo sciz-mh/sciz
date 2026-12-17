@@ -3,10 +3,13 @@
     <div class="formulaire">
       <label class="rang"><span class="quoi">Départ</span><input v-model="depart" class="champ" placeholder="X / Y / N" maxlength="20"><v-btn v-if="moi" size="x-small" variant="tonal" @click.prevent="depart = texte(moi)">Moi</v-btn></label>
       <label class="rang"><span class="quoi">Arrivée</span><input v-model="arrivee" class="champ" placeholder="X / Y / N" maxlength="20"><v-btn size="x-small" variant="tonal" class="inverse" aria-label="Inverser le départ et l'arrivée" :disabled="!depart && !arrivee" @click.prevent="inverse"><v-icon :icon="mdiSwapVertical" size="16" /><v-tooltip activator="parent">Inverser le départ et l'arrivée</v-tooltip></v-btn></label>
-      <label class="rang option"><input v-model="opts.de" type="checkbox"> DE</label>
-      <div class="rang"><label class="rang option flex-grow-1"><input v-model="opts.tgv" type="checkbox"> T.G.V.</label>
-        <label v-if="opts.tgv" class="rang">max <input v-model="opts.budget" type="number" min="0" class="champ budget" aria-label="Budget maximum en GG"> GG</label></div>
-      <div v-if="depart || arrivee" class="rang"><span class="note flex-grow-1" role="status">{{ avis || (calcul ? 'Calcul…' : '') }}</span><v-btn size="x-small" variant="tonal" @click="efface">Effacer</v-btn></div>
+      <div class="rang">
+        <label class="option"><input v-model="opts.de" type="checkbox"> DE</label>
+        <label class="option"><input v-model="opts.tgv" type="checkbox"> T.G.V.</label>
+        <input v-if="opts.tgv" v-model="opts.budget" type="number" min="0" class="champ budget" placeholder="max GG" aria-label="Budget maximum en GG">
+        <v-btn v-if="depart || arrivee" icon size="x-small" density="compact" variant="text" class="ml-auto" aria-label="Effacer le trajet" @click="efface"><v-icon :icon="mdiClose" /><v-tooltip activator="parent">Effacer le trajet</v-tooltip></v-btn>
+      </div>
+      <div v-if="avis || (calcul && !resultats)" class="note" role="status">{{ avis || 'Calcul…' }}</div>
     </div>
 
     <div v-if="resultats && !resultats.length" class="text-body-medium text-medium-emphasis mt-3">Aucun chemin trouvé.</div>
@@ -34,7 +37,7 @@
 <script setup>
 // Calcul de trajet : le départ et l'arrivée sont des textes « X / Y / N », partagés avec l'adresse de la page.
 import { onBeforeUnmount, ref, watch } from 'vue'
-import { mdiSwapVertical } from '@mdi/js'
+import { mdiClose, mdiSwapVertical } from '@mdi/js'
 import { getCarteStations } from '../lib/api'
 import { notify } from '../lib/notify'
 import { trajets } from '../lib/trajet'
@@ -107,8 +110,8 @@ function efface () { depart.value = ''; arrivee.value = ''; resultats.value = nu
 .rang { display: flex; align-items: center; gap: 6px; font-size: 0.82rem; }
 .quoi { flex: 0 0 46px; }
 .rang > .champ { flex: 1 1 0; }
-.rang > .budget { flex: 0 0 74px; padding-right: 2px; }
-.option { cursor: pointer; }
+.rang > .budget { flex: 0 1 96px; padding-right: 2px; }
+.option { display: flex; align-items: center; gap: 5px; white-space: nowrap; cursor: pointer; }
 .option input, .resultat input { accent-color: rgb(var(--v-theme-primary)); }
 .resultat { display: flex; align-items: center; gap: 8px; padding: 3px 6px; font-size: 0.82rem; border-radius: 7px; cursor: pointer; }
 .resultat.choisi { background: rgba(var(--v-theme-primary), 0.1); }
