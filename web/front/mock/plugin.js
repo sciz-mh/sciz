@@ -170,6 +170,11 @@ const routes = [
     return [401, { message: 'Autorisation requise' }]
   }],
 
+  // Notifications desktop (clé d'exemple)
+  ['POST', /^\/desktop\/etat$/, () => [200, { cle: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', coteries: db.desktop || [] }]],
+  ['POST', /^\/desktop$/, (req, res, m, body) => [200, { coteries: db.desktop = body.coteries }]],
+  ['POST', /^\/desktop\/oublier$/, () => { db.desktop = []; return [200, {}] }],
+
   // Profil
   ['GET', /^\/admin\/coteries$/, () => [200, { coteries: db.coteries.filter((c) => c.grouped).map(({ id, nom }) => ({ id, nom })) }]],
   ['GET', /^\/admin\/users/, () => [200, { users: [{ id: 104002, nom: 'Exemple' }] }]],

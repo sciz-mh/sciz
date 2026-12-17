@@ -62,6 +62,7 @@ import { useRouter } from 'vue-router'
 import { mdiAccountCircleOutline, mdiIncognito, mdiLogout } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
 import { session, clearSession } from '../lib/session'
+import { oublieDesktop } from '../lib/desktop'
 import { getAdminUsers, getMaisonnee, impersonate, loginAs } from '../lib/api'
 import { notify } from '../lib/notify'
 import { groups, resetGroups } from '../lib/coteries'
@@ -114,8 +115,9 @@ async function switchTo (t, login = loginAs) {
   }
 }
 
-function logout () {
+async function logout () {
   open.value = false
+  await oublieDesktop().catch(() => {})   // avant de perdre la session
   clearSession()
   resetGroups()
   router.push('/')

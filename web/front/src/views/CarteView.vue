@@ -67,7 +67,7 @@
             <span class="section-title">Profondeur</span>
             <span class="flex-grow-1 valeur">{{ toutN ? 'toutes' : n[0] === n[1] ? `N ${n[0]}` : `N ${n[1]} à ${n[0]}` }}</span>
             <v-btn v-if="!toutN" icon size="x-small" density="compact" variant="text" aria-label="Toutes les profondeurs" @click="n = [N_MIN, 0]"><v-icon :icon="mdiClose" /><v-tooltip activator="parent">Toutes les profondeurs</v-tooltip></v-btn>
-            <v-btn v-if="donnees?.moi" icon size="x-small" density="compact" variant="text" aria-label="Profondeur de mon trõll" @click="n = [donnees.moi.n, donnees.moi.n]"><v-icon :icon="mdiCrosshairsGps" /><v-tooltip activator="parent">Profondeur de mon trõll</v-tooltip></v-btn>
+            <v-btn v-if="donnees?.moi" icon size="x-small" density="compact" variant="text" aria-label="5 niveaux autour de mon trõll" @click="n = [Math.max(N_MIN, donnees.moi.n - 5), Math.min(0, donnees.moi.n + 5)]"><v-icon :icon="mdiCrosshairsGps" /><v-tooltip activator="parent">5 niveaux autour de mon trõll</v-tooltip></v-btn>
           </div>
           <v-range-slider v-model="n" :min="N_MIN" :max="0" :step="1" hide-details density="compact" color="primary" :thumb-size="14" :track-size="3" class="curseur" aria-label="Profondeur" />
 
@@ -247,7 +247,12 @@ const categories = computed(() => (commune.value ? CATEGORIES.filter((c) => COMM
 const toutN = computed(() => n.value[0] <= N_MIN && n.value[1] >= 0)
 const criteres = computed(() => ({ n: n.value, recherche: recherche.value || '', ou: ou.value, nivMin: nombre(nivMin.value, null), nivMax: nombre(nivMax.value, null), familles: familles.value }))
 const filtres = computed(() => tous.value.filter(filtre({ ...criteres.value, cats: new Set(cats.value) })))
-const cases = computed(() => parCase(filtres.value))
+// Mon trõll reste sur la carte quels que soient les filtres, sans entrer pour autant dans les résultats de recherche
+const affiches = computed(() => {
+  const moi = elements.value.find((e) => e.genre === 'trolls' && e.id === session.user?.id)
+  return moi && !filtres.value.includes(moi) ? [...filtres.value, moi] : filtres.value
+})
+const cases = computed(() => parCase(affiches.value))
 const comptes = computed(() => {
   const garde = filtre({ ...criteres.value, cats: new Set(CATEGORIES.map((c) => c.key)) })
   const out = {}
@@ -333,7 +338,7 @@ const detail = computed(() => {
   const c = choix.value
   if (c.cases) {
     const cles = new Set(c.cases)
-    return { diplo: diplo.value, admin: !!donnees.value?.admin, coterieId: coterieId.value, choix: c, els: filtres.value.filter((e) => !CAT[e.cat].danger && cles.has(cle(e.x, e.y))) }
+    return { diplo: diplo.value, admin: !!donnees.value?.admin, coterieId: coterieId.value, choix: c, els: affiches.value.filter((e) => !CAT[e.cat].danger && cles.has(cle(e.x, e.y))) }
   }
   const k = cle(c.x, c.y)
   return { diplo: diplo.value, admin: !!donnees.value?.admin, coterieId: coterieId.value, choix: choix.value, els: cases.value.get(k)?.els || [], trous: (cats.value.includes('danger') && trous.value.get(k)) || null, fond: n.value[0] === n.value[1] ? n.value[0] : donnees.value?.moi?.n ?? 0 }
@@ -357,7 +362,7 @@ function saisit (e) {
 }
 function montre (e) {
   tiroir.value = false
-  if (!filtres.value.includes(e)) { // caché par les filtres : on les enlève pour le montrer
+  if (!affiches.value.includes(e)) { // caché par les filtres : on les enlève pour le montrer
     effaceRecherche(); n.value = [N_MIN, 0]
     if (!cats.value.includes(e.cat)) cats.value = [...cats.value, e.cat]
   }

@@ -73,7 +73,7 @@
               <ShareSwitch :model-value="mine.partage.sharingEvents" @update:model-value="saveMine('sharingEvents', $event)" :icon="mdiBat" title="Mes événements" text="Mes notifications apparaissent dans la volière de la coterie." />
               <ShareSwitch :model-value="mine.partage.sharingProfile" @update:model-value="saveMine('sharingProfile', $event)" :icon="mdiCardAccountDetailsOutline" title="Mon profil" text="Mes caractéristiques, PV, position…" />
               <ShareSwitch :model-value="mine.partage.sharingView" @update:model-value="saveMine('sharingView', $event)" :icon="mdiEyeOutline" title="Ma vue" text="Ce que voit mon trõll." />
-              <ShareSwitch :model-value="mine.partage.hookPropagation" @update:model-value="saveMine('hookPropagation', $event)" :icon="mdiBroadcast" title="Diffusion" text="Mes événements sont relayés par les intégrations (Discord, Miaou…)." />
+              <ShareSwitch :model-value="mine.partage.hookPropagation" @update:model-value="saveMine('hookPropagation', $event)" :icon="mdiBroadcast" title="Diffusion" text="Mes événements sont relayés par les intégrations (Discord, Miaou, Desktop…)." />
             </div>
           </v-card>
           <v-card v-if="!coterie.grouped" class="card-outlined pa-5">
@@ -203,6 +203,26 @@
                 <v-btn v-else color="primary" variant="tonal" :prepend-icon="mdiKeyPlus" :loading="busy === 'hook' + h.id" @click="renew(h)">Générer un jeton</v-btn>
               </div>
             </v-card>
+
+            <!-- Personnel : chacun l'active pour lui, sur ce navigateur -->
+            <v-card v-if="mine && desktop.pret" class="card-outlined hook pa-5">
+              <div class="d-flex align-center ga-3 mb-2">
+                <v-icon :icon="mdiBellRingOutline" size="36" color="primary" />
+                <div class="flex-grow-1">
+                  <div class="font-weight-bold">Desktop</div>
+                  <div class="text-body-small" :class="surDesktop ? 'text-success' : 'text-medium-emphasis'">{{ surDesktop ? 'Activé pour vous sur ce navigateur' : 'Pas activé sur ce navigateur' }}</div>
+                </div>
+              </div>
+              <p class="text-body-medium text-medium-emphasis hook-desc">Les notifications de la coterie s'affichent sur votre ordinateur, même quand SCIZ est fermé : il suffit que le navigateur tourne. Réglage personnel, propre à chaque navigateur.</p>
+              <p class="text-body-medium text-medium-emphasis hook-desc">Un événement partagé dans plusieurs de vos coteries ne s'affiche qu'une fois.</p>
+              <p v-if="!desktop.possible" class="text-body-medium text-warning">Ce navigateur ne sait pas recevoir ces notifications.</p>
+              <p v-else-if="desktop.bloque" class="text-body-medium text-warning">Les notifications de SCIZ sont bloquées. Autorisez-les pour ce site dans votre navigateur, puis rechargez la page.</p>
+              <div v-else class="d-flex flex-wrap ga-2 mt-auto pt-3">
+                <v-btn v-if="surDesktop" variant="tonal" :loading="busy === 'desktop'" @click="changeDesktop(desktop.coteries.filter((id) => id !== coterie.id))">Désactiver</v-btn>
+                <v-btn v-else color="primary" variant="flat" :loading="busy === 'desktop'" @click="changeDesktop([...desktop.coteries, coterie.id])">Activer</v-btn>
+                <v-btn v-if="mesCoteries.some((id) => id !== coterie.id && !desktop.coteries.includes(id))" variant="tonal" :disabled="busy === 'desktop'" @click="changeDesktop(mesCoteries)">Activer pour toutes mes coteries</v-btn>
+              </div>
+            </v-card>
           </div>
         </v-window-item>
 
@@ -217,7 +237,7 @@
           <ShareFilters
             v-if="coterie.grouped && isAdmin"
             :model-value="coterieFiltres" :hooks="hooks" :class="{ 'mt-4': showMineFilters }"
-            title="Filtrer les événements de la coterie" text="Réglage des administrateurs, appliqué à tous les membres en plus de leurs propres filtres. Chacun voit toujours ses propres événements."
+            title="Filtrer les événements de la coterie" text="Réglage des administrateurs, appliqué à tous les membres après l'application des filtres individuels."
             @update:model-value="saveCoterieFilters"
           />
           <ShareFilters
@@ -261,7 +281,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import {
   mdiShieldCrownOutline, mdiShieldOffOutline, mdiAccountMultipleOutline, mdiDotsVertical, mdiExitRun, mdiTrashCanOutline,
   mdiEmailOpenHeartOutline, mdiBat, mdiCardAccountDetailsOutline, mdiEyeOutline, mdiBroadcast, mdiInformationOutline, mdiAccountRemoveOutline,
-  mdiClockOutline, mdiOpenInNew, mdiContentCopy, mdiKeyChange, mdiKeyPlus,
+  mdiClockOutline, mdiOpenInNew, mdiContentCopy, mdiKeyChange, mdiKeyPlus, mdiBellRingOutline,
 } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
 import ShareSwitch from './ShareSwitch.vue'
@@ -272,6 +292,8 @@ import { getPartages, getInvitableUsers, setGroup, acceptInvite, declineInvite, 
 import { session } from '../lib/session'
 import { copyText, notify } from '../lib/notify'
 import { image } from '../lib/images'
+import { allMemberCoteries } from '../lib/coteries'
+import { chargeDesktop, desktop, regleDesktop } from '../lib/desktop'
 
 const props = defineProps({
   coterie: { type: Object, required: true },
@@ -460,6 +482,18 @@ function trollFilter (value, query, item) {
   const q = (query || '').toLowerCase()
   const raw = item.raw || item
   return raw.nom.toLowerCase().includes(q) || String(raw.id).includes(q)
+}
+
+// Notifications desktop ; serveur pas prêt : la carte ne s'affiche pas
+chargeDesktop().catch(() => {})
+const surDesktop = computed(() => desktop.coteries.includes(props.coterie.id))
+const mesCoteries = computed(() => allMemberCoteries().map((c) => c.id).filter((id) => id > 0))
+async function changeDesktop (coteries) {
+  busy.value = 'desktop'
+  try {
+    await regleDesktop(coteries)
+    notify.success(surDesktop.value ? 'Notifications desktop activées' : 'Notifications desktop désactivées')
+  } catch (e) { notify.error(e.message) } finally { busy.value = null }
 }
 
 function hookStatus (h) {

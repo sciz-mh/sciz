@@ -59,7 +59,7 @@
         >
           <template #prepend>
             <img v-if="c.logo" :src="c.logo" alt="" class="target-logo">
-            <v-icon v-else :icon="mdiBat" size="16" class="mr-1" />
+            <v-icon v-else :icon="c.icon || mdiBat" size="16" class="mr-1" />
           </template>
           {{ c.label }}
         </v-chip>
@@ -71,7 +71,7 @@
 
 <script setup>
 import { computed, ref } from 'vue'
-import { mdiCheck, mdiClose, mdiEyeOffOutline, mdiTextSearch, mdiBat } from '@mdi/js'
+import { mdiCheck, mdiClose, mdiEyeOffOutline, mdiTextSearch, mdiBat, mdiBellRingOutline } from '@mdi/js'
 import { EVENT_TYPES } from '../lib/events'
 import { image } from '../lib/images'
 
@@ -86,6 +86,7 @@ const emit = defineEmits(['update:modelValue'])
 
 const targets = computed(() => [
   ...(props.voliere ? [{ id: 'voliere', label: 'Volière' }] : []),
+  { id: 'desktop', label: 'Desktop', icon: mdiBellRingOutline },
   ...props.hooks.map((h) => ({ id: h.id, label: h.type, logo: image('logo-' + h.type.toLowerCase()) })),
 ])
 

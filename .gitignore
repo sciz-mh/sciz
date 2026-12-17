@@ -201,6 +201,7 @@ typings/
 # config
 sciz_discord.yaml
 sciz_main.yaml
+confs/desktop.pem
 
 # git repo
 git/

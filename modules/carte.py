@@ -141,13 +141,13 @@ def carte(coterie, user_id, jours=7):
     out = {'heure': now.isoformat(timespec='seconds'), 'jours': jours, 'partagent': len(vue)}
 
     trolls = _vus('trolls', vue, starts, jours)
-    # Un membre qui partage son profil sans sa vue : sa propre position seulement
+    # Un membre qui partage son profil sans sa vue : sa propre position seulement. Celui qui regarde se voit toujours, lui seul
     for i, t, x, y, n in sg.db.session.execute(text(
             'select troll_id, last_seen_at, pos_x, pos_y, pos_n from sciz.being_troll_private where troll_id = viewer_id and troll_id = any(:m) and pos_x is not null '
-            'and pos_n is not null and last_seen_at > now() - make_interval(days => :j)'), {'m': list(profil | vue | {int(user_id)}), 'j': jours}):
+            'and pos_n is not null and (troll_id = :u or last_seen_at > now() - make_interval(days => :j))'), {'m': list(profil | vue | {int(user_id)}), 'j': jours, 'u': int(user_id)}):
         if i == int(user_id):
             out['moi'] = {'x': x, 'y': y, 'n': n}
-        if i in profil | vue and (i not in trolls or t >= trolls[i][0]) and (starts.get(i) is None or t >= starts[i]):
+        if (i not in trolls or t >= trolls[i][0]) and (i == int(user_id) or (i in profil | vue and (starts.get(i) is None or t >= starts[i]))):
             trolls[i] = (t, x, y, n, i)
     d = _details('select b.id, b.nom, t.race, t.niv, g.nom, t.guilde_id from sciz.being b join sciz.being_troll t on t.id = b.id left join sciz.guilde g on g.id = t.guilde_id where b.id = any(:i)', trolls)
     out['trolls'] = [{'id': i, 'nom': d[i][0] or 'Trõll %s' % i, 'race': d[i][1], 'niv': d[i][2], 'guilde': d[i][3], 'guilde_id': d[i][4], 'membre': i in membres,
@@ -212,8 +212,7 @@ def _monstres_communs():
 def communautaire(user_id, jours=7):
     """Même forme que carte(), avec les seuls monstres. `moi` est la position de celui qui demande, pour centrer sa carte"""
     now, monstres = _garde('monstres', 300, _monstres_communs)
-    moi = sg.db.session.execute(text('select pos_x, pos_y, pos_n from sciz.being_troll_private where troll_id = :u and viewer_id = :u and pos_x is not null and pos_n is not null '
-                                     'and last_seen_at > now() - make_interval(days => :j)'), {'u': int(user_id), 'j': jours}).first()
+    moi = sg.db.session.execute(text('select pos_x, pos_y, pos_n from sciz.being_troll_private where troll_id = :u and viewer_id = :u and pos_x is not null and pos_n is not null'), {'u': int(user_id)}).first()
     return {'heure': now.isoformat(timespec='seconds'), 'jours': jours, 'trolls': [], 'tresors': [], 'champignons': [], 'pieges': [], 'diplomatie': [], 'admin': False,
             'monstres': [{**m, 'vu': j * 1440} for j, m in monstres if j < jours], **({'moi': dict(zip('xyn', moi))} if moi else {})}
 

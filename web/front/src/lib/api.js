@@ -99,6 +99,11 @@ export const getInvitableUsers = (coterieId) => get('/users/' + coterieId)
 // HOOKS
 export const renewHook = (id) => post('/hook/renew/' + id)
 
+// NOTIFICATIONS DESKTOP
+export const etatDesktop = (endpoint) => post('/desktop/etat', { endpoint })
+export const reglerDesktop = (reglage) => post('/desktop', reglage)
+export const oublierDesktop = (endpoint) => post('/desktop/oublier', { endpoint })
+
 // ÉVÉNEMENTS
 // lastTime : horodatage (ms epoch) ; revert = événements antérieurs à lastTime, sinon postérieurs
 export function getEvents (coterieId, { limit = 30, offset = 0, lastTime = 0, revert = false, types = [], numero = '', coterie = null } = {}) {

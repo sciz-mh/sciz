@@ -22,7 +22,7 @@ from classes.event import Event
 from classes.event_cdm import cdmEvent
 from modules.mh_caller import MhCaller
 from modules.sql_helper import unaccent
-from modules import carte, diplomatie, stats
+from modules import carte, desktop, diplomatie, stats
 from functools import wraps
 from flask import Flask, render_template, jsonify, request, make_response, redirect, session
 from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt_identity, get_jwt
@@ -660,6 +660,36 @@ def renew(id):
         sg.db.upsert(hook)
         return jsonify(message='Hook renouvelé'), 200
     return jsonify(message='Autorisation requise'), 401
+
+# NOTIFICATIONS DESKTOP (intégration personnelle : voir modules/desktop.py)
+@webapp.route('/api/desktop/etat', endpoint='etat_desktop', methods=('POST',))
+@user_jwt_check
+def etat_desktop():
+    return jsonify(desktop.etat(get_jwt_identity(), (request.get_json() or {}).get('endpoint'))), 200
+
+@webapp.route('/api/desktop', endpoint='regler_desktop', methods=('POST',))
+@user_jwt_check
+def regler_desktop():
+    if get_jwt().get('impersonated_by'):
+        return jsonify(message='Indisponible en étant connecté comme un autre trõll'), 403
+    data = request.get_json() or {}
+    try:
+        return jsonify(coteries=desktop.regler(get_jwt_identity(), data.get('endpoint'), data.get('p256dh'), data.get('auth'), data.get('coteries') or [])), 200
+    except ValueError as e:
+        return jsonify(message=str(e)), 400
+
+@webapp.route('/api/desktop/oublier', endpoint='oublier_desktop', methods=('POST',))
+@user_jwt_check
+def oublier_desktop():
+    desktop.oublier((request.get_json() or {}).get('endpoint'))
+    return jsonify(message='Notifications desktop arrêtées sur ce navigateur'), 200
+
+# Le navigateur n'accepte ce script que servi à la racine du site
+@webapp.route('/sw.js')
+def service_worker():
+    res = make_response(webapp.send_static_file('sw.js'))
+    res.headers['Cache-Control'] = 'no-cache'
+    return res
 
 # HOOKS DATA
 @webapp.route('/api/hook/events', endpoint='get_hook_events', methods=('GET',))

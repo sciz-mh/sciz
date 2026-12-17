@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+#coding: utf-8
+
+# Notifications desktop (Web Push) : intégration personnelle, que chaque membre active par coterie et par navigateur.
+# Un événement ne donne qu'UNE notification par navigateur, quel que soit le nombre de coteries qui le partagent.
+# Clé du serveur : confs/desktop.pem (hors git). La changer oblige chacun à réactiver ses notifications.
+
+# IMPORTS
+from classes.coterie import Coterie
+from classes.desktop_navigateur import Navigateur
+from classes.event import Event
+from classes.user_partage import Partage
+from concurrent.futures import ThreadPoolExecutor
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from sqlalchemy import asc, func
+import base64, datetime, functools, json, jwt, os, re, requests, struct
+import modules.globals as sg
+
+PEM = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'confs', 'desktop.pem')
+# Le serveur écrit à une adresse donnée par le client : seulement chez les services de notification des navigateurs
+SERVICES = re.compile(r'https://(fcm\.googleapis\.com|jmt17\.google\.com|([\w-]+\.)*push\.services\.mozilla\.com|([\w-]+\.)*notify\.windows\.com|([\w-]+\.)*push\.apple\.com)/\S+')
+CIBLE = 'desktop'        # nom de l'intégration dans les filtres
+NAVIGATEURS_MAX = 10     # par joueur : les plus récents
+DUREE = 3600             # ordinateur éteint plus longtemps : la notification est perdue, la Volière la garde
+_facteurs = ThreadPoolExecutor(8)
+
+b64 = lambda o: base64.urlsafe_b64encode(o).rstrip(b'=').decode()
+unb64 = lambda t: base64.urlsafe_b64decode(t + '=' * (-len(t) % 4))
+_point = lambda cle: cle.public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+
+
+@functools.lru_cache(1)
+def _cle():
+    with open(PEM, 'rb') as f:
+        return serialization.load_pem_private_key(f.read(), None)
+
+
+def cle_publique():
+    return b64(_point(_cle().public_key()))
+
+
+def chiffre(texte, p256dh, auth, prive=None, sel=None):
+    """Corps chiffré pour ce seul navigateur (RFC 8291, aes128gcm)"""
+    lui, prive, sel = unb64(p256dh), prive or ec.generate_private_key(ec.SECP256R1()), sel or os.urandom(16)
+    moi = _point(prive.public_key())
+    derive = lambda n, sel_, info, secret: HKDF(hashes.SHA256(), n, sel_, info).derive(secret)
+    ikm = derive(32, unb64(auth), b'WebPush: info\0' + lui + moi, prive.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), lui)))
+    cle, nonce = derive(16, sel, b'Content-Encoding: aes128gcm\0', ikm), derive(12, sel, b'Content-Encoding: nonce\0', ikm)
+    return sel + struct.pack('!IB', 4096, len(moi)) + moi + AESGCM(cle).encrypt(nonce, texte + b'\x02', None)
+
+
+def message(event_id, texte):
+    """« 17/12/26 15h08:11 Attaque de A sur B : PV -1 (…) » : l'action en titre, l'heure et la suite dessous"""
+    heure, reste = re.fullmatch(r'(?:\d\d/\d\d/\d\d (\d\dh\d\d)(?::\d\d)?\s+)?(.*)', texte.strip(), re.S).groups()
+    ligne, saut, suite = reste.partition('\n')
+    titre, _, corps = ligne.partition(' : ')
+    corps = ' | '.join(filter(None, (heure, corps))) + saut + suite
+    return {'id': event_id, 'titre': titre[:150], 'corps': corps[:800]}   # 4 ko au plus une fois chiffré
+
+
+def destinataires(ids):
+    """[(navigateur, message)] pour ces événements : au plus une fois le même navigateur par événement"""
+    s, out = sg.db.session, []
+    if not ids or s.query(Navigateur.id).first() is None:
+        return out
+    for ev in s.query(Event).filter(Event.id.in_(ids), Event.time > datetime.datetime.now() - datetime.timedelta(hours=24)).order_by(asc(Event.time)):
+        coteries = [c for c in s.query(Coterie).filter(Coterie.id.in_(s.query(Partage.coterie_id).filter(Partage.user_id == ev.owner_id)))
+                    if ev.owner_id in c.members_list_sharing(None, None, True, True)]
+        navs = s.query(Navigateur).filter(Navigateur.coteries.overlap([c.id for c in coteries])).order_by(Navigateur.id).all() if coteries else []
+        if not navs:
+            continue
+        texte, vus = sg.no.stringify(ev, sg.no.format_for('Desktop')), {}
+        for c in coteries:
+            partages = {p.user_id: p for p in c.partages_actifs}
+            if not texte.strip() or c.masque(ev, texte, CIBLE, partages=partages):
+                continue
+            for n in navs:
+                if c.id in n.coteries and n.user_id in partages:
+                    vus.setdefault(n.endpoint, n)   # l'adresse, pas la ligne : deux trõlls d'un même joueur n'en font qu'une
+        out += [((n.endpoint, n.p256dh, n.auth), message(ev.id, texte)) for n in vus.values()]
+    return out
+
+
+def _poste(nav, msg):
+    endpoint, p256dh, auth = nav
+    try:
+        jeton = jwt.encode({'aud': '/'.join(endpoint.split('/')[:3]), 'exp': datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=12), 'sub': 'https://www.sciz.fr'}, _cle(), 'ES256')
+        r = requests.post(endpoint, chiffre(json.dumps(msg, ensure_ascii=False).encode(), p256dh, auth), timeout=10, allow_redirects=False, headers={
+            'Authorization': 'vapid t=%s, k=%s' % (jeton, cle_publique()), 'Content-Encoding': 'aes128gcm', 'TTL': str(DUREE), 'Urgency': 'high'})
+        if r.status_code in (404, 410):   # navigateur désabonné ou disparu ; tout neuf, le service peut ne pas encore le connaître
+            with sg.db.sessionMaker() as s:
+                s.query(Navigateur).filter(Navigateur.endpoint == endpoint, Navigateur.creation_datetime < func.now() - datetime.timedelta(minutes=5)).delete()
+                s.commit()
+        elif r.status_code >= 300:
+            sg.logger.warning('Notification desktop refusée (%s) : %s' % (r.status_code, r.text[:200]))
+        return r.status_code
+    except Exception as e:
+        sg.logger.warning('Notification desktop non envoyée : %s' % type(e).__name__)
+
+
+def envoyer(ids):
+    """Sans attendre les réponses, et sans jamais gêner le traitement des mails"""
+    try:
+        for nav, msg in destinataires(ids):
+            _facteurs.submit(_poste, nav, msg)
+    except Exception as e:
+        sg.db.session.rollback()
+        sg.logger.warning('Notifications desktop : %s' % e)
+
+
+def etat(user_id, endpoint):
+    """Coteries dont ce navigateur reçoit les notifications pour ce joueur"""
+    n = sg.db.session.query(Navigateur).filter(Navigateur.user_id == user_id, Navigateur.endpoint == endpoint).first()
+    return {'cle': cle_publique(), 'coteries': n.coteries if n else []}
+
+
+def regler(user_id, endpoint, p256dh, auth, coteries):
+    """Règle la liste complète des coteries de ce navigateur ; vide, il est oublié"""
+    s = sg.db.session
+    if not (isinstance(endpoint, str) and len(endpoint) <= 1000 and SERVICES.fullmatch(endpoint)):
+        raise ValueError('Service de notification inconnu')
+    try:
+        ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), unb64(p256dh))
+        assert len(unb64(auth)) == 16
+    except Exception:
+        raise ValueError('Clés du navigateur invalides')
+    membre = {c.id for c in s.query(Coterie).filter(Coterie.id.in_([int(c) for c in coteries][:100])) if c.has_partage(user_id)}
+    n = s.query(Navigateur).filter(Navigateur.user_id == user_id, Navigateur.endpoint == endpoint).first()
+    if not membre:
+        if n: s.delete(n)
+    else:
+        if n is None:
+            n = Navigateur(user_id=user_id, endpoint=endpoint)
+            s.add(n)
+        n.p256dh, n.auth, n.coteries = p256dh, auth, sorted(membre)
+        s.flush()
+        for vieux in s.query(Navigateur).filter(Navigateur.user_id == user_id).order_by(Navigateur.id.desc()).offset(NAVIGATEURS_MAX):
+            s.delete(vieux)
+    s.commit()
+    return sorted(membre)
+
+
+def oublier(endpoint):
+    """Déconnexion : plus rien sur ce navigateur, pour aucun trõll. L'adresse n'est connue que de lui."""
+    sg.db.session.query(Navigateur).filter(Navigateur.endpoint == endpoint).delete()
+    sg.db.session.commit()
+
+
+if __name__ == '__main__':
+    # Exemple de la RFC 8291, annexe A
+    prive = ec.derive_private_key(int.from_bytes(unb64('yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw'), 'big'), ec.SECP256R1())
+    assert b64(chiffre(b'When I grow up, I want to be a watermelon', 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', 'BTBZMqHH6r4Tts7J_aSIgg', prive, unb64('DGv6ra1nlYgDCS1FRnbzlw'))) == \
+        'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN'
+    assert message(1, '17/12/26 15h08:11 Attaque de A (1) sur B (2) : PV -1 (VIE 3 : x)\nsuite') == {'id': 1, 'titre': 'Attaque de A (1) sur B (2)', 'corps': '15h08 | PV -1 (VIE 3 : x)\nsuite'}
+    assert message(1, '17/12/26 15h06:03 Attaque esquivée')['corps'] == '15h06'
+    assert len(json.dumps(message(1, 'õ' * 5000 + '\n' + 'õ' * 5000), ensure_ascii=False).encode()) < 3900
+    ok = ('https://fcm.googleapis.com/fcm/send/a', 'https://updates.push.services.mozilla.com/wpush/v2/a', 'https://wns2-par02p.notify.windows.com/w/?token=a', 'https://web.push.apple.com/a')
+    non = ('http://fcm.googleapis.com/a', 'https://localhost/a', 'https://fcm.googleapis.com@10.0.0.1/a', 'https://fcm.googleapis.com.mechant.fr/a', 'https://10.0.0.1/push.apple.com/a')
+    assert all(map(SERVICES.fullmatch, ok)) and not any(map(SERVICES.fullmatch, non))
+    print('OK')
