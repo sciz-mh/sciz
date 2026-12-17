@@ -4,7 +4,7 @@
     <div class="detail-head">
       <TrollAvatar :src="draft.blason_uri || coterie.blason_uri" :name="draft.nom || coterie.nom" :seed="coterie.id" :size="64" rounded="xl" />
       <div class="min-w-0 flex-grow-1">
-        <h2 class="detail-title">{{ draft.nom || coterie.nom }}</h2>
+        <h2 class="detail-title">{{ draft.nom || coterie.nom }} <span class="coterie-num">n° {{ coterie.id }}</span></h2>
         <div class="d-flex flex-wrap ga-2 mt-1">
           <v-chip v-if="!coterie.grouped" size="small" variant="tonal">Coterie personnelle</v-chip>
           <v-chip v-else-if="invitation" size="small" variant="tonal" color="info">Invitation reçue</v-chip>

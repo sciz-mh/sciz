@@ -15,7 +15,7 @@
         <div v-for="c in list" :key="c.id" class="invite">
           <TrollAvatar :src="c.blason_uri" :name="c.nom" :seed="c.id" :size="52" rounded="lg" />
           <div class="invite-body">
-            <div class="invite-name">{{ c.nom }}</div>
+            <div class="invite-name">{{ c.nom }} <span class="coterie-num">n° {{ c.id }}</span></div>
             <div v-if="c.desc" class="text-body-medium text-medium-emphasis invite-desc">{{ c.desc }}</div>
           </div>
           <div class="invite-actions">

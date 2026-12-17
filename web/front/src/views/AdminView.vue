@@ -22,7 +22,7 @@
       <div class="font-weight-medium">Toutes les notifications</div>
       <v-spacer />
       <v-select v-model="types" :items="EVENT_TYPES" item-title="label" item-value="sciz" label="Types" multiple chips closable-chips clearable density="compact" hide-details class="filter" />
-      <v-autocomplete v-model="coterie" :items="coteries" item-title="nom" item-value="id" label="Coterie" clearable density="compact" hide-details class="filter" />
+      <v-autocomplete v-model="coterie" :items="coteries" :item-title="(c) => `${c.nom} (${c.id})`" item-value="id" label="Coterie" clearable density="compact" hide-details class="filter" />
       <NumeroField v-model="numero" class="numero" />
       <v-btn icon variant="text" aria-label="Actualiser maintenant" :loading="loading && !items.length" @click="reload">
         <v-icon :icon="mdiRefresh" />

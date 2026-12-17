@@ -37,8 +37,9 @@
                 <v-list-item-title class="font-weight-medium">{{ c.nom }}</v-list-item-title>
                 <v-list-item-subtitle v-if="section.kind === 'invite'">Invitation reçue</v-list-item-subtitle>
                 <v-list-item-subtitle v-else-if="c.desc">{{ c.desc }}</v-list-item-subtitle>
-                <template v-if="section.kind === 'invite'" #append>
-                  <v-badge dot color="info" inline />
+                <template #append>
+                  <span class="coterie-num ml-2">n° {{ c.id }}</span>
+                  <v-badge v-if="section.kind === 'invite'" dot color="info" inline />
                 </template>
               </v-list-item>
             </template>

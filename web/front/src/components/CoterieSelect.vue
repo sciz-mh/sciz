@@ -17,6 +17,7 @@
       <div class="d-flex align-center ga-2 min-w-0">
         <TrollAvatar :src="item.blason_uri" :name="item.nom" :seed="item.id" :size="24" rounded="md" />
         <span class="text-truncate font-weight-medium">{{ item.nom }}</span>
+        <span class="coterie-num">n° {{ item.id }}</span>
       </div>
     </template>
     <template #item="{ props: itemProps, item }">
@@ -25,6 +26,7 @@
         <template #prepend>
           <TrollAvatar :src="item.blason_uri" :name="item.nom" :seed="item.id" :size="32" rounded="md" class="mr-3" />
         </template>
+        <template #append><span class="coterie-num ml-3">n° {{ item.id }}</span></template>
       </v-list-item>
     </template>
   </v-select>
