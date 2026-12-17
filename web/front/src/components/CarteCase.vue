@@ -28,14 +28,17 @@
     <div v-if="!element" class="corps">
       <div v-if="dangers" class="danger"><v-icon :icon="mdiAlert" size="14" /> Case dangereuse : {{ dangers }}</div>
       <div v-if="!els.length && !trous" class="sous">Rien de connu ici avec les filtres choisis.</div>
-      <button v-for="e in tries" :key="e.genre + e.id" type="button" class="element" @click="element = e">
-        <span class="pastille" :style="{ background: couleurDe(e) }" :title="CAT[e.cat].un" />
-        <span class="min-w-0 flex-grow-1">
-          <b>{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template><template v-if="e.tag"> {{ e.tag }}</template></b><b v-if="diplo(e)" :style="{ color: STATUTS[diplo(e).statut].color }"> {{ STATUTS[diplo(e).statut].label }}</b>
-          <span class="sous"> {{ sous(e) }}</span>
-        </span>
-        <span class="n">{{ choix.cases ? `${e.x} / ${e.y} / ${e.n}` : `N ${e.n}` }}</span>
-      </button>
+      <details v-for="sec in sections" :key="sec.key" class="section" :open="!replies.has(sec.key)" @toggle="replies[$event.target.open ? 'delete' : 'add'](sec.key)">
+        <summary>{{ sec.label }} <span class="sous">{{ sec.els.length }}</span></summary>
+        <button v-for="e in sec.els" :key="e.genre + e.id" type="button" class="element" @click="element = e">
+          <span class="pastille" :style="{ background: couleurDe(e) }" :title="CAT[e.cat].un" />
+          <span class="min-w-0 flex-grow-1">
+            <b>{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template><template v-if="e.tag"> {{ e.tag }}</template></b><b v-if="diplo(e)" :style="{ color: STATUTS[diplo(e).statut].color }"> {{ STATUTS[diplo(e).statut].label }}</b>
+            <span class="sous"> {{ sous(e) }}</span>
+          </span>
+          <span class="n">{{ choix.cases ? `${e.x} / ${e.y} / ${e.n}` : `N ${e.n}` }}</span>
+        </button>
+      </details>
     </div>
 
     <!-- Fiche d'un élément -->
@@ -57,6 +60,14 @@
     </div>
   </div>
 </template>
+
+<script>
+import { reactive } from 'vue'
+
+// Sections de la case, par genre d'élément. Celles qu'on replie le restent d'une case à l'autre
+const SECTIONS = [['trolls', 'Trõlls'], ['monstres', 'Monstres'], ['tresors', 'Trésors'], ['champignons', 'Champignons'], ['lieux', 'Lieux']]
+const replies = reactive(new Set())
+</script>
 
 <script setup>
 import { computed, ref, watch } from 'vue'
@@ -101,6 +112,7 @@ const marquables = computed(() => {
 const tries = computed(() => props.choix.cases
   ? props.els.map((e) => [e, props.diplo(e) ? STATUTS[props.diplo(e).statut].rang : 99]).sort(([a, p], [b, q]) => p - q || CAT[a.cat].rang - CAT[b.cat].rang || b.n - a.n).map(([e]) => e)
   : [...props.els].sort((a, b) => b.n - a.n || CAT[a.cat].rang - CAT[b.cat].rang))
+const sections = computed(() => SECTIONS.map(([key, label]) => ({ key, label, els: tries.value.filter((e) => (e.genre === 'pieges' ? 'lieux' : e.genre) === key) })).filter((sec) => sec.els.length))
 const dangers = computed(() => [resume(props.els.filter((e) => CAT[e.cat].danger)), props.trous && `trou de météorite (jusqu'à N ${props.trous})`].filter(Boolean).join(', '))
 const niveau = (e) => (e.niv == null ? '' : 'niv. ' + (Array.isArray(e.niv) ? (e.niv[0] === e.niv[1] ? e.niv[0] : `${e.niv[0]} à ${e.niv[1]}`) : e.niv))
 const sous = (e) => [e.genre === 'trolls' ? (e.membre ? 'membre de la coterie' : 'trõll') : '', e.race, niveau(e), e.guilde, e.vu || (commune.value && e.genre === 'monstres') ? depuis(e) : ''].filter(Boolean).join(', ')
@@ -125,7 +137,9 @@ watch(element, async (e) => {
 .boutons { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
 .boutons :deep(.v-btn) { padding-inline: 7px; }
 .corps { min-height: 0; padding: 4px 8px 6px; overflow-y: auto; }
-.element { display: flex; align-items: baseline; gap: 6px; width: 100%; padding: 2px; text-align: left; border: 0; border-radius: 5px; background: none; color: inherit; overflow-wrap: anywhere; }
+.section summary { position: sticky; top: -4px; z-index: 1; padding: 3px 2px; font-size: 0.74rem; font-weight: 700; cursor: pointer; background: rgb(var(--v-theme-surface)); }
+.section + .section { border-top: thin solid rgba(var(--v-border-color), var(--v-border-opacity)); }
+.element { box-sizing: border-box; display: flex; align-items: baseline; gap: 6px; width: 100%; padding: 2px; text-align: left; border: 0; border-radius: 5px; background: none; color: inherit; overflow-wrap: anywhere; }
 .element:hover, .element:focus-visible { background: rgba(var(--v-theme-on-surface), 0.06); }
 .element b { font-weight: 600; }
 .element b + b, .element b + .sous { margin-left: 5px; }

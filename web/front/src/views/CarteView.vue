@@ -46,7 +46,7 @@
 
           <details ref="blocTrajet" class="mt-3" :open="!!(trajetDe || trajetVers)">
             <summary class="section-title">Trajet</summary>
-            <TrajetPanel v-if="donnees" ref="panneau" v-model:depart="trajetDe" v-model:arrivee="trajetVers" v-model:opts="trajetOpts" class="mt-2" :moi="donnees.moi || null" :terrain="leTerrain" @trajet="traceTrajet" />
+            <TrajetPanel v-if="donnees" v-model:depart="trajetDe" v-model:arrivee="trajetVers" v-model:opts="trajetOpts" class="mt-2" :moi="donnees.moi || null" :terrain="leTerrain" :pret="pret" @trajet="traceTrajet" />
           </details>
 
           <template v-if="coterieId > 0">
@@ -228,7 +228,7 @@ watch(coterieId, (id) => {
 watch(jours, charge)
 
 onMounted(async () => {
-  getCarteLieux().then((d) => { lieux.value = { els: elementsLieux(d), trous: d.trous } }).catch((e) => notify.error('Lieux indisponibles : ' + e.message))
+  getCarteLieux().then((d) => { lieux.value = { els: elementsLieux(d), trous: d.trous } }).catch((e) => notify.error('Lieux indisponibles : ' + e.message)).finally(() => { lieuxFinis.value = true })
   try { await loadGroups() } catch (e) { if (coterieId.value === null) { erreur.value = e.message; return } }
   if (coterieId.value !== null) charge()
   else parDefaut()
@@ -298,31 +298,32 @@ function ouvreDiplo (depart) { diploDepart.value = depart; diploOuverte.value = 
 const trajetDe = ref(q.de || '')
 const trajetVers = ref(q.vers || '')
 const trajet = shallowRef(null)
-const panneau = ref(null)
 const blocTrajet = ref(null)
 // Tout ce que la coterie connaît compte, même caché par les filtres ; au-delà d'un jour, on ne sait plus si la case est occupée
 const leTerrain = () => terrain(elements.value.filter((e) => ['trolls', 'monstres'].includes(e.genre) && e.vu < 1440 && e.id !== session.user?.id),
   tous.value.filter((e) => CAT[e.cat].danger), lieux.value.trous)
 function traceTrajet (t, cadre) {
   trajet.value = t
-  if (!t?.etapes.length || !cadre) return
+  const depuisLaCarte = pose
+  if (t) pose = false
+  if (!t?.etapes.length || !(cadre || depuisLaCarte)) return
   const p = t.etapes.flatMap((e) => [e.de, e.a])
   const [x0, x1, y0, y1] = [Math.min(...p.map((e) => e.x)), Math.max(...p.map((e) => e.x)), Math.min(...p.map((e) => e.y)), Math.max(...p.map((e) => e.y))]
   vue.value = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: Math.min(VUE_MAX, Math.max(14, 1.1 * Math.max(x1 - x0, y1 - y0) + 4)) }
-  tiroir.value = false
+  if (depuisLaCarte) tiroir.value = false // choisi sur la carte : on y revient
 }
+let pose = false // trajet complété depuis la carte
 async function poseTrajet (bout, p) {
   (bout === 'depart' ? trajetDe : trajetVers).value = `${p.x} / ${p.y} / ${p.n || 0}`
   if (bout === 'arrivee' && !trajetDe.value && donnees.value?.moi) trajetDe.value = `${donnees.value.moi.x} / ${donnees.value.moi.y} / ${donnees.value.moi.n}`
   choix.value = null
+  pose = !!(trajetDe.value && trajetVers.value)
   tiroir.value = true
   await new Promise((r) => setTimeout(r, 60)) // le tiroir mobile se monte
   if (blocTrajet.value) blocTrajet.value.open = true
-  if (trajetDe.value && trajetVers.value) panneau.value?.calcule()
 }
-// Lien partagé avec un trajet : on le calcule dès que la carte et les lieux sont là
-const pret = computed(() => !!donnees.value && lieux.value.els.length > 0)
-watch(pret, (v) => { if (v && q.de && q.vers && panneau.value) panneau.value.calcule() }, { flush: 'post', once: true })
+const lieuxFinis = ref(false) // chargés, ou en erreur
+const pret = computed(() => !!donnees.value && lieuxFinis.value)
 
 // --- Case ou tas choisi ---
 const PRES = computed(() => (desktop.value ? 22 : 14)) // assez près pour voir chaque case
