@@ -17,13 +17,27 @@
       <!-- Réglages : colonne sur grand écran, tiroir du bas sur mobile -->
       <component :is="desktop ? 'aside' : VBottomSheet" v-bind="desktop ? { class: 'reglages' } : { modelValue: tiroir, scrollable: true, eager: true, 'onUpdate:modelValue': (v) => { tiroir = v } }">
         <v-card class="card-outlined pa-3 reglages-carte">
-          <input v-model="recherche" type="search" class="champ large" placeholder="Nom, âge, guilde, numéro" aria-label="Chercher" autocomplete="off">
-          <div v-if="trouves" class="trouves mt-2">
-            <div class="text-body-small text-medium-emphasis mb-1">{{ fmt(trouves.length) }} trouvé{{ trouves.length > 1 ? 's' : '' }}{{ trouves.length > 30 ? ' (les 30 premiers)' : '' }}, du plus proche au plus loin {{ donnees?.moi ? 'de votre trõll' : 'du centre' }}</div>
-            <button v-for="e in trouves.slice(0, 30)" :key="e.genre + e.id" type="button" class="trouve" @click="montre(e)">
-              <span class="pastille" :style="{ background: CAT[e.cat].color }" /><span class="text-truncate flex-grow-1">{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template></span><span class="pos">{{ e.x }}/{{ e.y }}/{{ e.n }}</span>
-            </button>
-          </div>
+          <details open>
+            <summary class="section-title">Recherche<v-btn v-if="trouves" size="x-small" variant="text" class="efface" @click.prevent="effaceRecherche">Effacer</v-btn></summary>
+            <input v-model="recherche" type="search" class="champ large mt-2" placeholder="Nom, âge, guilde, numéro" aria-label="Chercher" autocomplete="off">
+            <div class="rang mt-2">
+              <span class="flex-grow-1">Niveau</span>
+              <input v-model="nivMin" type="number" min="0" max="999" class="champ court" placeholder="min" aria-label="Niveau minimum des monstres">à
+              <input v-model="nivMax" type="number" min="0" max="999" class="champ court" placeholder="max" aria-label="Niveau maximum des monstres">
+            </div>
+            <div class="rang mt-2">
+              <span>Famille</span>
+              <v-select v-model="familles" :items="toutesFamilles" multiple placeholder="Toutes" aria-label="Famille de monstres" persistent-placeholder hide-details density="compact" class="fin flex-grow-1">
+                <template #selection="{ item, index }"><span v-if="index === 0" class="text-truncate">{{ item }}<template v-if="familles.length > 1"> +{{ familles.length - 1 }}</template></span></template>
+              </v-select>
+            </div>
+            <div v-if="trouves" class="trouves mt-2">
+              <div class="text-body-small text-medium-emphasis mb-1">{{ fmt(trouves.length) }} trouvé{{ trouves.length > 1 ? 's' : '' }}{{ trouves.length > 30 ? ' (les 30 premiers)' : '' }}, du plus proche au plus loin {{ donnees?.moi ? 'de votre trõll' : 'du centre' }}</div>
+              <button v-for="e in trouves.slice(0, 30)" :key="e.genre + e.id" type="button" class="trouve" @click="montre(e)">
+                <span class="pastille" :style="{ background: CAT[e.cat].color }" /><span class="text-truncate flex-grow-1">{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template></span><span class="pos">{{ e.x }}/{{ e.y }}/{{ e.n }}</span>
+              </button>
+            </div>
+          </details>
 
           <details ref="blocTrajet" class="mt-3" :open="!!(trajetDe || trajetVers)">
             <summary class="section-title">Trajet</summary>
@@ -43,22 +57,10 @@
           </div>
 
           <div class="rang mt-3">
-            <span class="section-title flex-grow-1">Niveau</span>
-            <input v-model="nivMin" type="number" min="0" max="999" class="champ court" placeholder="min" aria-label="Niveau minimum des monstres">à
-            <input v-model="nivMax" type="number" min="0" max="999" class="champ court" placeholder="max" aria-label="Niveau maximum des monstres">
-          </div>
-          <div class="rang mt-2">
-            <span class="section-title">Famille</span>
-            <v-select v-model="familles" :items="toutesFamilles" multiple placeholder="Toutes" aria-label="Famille de monstres" persistent-placeholder hide-details density="compact" class="fin flex-grow-1">
-              <template #selection="{ item, index }"><span v-if="index === 0" class="text-truncate">{{ item }}<template v-if="familles.length > 1"> +{{ familles.length - 1 }}</template></span></template>
-            </v-select>
-          </div>
-
-          <div class="rang mt-3">
             <span class="section-title">Profondeur</span>
             <span class="flex-grow-1 valeur">{{ toutN ? 'toutes' : n[0] === n[1] ? `N ${n[0]}` : `N ${n[1]} à ${n[0]}` }}</span>
-            <v-btn v-if="!toutN" size="x-small" variant="text" @click="n = [N_MIN, 0]">Toutes</v-btn>
-            <v-btn v-if="donnees?.moi" size="x-small" variant="text" @click="n = [donnees.moi.n, donnees.moi.n]">Mon niveau</v-btn>
+            <v-btn v-if="!toutN" icon size="x-small" density="compact" variant="text" aria-label="Toutes les profondeurs" @click="n = [N_MIN, 0]"><v-icon :icon="mdiClose" /><v-tooltip activator="parent">Toutes les profondeurs</v-tooltip></v-btn>
+            <v-btn v-if="donnees?.moi" icon size="x-small" density="compact" variant="text" aria-label="Profondeur de mon trõll" @click="n = [donnees.moi.n, donnees.moi.n]"><v-icon :icon="mdiCrosshairsGps" /><v-tooltip activator="parent">Profondeur de mon trõll</v-tooltip></v-btn>
           </div>
           <v-range-slider v-model="n" :min="N_MIN" :max="0" :step="1" hide-details density="compact" color="primary" :thumb-size="14" :track-size="3" class="curseur" aria-label="Profondeur" />
 
@@ -94,9 +96,9 @@
           <v-btn icon size="small" variant="text" aria-label="Copier le lien de cette vue" @click="copyText(lien(), 'Lien copié : seuls les membres de la coterie peuvent l\'ouvrir')"><v-icon :icon="mdiLinkVariant" /><v-tooltip activator="parent">Copier le lien de cette vue</v-tooltip></v-btn>
           <v-btn icon size="small" variant="text" aria-label="Copier l'image de la carte" @click="copieImage"><v-icon :icon="mdiImageOutline" /><v-tooltip activator="parent">Copier l'image</v-tooltip></v-btn>
         </div>
-        <div class="toile">
+        <div ref="toile" class="toile">
           <CarteCanvas ref="canvas" v-model:vue="vue" :cases="cases" :trous="cats.includes('danger') ? trous : VIDE" :moi="donnees?.moi || null" :marques="marques" :trajet="trajet" :choix="choix" class="fill-height" @choisir="choisir" />
-          <v-card v-if="choix && desktop" class="card-outlined detail pa-4"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" /></v-card>
+          <v-card v-if="choix && desktop" class="card-outlined detail" :style="place" @pointerdown="saisit"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" /></v-card>
         </div>
         <div class="text-body-small text-medium-emphasis mt-2">
           <template v-if="donnees && !donnees.partagent">Aucun membre ne partage sa vue dans cette coterie : seuls les lieux sont affichés.</template>
@@ -107,7 +109,7 @@
     </div>
 
     <v-bottom-sheet v-if="!desktop" :model-value="!!choix" scrollable @update:model-value="choix = null">
-      <v-card v-if="choix" class="pa-4 detail-mobile"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" /></v-card>
+      <v-card v-if="choix" class="detail-mobile"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" /></v-card>
     </v-bottom-sheet>
     <DiplomatieDialog v-if="donnees && coterieId" v-model="diploOuverte" :coterie-id="coterieId" :lignes="donnees.diplomatie" :admin="donnees.admin" :depart="diploDepart" @change="(l) => { donnees = { ...donnees, diplomatie: l } }" />
   </div>
@@ -119,7 +121,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 import { VBottomSheet } from 'vuetify/components'
-import { mdiCrosshairsGps, mdiImageOutline, mdiLinkVariant, mdiMapMarkerOffOutline, mdiRefresh, mdiTune } from '@mdi/js'
+import { mdiClose, mdiCrosshairsGps, mdiImageOutline, mdiLinkVariant, mdiMapMarkerOffOutline, mdiRefresh, mdiTune } from '@mdi/js'
 import CarteCanvas from '../components/CarteCanvas.vue'
 import CarteCase from '../components/CarteCase.vue'
 import DiplomatieDialog from '../components/DiplomatieDialog.vue'
@@ -306,10 +308,27 @@ const detail = computed(() => {
   const k = cle(choix.value.x, choix.value.y)
   return { diplo: diplo.value, admin: !!donnees.value?.admin, coterieId: coterieId.value, choix: choix.value, els: cases.value.get(k)?.els || [], trous: (cats.value.includes('danger') && trous.value.get(k)) || null, fond: n.value[0] === n.value[1] ? n.value[0] : donnees.value?.moi?.n ?? 0 }
 })
+function effaceRecherche () { recherche.value = ''; nivMin.value = ''; nivMax.value = ''; familles.value = [] }
+
+// Fenêtre de la case : on la tire par son en-tête, elle reste dans la carte et garde sa place d'une case à l'autre
+const toile = ref(null)
+const coin = ref(null)
+const place = computed(() => coin.value && { left: `min(${coin.value.x}px, calc(100% - 292px))`, top: `min(${coin.value.y}px, calc(100% - 140px))`, right: 'auto', maxHeight: `max(132px, calc(100% - ${coin.value.y + 8}px))` })
+function saisit (e) {
+  if (e.button || !e.target.closest('.tete') || e.target.closest('button, a, input')) return
+  e.preventDefault()
+  const carte = e.currentTarget
+  const [c, t] = [carte.getBoundingClientRect(), toile.value.getBoundingClientRect()]
+  const borne = (v, max) => Math.max(0, Math.min(v, max))
+  const bouge = (m) => { coin.value = { x: borne(c.left - t.left + m.clientX - e.clientX, t.width - c.width), y: borne(c.top - t.top + m.clientY - e.clientY, t.height - c.height - 8) } }
+  carte.setPointerCapture(e.pointerId)
+  carte.addEventListener('pointermove', bouge)
+  carte.addEventListener('lostpointercapture', () => carte.removeEventListener('pointermove', bouge), { once: true })
+}
 function montre (e) {
   tiroir.value = false
   if (!filtres.value.includes(e)) { // caché par les filtres : on les enlève pour le montrer
-    recherche.value = ''; nivMin.value = ''; nivMax.value = ''; familles.value = []; n.value = [N_MIN, 0]
+    effaceRecherche(); n.value = [N_MIN, 0]
     if (!cats.value.includes(e.cat)) cats.value = [...cats.value, e.cat]
   }
   vue.value = { x: e.x, y: e.y, z: Math.min(vue.value.z, 40) }
@@ -384,11 +403,16 @@ onBeforeUnmount(() => { clearTimeout(attente); tour++ })
 .aller { display: flex; align-items: center; }
 .aller input { width: 84px; padding: 4px 8px; font-size: 0.84rem; border: thin solid rgba(var(--v-border-color), 0.4); border-radius: 8px; color: inherit; background: transparent; }
 .toile { position: relative; height: max(420px, calc(100vh - 245px)); }
-.detail { position: absolute; top: 34px; right: 12px; width: 320px; max-height: calc(100% - 130px); overflow-y: auto; z-index: 3; }
-.detail-mobile { max-height: 70vh; overflow-y: auto; }
+.detail { position: absolute; top: 34px; right: 12px; width: 280px; max-height: calc(100% - 130px); z-index: 3; }
+.detail, .detail-mobile { display: flex; flex-direction: column; }
+.detail :deep(.tete) { cursor: move; touch-action: none; user-select: none; }
+.detail-mobile { max-height: 70vh; }
+/* le contenu d'un <details> n'hérite pas du box-sizing général */
+details :deep(*) { box-sizing: border-box; }
 details summary { cursor: pointer; }
+.efface { float: right; }
 .rang { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; }
-.valeur { font-weight: 600; }
+.valeur { font-weight: 600; white-space: nowrap; text-align: right; }
 .reglages-carte :deep(.champ) { min-width: 0; height: 28px; padding: 0 8px; font-size: 0.82rem; color: inherit; background: transparent; border: thin solid rgba(var(--v-border-color), 0.4); border-radius: 7px; }
 .reglages-carte :deep(.champ:focus-visible) { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: -1px; }
 .champ.large { width: 100%; }
@@ -396,7 +420,7 @@ details summary { cursor: pointer; }
 .fin { min-width: 0; --v-input-control-height: 28px; }
 .fin :deep(.v-field) { font-size: 0.82rem; border-radius: 7px; --v-field-padding-start: 8px; --v-field-padding-end: 4px; }
 .fin :deep(.v-field__input) { min-height: 28px; padding: 0 0 0 8px; flex-wrap: nowrap; align-items: center; }
-.fin :deep(.v-field__input input) { align-self: center; padding: 0; }
+.fin :deep(.v-field__input input) { align-self: center; padding: 0 0 0 8px; }
 .fin :deep(.v-field__append-inner) { padding-top: 0; align-items: center; }
 .curseur { margin-inline: 4px; --v-input-control-height: 24px; }
 .durees { height: 24px; }
