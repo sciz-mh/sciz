@@ -169,7 +169,7 @@ class battleEvent(Event):
     def att_texte(self):
         b = (self.autre_being if self.lanceur_percution else self.def_being) if self._percution else self.att_being
         if b is None:
-            b = self.def_being if self.sur_soi else None
+            b = self.def_being if self.sur_soi or (self.type == 'Pistage' and self.def_id == self.owner_id) else None   # on peut se pister soi-même
         return None if b is None else ('par ' if re.search(r'programm', self.type_texte or '', re.I) else 'de ') + self.nomme(b)
 
     @property
@@ -179,6 +179,15 @@ class battleEvent(Event):
         if self.sur_soi:
             return 'sur soi-même'
         return None if self.def_being is None else 'sur ' + self.nomme(self.def_being)
+
+    @property
+    def direction_texte(self):
+        dirs = ' '.join(d for d in (self.dir_x, self.dir_y, self.dir_n) if d)
+        if self.type != 'Pistage':
+            return '(%s)' % ' '.join(d for d in (self.dir_for, dirs) if d) if self.dir_for or dirs else None
+        if dirs == 'sur zone' or (self.dir_for == 'juste à côté' and not dirs):
+            return ': même case'
+        return ': ' + (dirs if self.dir_for == 'juste à côté' else ' '.join(d for d in (self.dir_for, dirs) if d)) if self.dir_for or dirs else None
 
     # Potion ou parchemin pris par le trõll lui-même : deux mails, « Résultat » (affiché) et « Utiliser » (masqué, il n'ajoute que les PA)
     @property
@@ -934,6 +943,8 @@ class battleEvent(Event):
               ('Abordement', 'abordement.svg'), ('Bulle magique', 'bulle-magique.svg'), ('Bulle anti-magie', 'bulle-anti-magie.svg'), ('Lampe géniale', 'lampe-geniale.svg'), ('Invention extraordinaire', 'invention-extraordinaire.svg'))
 
     def icon(self):
+        if (self.mort and self.def_id == self.owner_id) or any(c['mort'] and c['id'] == self.owner_id for c in self.cibles):
+            return 'tombe.svg'   # le trõll du destinataire est mort
         if self.mort or any(c['mort'] for c in self.cibles):
             return 'skull.svg'
         if 'Accélération' in self.type:
