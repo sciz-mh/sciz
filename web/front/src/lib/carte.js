@@ -6,6 +6,7 @@ export const VUE_DEPART = 100
 export const CATEGORIES = [
   { key: 'trolls', label: 'Trõlls', un: 'trõll', des: 'trõlls', color: '#2f6fd0', icon: 'troll-map-icon' },
   { key: 'monstres', label: 'Monstres', un: 'monstre', des: 'monstres', color: '#d0342c', icon: 'monster-map-icon' },
+  { key: 'uniques', label: 'Monstres uniques', un: 'monstre unique', des: 'monstres uniques', color: '#e6399b', icon: 'monster-map-icon' },
   { key: 'suivants', label: 'Suivants et gowaps', un: 'suivant', des: 'suivants', color: '#9a6b4f', icon: 'follower-map-icon' },
   { key: 'tresors', label: 'Trésors', un: 'trésor', des: 'trésors', color: '#e0a100', icon: 'treasure-map-icon' },
   { key: 'champignons', label: 'Champignons', un: 'champignon', des: 'champignons', color: '#a443c4', icon: 'mushroom-map-icon' },
@@ -41,12 +42,19 @@ export function diplomate (lignes) {
 export const plat = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 export const cle = (x, y) => x * 10000 + y
 
+/** Liche, Balrog, Sidoine, Hydre, Beholder et leurs variantes (Grosse Liche, Hydre Gargantuesque…), pas les zombis nommés d'après eux */
+export const estUnique = (nom) => /(^|\s)(liche|balrog|sidoine|hydre|beholder)(\s|$)/i.test(nom || '') && !/^zombi/i.test(nom)
+
+// Carte communautaire : seulement ce que tout le monde peut connaître. Les portails de téléportation ne sont connus que des coteries
+export const COMMUNES = ['monstres', 'uniques', 'danger', 'portails', 'repaires', 'lieux']
+export const lieuCommun = (e) => !/^(Portail(?! Démoniaque)|Sortie de Portail)/.test(e.nom)
+
 /** Éléments de la coterie (réponse de /carte/<id>) */
 export function elementsCoterie (d) {
   const el = (genre, cat) => (o) => ({ ...o, genre, cat: typeof cat === 'function' ? cat(o) : cat, cherche: plat([o.nom, o.age, o.tag, o.guilde, o.race, o.type, o.id].filter(Boolean).join(' ')) })
   return [
     ...d.trolls.map(el('trolls', 'trolls')),
-    ...d.monstres.map(el('monstres', (o) => (o.suivant ? 'suivants' : 'monstres'))),
+    ...d.monstres.map(el('monstres', (o) => (o.suivant ? 'suivants' : estUnique(o.nom) ? 'uniques' : 'monstres'))),
     ...d.tresors.map(el('tresors', 'tresors')),
     ...d.champignons.map(el('champignons', 'champignons')),
     ...d.pieges.map(el('pieges', 'pieges')),

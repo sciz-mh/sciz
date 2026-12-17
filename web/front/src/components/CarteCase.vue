@@ -8,7 +8,7 @@
         <div class="titre flex-grow-1">{{ element ? fiche?.titre || element.nom : choix.cases ? `${els.length} éléments` : `Case ${choix.x} / ${choix.y}` }}</div>
         <v-btn icon variant="text" size="x-small" aria-label="Fermer" @click="$emit('fermer')"><v-icon :icon="mdiClose" /></v-btn>
       </div>
-      <div v-if="element" class="sous">{{ element.x }} / {{ element.y }} / {{ element.n }}<template v-if="element.genre !== 'lieux' && element.genre !== 'pieges'">, vu {{ anciennete(element.vu) }}</template></div>
+      <div v-if="element" class="sous">{{ element.x }} / {{ element.y }} / {{ element.n }}<template v-if="element.genre !== 'lieux' && element.genre !== 'pieges'">, vu {{ depuis(element) }}</template></div>
       <div class="boutons">
         <v-btn v-if="!element && choix.cases" size="x-small" variant="tonal" @click="$emit('zoom')">Zoomer ici</v-btn>
         <template v-else>
@@ -48,7 +48,7 @@
         <div v-if="erreur" class="sous">{{ erreur }}</div>
         <!-- Deux caractéristiques courtes par ligne, les longues sur toute la largeur -->
         <dl v-if="fiche?.lignes.length" class="lignes"><div v-for="[k, v] in fiche.lignes" :key="k" :class="{ longue: k.length + v.length > 17 }"><dt>{{ k }}</dt><dd>{{ v }}</dd></div></dl>
-        <div v-else-if="fiche" class="sous">La coterie n'en sait pas plus.</div>
+        <div v-else-if="fiche" class="sous">{{ commune ? 'Rien de plus n\'est connu de tous.' : 'La coterie n\'en sait pas plus.' }}</div>
         <template v-if="events.length">
           <div class="section-title mt-2">Derniers événements</div>
           <div v-for="e in events" :key="e.id" class="evenement"><time class="sous">{{ formatDateTime(e.time).replace(/\/\d{4} (\d+:\d+):\d+/, ' $1') }}</time> {{ e.title }}</div>
@@ -64,6 +64,7 @@ import { mdiAlert, mdiArrowLeft, mdiClose } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
 import { CAT, STATUTS, anciennete, couleurDe, resume } from '../lib/carte'
 import { getCarteFiche, getEvents } from '../lib/api'
+import { COMMUNE } from '../lib/coteries'
 import { normalizeEvent } from '../lib/events'
 import { formatDateTime } from '../lib/time'
 
@@ -78,6 +79,8 @@ const props = defineProps({
 })
 defineEmits(['fermer', 'marquer', 'trajet', 'zoom'])
 
+const commune = computed(() => props.coterieId === COMMUNE.id)
+const depuis = (e) => (commune.value && e.vu < 1440 ? 'il y a moins de 24 h' : anciennete(e.vu)) // la carte communautaire ne dit que le jour
 const element = ref(null)
 const n = ref(props.fond)
 const fiche = ref(null)
@@ -100,13 +103,13 @@ const tries = computed(() => props.choix.cases
   : [...props.els].sort((a, b) => b.n - a.n || CAT[a.cat].rang - CAT[b.cat].rang))
 const dangers = computed(() => [resume(props.els.filter((e) => CAT[e.cat].danger)), props.trous && `trou de météorite (jusqu'à N ${props.trous})`].filter(Boolean).join(', '))
 const niveau = (e) => (e.niv == null ? '' : 'niv. ' + (Array.isArray(e.niv) ? (e.niv[0] === e.niv[1] ? e.niv[0] : `${e.niv[0]} à ${e.niv[1]}`) : e.niv))
-const sous = (e) => [e.genre === 'trolls' ? (e.membre ? 'membre de la coterie' : 'trõll') : '', e.race, niveau(e), e.guilde, e.vu ? anciennete(e.vu) : ''].filter(Boolean).join(', ')
+const sous = (e) => [e.genre === 'trolls' ? (e.membre ? 'membre de la coterie' : 'trõll') : '', e.race, niveau(e), e.guilde, e.vu || (commune.value && e.genre === 'monstres') ? depuis(e) : ''].filter(Boolean).join(', ')
 
 watch(element, async (e) => {
   fiche.value = null; events.value = []; erreur.value = ''
   if (!e) return
   chargement.value = true
-  const [f, ev] = await Promise.allSettled([getCarteFiche(props.coterieId, e.genre, e.id), getEvents(props.coterieId, { limit: 5, numero: e.id })])
+  const [f, ev] = await Promise.allSettled([getCarteFiche(props.coterieId, e.genre, e.id), commune.value ? { events: [] } : getEvents(props.coterieId, { limit: 5, numero: e.id })])
   if (element.value !== e) return // un autre élément a été ouvert entre-temps
   chargement.value = false
   if (f.status === 'fulfilled') fiche.value = f.value

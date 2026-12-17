@@ -9,6 +9,7 @@
 
 # IMPORTS
 from classes.being import Being
+from classes.being_mob import Mob
 from classes.champi import Champi
 from classes.champi_private import ChampiPrivate
 from classes.lieu import Lieu
@@ -185,6 +186,52 @@ def carte(coterie, user_id, jours=7):
     return out
 
 
+# CARTE COMMUNAUTAIRE : pour tout inscrit. Rien de ce que sait une coterie n'en sort : ni trõll, ni piège, ni trésor, ni portail de
+# téléportation, ni qui a vu un monstre, ni son nom donné par un joueur, ni ses CdM. Les monstres qui ont un propriétaire n'y sont pas.
+
+PORTAIL = re.compile(r'^(Portail(?! Démoniaque)|Sortie de Portail)\b')   # même règle dans lib/carte.js
+
+
+def _monstres_communs():
+    """Monstres vus depuis 30 jours par ceux qui partagent leur vue avec au moins un groupe : [(jours depuis la vue, monstre)]"""
+    starts = {u: None if sans else debut for u, sans, debut in sg.db.session.execute(text(
+        'select p.user_id, bool_or(p.start is null), min(p.start) from sciz.user_partage p join sciz.coterie c on c.id = p.coterie_id where c.grouped and p."sharingView" '
+        'and p.pending is not true and (p.start is null or p.start < now()) and (p."end" is null or p."end" > now()) group by 1'))}
+    mobs, now, nivs = _vus('monstres', starts, starts, 30), datetime.datetime.now(), niveaux()
+    d = _details('select b.id, b.nom, m.age from sciz.being b join sciz.being_mob m on m.id = b.id where b.id = any(:i) and m.mort is not true '
+                 'and not exists (select 1 from sciz.being_mob_private p where p.mob_id = b.id and p.owner_id is not null)', mobs)
+    out = []
+    for i, (t, x, y, n, _) in mobs.items():
+        if i in d and not SUIVANT.search(d[i][0] or ''):
+            lo, hi, famille = nivs.get(d[i], (None, None, None))
+            # Au jour près : une heure exacte trahirait le passage d'un trõll
+            out.append((max(0, (now - t).days), {'id': i, 'nom': d[i][0], 'age': d[i][1], 'niv': None if lo is None else [lo, hi], 'famille': famille, 'x': x, 'y': y, 'n': n}))
+    return now, out
+
+
+def communautaire(user_id, jours=7):
+    """Même forme que carte(), avec les seuls monstres. `moi` est la position de celui qui demande, pour centrer sa carte"""
+    now, monstres = _garde('monstres', 300, _monstres_communs)
+    moi = sg.db.session.execute(text('select pos_x, pos_y, pos_n from sciz.being_troll_private where troll_id = :u and viewer_id = :u and pos_x is not null and pos_n is not null '
+                                     'and last_seen_at > now() - make_interval(days => :j)'), {'u': int(user_id), 'j': jours}).first()
+    return {'heure': now.isoformat(timespec='seconds'), 'jours': jours, 'trolls': [], 'tresors': [], 'champignons': [], 'pieges': [], 'diplomatie': [], 'admin': False,
+            'monstres': [{**m, 'vu': j * 1440} for j, m in monstres if j < jours], **({'moi': dict(zip('xyn', moi))} if moi else {})}
+
+
+def fiche_communautaire(genre, id_):
+    if genre == 'monstres':
+        m = next((m for _, m in _garde('monstres', 300, _monstres_communs)[1] if m['id'] == id_), None)
+        if m is None:
+            return None
+        mob = sg.db.session.get(Mob, id_)
+        return _fiche('%s%s (%s)' % (m['nom'], ' [%s]' % m['age'] if m['age'] else '', id_), [('Famille', m['famille']), ('Niveau', m['niv'] and fourchette(m['niv']))],
+                      mob.link, mob.blason_uri if (mob.blason_uri or '').startswith('http') else None)
+    if genre == 'lieux':
+        p = sg.db.session.get(Lieu, id_)
+        return None if p is None or PORTAIL.search((p.nom or '').strip()) else fiche(None, 'lieux', id_)
+    return None
+
+
 def portails(coterie):
     """Portails créés par la coterie, avec leur destination. Celle des autres ne doit JAMAIS sortir d'ici : ils ne sont pour eux que des lieux"""
     createurs = coterie.members_list_sharing(True, None, True)
@@ -226,7 +273,7 @@ def _date(d):
 
 def fiche(coterie, genre, id_):
     """{'titre', 'blason', 'lien', 'lignes': [[libellé, valeur]]}, ou None si la coterie ne le connaît pas"""
-    profil, events, vue = coterie_sharers(coterie)
+    profil, events, vue = coterie_sharers(coterie) if coterie else (set(), set(), set())   # sans coterie : un lieu de la carte communautaire
     membres = events | vue
     if genre == 'monstres':
         f = mob_fiche(coterie, id_)
@@ -281,7 +328,7 @@ def fiche(coterie, genre, id_):
         if p is None or isinstance(p, Piege) or (p.nom or '').startswith('Piège'):
             return None
         l = []
-        if p.type == 'Portail':
+        if p.type == 'Portail' and coterie:
             siens = portails(coterie)
             sien = next((d for d in siens if d['id'] == id_), None)
             if sien:
@@ -306,5 +353,6 @@ if __name__ == '__main__':   # python3 -m modules.carte
     r = dernieres(rows, {1: None, 3: t(7)})
     assert set(r) == {11, 20, 21} and r[11][1:] == (50, 1, -5, 2), r
     assert [genre_lieu(n) for n in ('Puits', 'Nid', 'Grande Tanière (9)', 'Geyser du Feu', 'Téléporteur', 'Portail Démoniaque', 'Portail de Téléportation', "Porte d'Outre-Monde")] == ['danger', 'repaire', 'lieu', 'danger', 'transport', 'repaire', 'transport', 'repaire']
+    assert [bool(PORTAIL.search(n)) for n in ('Portail de Téléportation', 'Sortie de Portail', 'Portail Démoniaque', 'Téléporteur')] == [True, True, False, False]
     assert SUIVANT.search('Gros Gowap Apprivoisé') and not SUIVANT.search('Gowap Sauvage') and fourchette((3, 3)) == '3' and fourchette((2, None), 'D6') == '2D6 au moins' and fourchette((250, 230)) == '230 à 250'
     print('OK')

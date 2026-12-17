@@ -536,6 +536,17 @@ def get_carte_stations():
         sg.logger.warning('Stations TGV indisponibles : %s' % e)
         return jsonify(message='MountyHall ne répond pas, réessayez plus tard.'), 503
 
+@webapp.route('/api/carte/communautaire', endpoint='get_carte_communautaire', methods=('GET',))
+@webapp.route('/api/carte/communautaire/<string:genre>/<int:id>', endpoint='get_carte_communautaire', methods=('GET',))
+@user_jwt_check
+def get_carte_communautaire(genre=None, id=None):
+    """Lieux et monstres, sans aucune donnée de coterie : pour tout inscrit"""
+    if genre is not None:
+        fiche = carte.fiche_communautaire(genre, id)
+        return (jsonify(fiche), 200) if fiche else (jsonify(message='Rien de plus n\'est connu de tous.'), 404)
+    jours = request.args.get('jours', 7, type=int)
+    return compresse(carte.communautaire(get_jwt_identity(), jours if jours in carte.JOURS else 7))
+
 @webapp.route('/api/carte/<int:coterie_id>', endpoint='get_carte', methods=('GET',))
 @webapp.route('/api/carte/<int:coterie_id>/<string:genre>/<int:id>', endpoint='get_carte', methods=('GET',))
 @user_jwt_check

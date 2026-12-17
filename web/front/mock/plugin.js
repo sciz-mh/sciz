@@ -204,6 +204,8 @@ const routes = [
   ['DELETE', /^\/diplomatie\/(\d+)\/(\d+)$/, (req, res, [, id]) => { CARTE.coterie.diplomatie = CARTE.coterie.diplomatie.filter((l) => l.id !== Number(id)); return [200, CARTE.coterie.diplomatie] }],
   ['GET', /^\/carte\/stations$/, () => [200, CARTE.stations]],
   ['GET', /^\/carte\/lieux$/, () => [200, CARTE.lieux]],
+  ['GET', /^\/carte\/communautaire$/, () => [200, { ...CARTE.coterie, partagent: undefined, trolls: [], tresors: [], champignons: [], pieges: [], diplomatie: [], admin: false, monstres: CARTE.coterie.monstres.filter((m) => !m.suivant).map(({ id, nom, age, niv, famille, x, y, n, vu }, i) => ({ id, nom: i % 400 ? nom : 'Grosse Liche', age, niv, famille, x, y, n, vu: Math.floor(vu / 1440) * 1440 })) }]],
+  ['GET', /^\/carte\/communautaire\/(\w+)\/(\d+)$/, (req, res, [, id]) => [200, { titre: `Grosse Liche [Antédiluvienne] (${id})`, lien: 'https://games.mountyhall.com', blason: null, lignes: [['Famille', 'Mort-Vivant'], ['Niveau', '70 à 74']] }]],
   ['GET', /^\/carte\/(\d+)$/, (req, res, [cid]) => (myPartage(cid) || (cid === '0' && currentUser.id === 104001) ? [200, CARTE.coterie] : [401, { message: 'Autorisation requise' }])],
   ['GET', /^\/carte\/(\d+)\/(\w+)\/(\d+)$/, (req, res, [, genre, id]) => (genre === 'champignons' ? [404, { message: 'La coterie ne sait rien de plus.' }]
     : [200, { titre: `Exemple (${id})`, lien: genre === 'monstres' ? 'https://games.mountyhall.com' : null, blason: genre === 'monstres' ? 'https://www.mountyhall.com/images/Monstres/VB_BoujDla.jpg' : null, lignes: genre === 'trolls' ? [['Race', 'Durakuir'], ['Niveau', '42'], ['Points de vie', '180 / 240'], ['Attaque', '12D6 +8 +2'], ['Esquive', '14D6 +3 -4'], ['Dégâts', '9D3 +12 +4'], ['Vue', '7 +2'], ['Profil du', '17/12/2026 à 10h33']]

@@ -1,6 +1,6 @@
 // node src/lib/carte.test.js
 import assert from 'node:assert/strict'
-import { amas, parCase } from './carte.js'
+import { amas, estUnique, lieuCommun, parCase } from './carte.js'
 
 // 3 000 éléments, les deux tiers serrés autour de deux points
 let g = 7
@@ -15,4 +15,6 @@ for (const t of [1.5, 3, 6, 12, 19]) {
   const seul = tas.find((a) => a.els[0].cat === 'tresors')
   assert.deepEqual([seul.x, seul.y, seul.els.length], [300, 300, 1], 'un élément isolé reste à sa place')
 }
+assert.deepEqual(['Grosse Liche', 'Balrog de Second Cercle', 'Sidoine', 'Hydre Gargantuesque', 'Petit Beholder', 'Zombi de Khrol le roi Hydre Nouveau', 'Gobelin', 'Liches'].map(estUnique), [true, true, true, true, true, false, false, false])
+assert.deepEqual(['Portail de Téléportation', 'Sortie de Portail', 'Portail Démoniaque', 'Téléporteur'].map((nom) => lieuCommun({ nom })), [false, false, true, true])
 console.log('carte OK')

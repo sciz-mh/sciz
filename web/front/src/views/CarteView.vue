@@ -3,10 +3,10 @@
     <div class="head">
       <div class="d-none d-md-block">
         <h1 class="page-title">Carte</h1>
-        <div class="page-subtitle">Ce que voient les membres de la coterie, sur la carte du Hall.</div>
+        <div class="page-subtitle">{{ commune ? 'Les lieux et les monstres du Hall, pour tous et sans aucune donnée de coterie.' : 'Ce que voient les membres de la coterie, sur la carte du Hall.' }}</div>
       </div>
       <v-spacer class="d-none d-md-flex" />
-      <CoterieSelect :model-value="coterieId" class="head-select" @update:model-value="(id) => router.replace('/carte/' + id)" />
+      <CoterieSelect :model-value="coterieId" commune class="head-select" @update:model-value="(id) => router.replace('/carte/' + (id === COMMUNE.id ? 'communautaire' : id))" />
     </div>
 
     <v-empty-state v-if="erreur && !donnees" :icon="mdiMapMarkerOffOutline" title="Carte indisponible" :text="erreur">
@@ -44,7 +44,7 @@
             <TrajetPanel v-if="donnees" ref="panneau" v-model:depart="trajetDe" v-model:arrivee="trajetVers" v-model:opts="trajetOpts" class="mt-2" :moi="donnees.moi || null" :terrain="leTerrain" @trajet="traceTrajet" />
           </details>
 
-          <template v-if="coterieId">
+          <template v-if="coterieId > 0">
             <div class="rang mt-3">
               <div class="section-title flex-grow-1">Diplomatie</div>
               <v-btn size="x-small" variant="text" :disabled="!donnees" @click="ouvreDiplo(null)">{{ donnees?.admin ? 'Modifier' : 'Voir la liste' }}</v-btn>
@@ -78,10 +78,10 @@
             <v-btn size="x-small" variant="text" @click="cats = CATEGORIES.map((c) => c.key)">Tout</v-btn>
             <v-btn size="x-small" variant="text" @click="cats = []">Rien</v-btn>
           </div>
-          <label v-for="c in CATEGORIES" :key="c.key" class="categorie">
+          <label v-for="c in categories" :key="c.key" class="categorie">
             <input v-model="cats" type="checkbox" :value="c.key" :style="{ accentColor: c.color }">
             <span class="pastille" :class="c.danger && 'hachures ' + c.key" :style="{ background: c.danger ? undefined : c.color }" />
-            <span class="flex-grow-1">{{ c.label }}<span v-if="c.key === 'trolls' && coterieId" class="dont"><span class="pastille" :style="{ background: CAT.membres.color }" /> coterie</span></span>
+            <span class="flex-grow-1">{{ c.label }}<span v-if="c.key === 'trolls' && coterieId > 0" class="dont"><span class="pastille" :style="{ background: CAT.membres.color }" /> coterie</span></span>
             <span class="compte">{{ fmt((comptes[c.key] || 0) + (c.key === 'danger' ? trous.size : 0)) }}</span>
           </label>
         </v-card>
@@ -95,7 +95,7 @@
           <form class="aller" @submit.prevent="aller"><input v-model="saisie" aria-label="Aller à une position X / Y" placeholder="X / Y" maxlength="12"><v-btn size="small" variant="text" type="submit">Aller</v-btn></form>
           <v-spacer />
           <v-btn icon size="small" variant="text" aria-label="Actualiser" :loading="chargement" @click="charge"><v-icon :icon="mdiRefresh" /><v-tooltip activator="parent">Actualiser</v-tooltip></v-btn>
-          <v-btn icon size="small" variant="text" aria-label="Copier le lien de cette vue" @click="copyText(lien(), 'Lien copié : seuls les membres de la coterie peuvent l\'ouvrir')"><v-icon :icon="mdiLinkVariant" /><v-tooltip activator="parent">Copier le lien de cette vue</v-tooltip></v-btn>
+          <v-btn icon size="small" variant="text" aria-label="Copier le lien de cette vue" @click="copyText(lien(), commune ? 'Lien copié : tout inscrit à SCIZ peut l\'ouvrir' : 'Lien copié : seuls les membres de la coterie peuvent l\'ouvrir')"><v-icon :icon="mdiLinkVariant" /><v-tooltip activator="parent">Copier le lien de cette vue</v-tooltip></v-btn>
           <v-btn icon size="small" variant="text" aria-label="Copier l'image de la carte" @click="copieImage"><v-icon :icon="mdiImageOutline" /><v-tooltip activator="parent">Copier l'image</v-tooltip></v-btn>
         </div>
         <div ref="toile" class="toile">
@@ -103,7 +103,8 @@
           <v-card v-if="choix && desktop" class="card-outlined detail" :style="place" @pointerdown="saisit"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" @zoom="approche" /></v-card>
         </div>
         <div class="text-body-small text-medium-emphasis mt-2">
-          <template v-if="donnees && !donnees.partagent">Aucun membre ne partage sa vue dans cette coterie : seuls les lieux sont affichés.</template>
+          <template v-if="donnees && commune">Monstres vus par les inscrits, au jour près, chargés à {{ donnees.heure.slice(11, 16).replace(':', 'h') }}. Niveaux du bestiaire.</template>
+          <template v-else-if="donnees && !donnees.partagent">Aucun membre ne partage sa vue dans cette coterie : seuls les lieux sont affichés.</template>
           <template v-else-if="donnees">{{ coterieId ? `Vue de ${donnees.partagent} membre${donnees.partagent > 1 ? 's' : ''}` : 'Vue de tous les inscrits' }}, chargée à {{ donnees.heure.slice(11, 16).replace(':', 'h') }}. Plus un élément est pâle, plus il a été vu il y a longtemps.</template>
           <template v-else>Chargement de la carte…</template>
         </div>
@@ -113,7 +114,7 @@
     <v-bottom-sheet v-if="!desktop" :model-value="!!choix" scrollable @update:model-value="choix = null">
       <v-card v-if="choix" class="detail-mobile"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" @zoom="approche" /></v-card>
     </v-bottom-sheet>
-    <DiplomatieDialog v-if="donnees && coterieId" v-model="diploOuverte" :coterie-id="coterieId" :lignes="donnees.diplomatie" :admin="donnees.admin" :depart="diploDepart" @change="(l) => { donnees = { ...donnees, diplomatie: l } }" />
+    <DiplomatieDialog v-if="donnees && coterieId > 0" v-model="diploOuverte" :coterie-id="coterieId" :lignes="donnees.diplomatie" :admin="donnees.admin" :depart="diploDepart" @change="(l) => { donnees = { ...donnees, diplomatie: l } }" />
   </div>
 </template>
 
@@ -130,8 +131,8 @@ import DiplomatieDialog from '../components/DiplomatieDialog.vue'
 import CoterieSelect from '../components/CoterieSelect.vue'
 import TrajetPanel from '../components/TrajetPanel.vue'
 import { getCarte, getCarteLieux } from '../lib/api'
-import { CAT, CATEGORIES, N_MIN, STATUTS, VUE_DEPART, VUE_MAX, cle, couleurDe, diplomate, elementsCoterie, elementsLieux, filtre, parCase, trousDe } from '../lib/carte'
-import { allMemberCoteries, loadGroups } from '../lib/coteries'
+import { CAT, CATEGORIES, COMMUNES, N_MIN, STATUTS, VUE_DEPART, VUE_MAX, cle, couleurDe, diplomate, elementsCoterie, elementsLieux, filtre, lieuCommun, parCase, trousDe } from '../lib/carte'
+import { COMMUNE, allMemberCoteries, loadGroups } from '../lib/coteries'
 import { copyText, notify } from '../lib/notify'
 import { prefs, read } from '../lib/prefs'
 import { session } from '../lib/session'
@@ -145,7 +146,8 @@ const fmt = (v) => v.toLocaleString('fr-FR')
 const nombre = (v, d) => (v === undefined || v === null || v === '' || Number.isNaN(Number(v)) ? d : Number(v))
 
 const q = route.query
-const coterieId = computed(() => (route.params.id ? Number(route.params.id) : null))
+const coterieId = computed(() => (route.params.id === 'communautaire' ? COMMUNE.id : route.params.id ? Number(route.params.id) : null))
+const commune = computed(() => coterieId.value === COMMUNE.id)
 const vue = ref({ x: nombre(q.x, 0), y: nombre(q.y, 0), z: Math.min(VUE_MAX, Math.max(8, nombre(q.z, VUE_DEPART))) })
 
 // --- Réglages --- Un lien (il a toujours un zoom) les porte tous : ce qu'il ne dit pas est au réglage d'origine.
@@ -153,7 +155,13 @@ const vue = ref({ x: nombre(q.x, 0), y: nombre(q.y, 0), z: Math.min(VUE_MAX, Mat
 const CLE = 'sciz.carte.' + session.user?.id
 const liste = (t) => t.split(',').filter(Boolean)
 const ORIGINE = { n: [N_MIN, 0], recherche: '', jours: 7, nivMin: '', nivMax: '', familles: [], cats: CATEGORIES.filter((c) => !c.off).map((c) => c.key), trajet: { de: true, tgv: true, budget: '' } }
-const reglages = { ...ORIGINE, ...(q.z === undefined ? read(CLE, {}) : {
+// Une catégorie ajoutée depuis le dernier passage prend son réglage d'origine (la première fut « uniques »)
+const gardes = () => {
+  const r = read(CLE, {})
+  const connues = r.connues || CATEGORIES.map((c) => c.key).filter((k) => k !== 'uniques')
+  return r.cats ? { ...r, cats: [...r.cats, ...ORIGINE.cats.filter((k) => !connues.includes(k))] } : r
+}
+const reglages = { ...ORIGINE, ...(q.z === undefined ? gardes() : {
   n: [nombre(q.n0, N_MIN), nombre(q.n1, 0)].sort((a, b) => a - b),
   recherche: q.q || '',
   jours: Number(q.j),
@@ -173,7 +181,7 @@ const cats = ref(reglages.cats.filter((c) => CAT[c]))
 const trajetOpts = ref({ ...ORIGINE.trajet, ...reglages.trajet })
 // Enregistré seulement quand on change un réglage : ouvrir le lien d'un autre ne touche pas aux siens
 watch([n, recherche, jours, nivMin, nivMax, familles, cats, trajetOpts], () => {
-  localStorage.setItem(CLE, JSON.stringify({ n: n.value, recherche: recherche.value || '', jours: jours.value, nivMin: nivMin.value ?? '', nivMax: nivMax.value ?? '', familles: familles.value, cats: cats.value, trajet: trajetOpts.value }))
+  localStorage.setItem(CLE, JSON.stringify({ n: n.value, recherche: recherche.value || '', jours: jours.value, nivMin: nivMin.value ?? '', nivMax: nivMax.value ?? '', familles: familles.value, cats: cats.value, connues: CATEGORIES.map((c) => c.key), trajet: trajetOpts.value }))
 }, { deep: true })
 
 // --- Données ---
@@ -227,7 +235,8 @@ function parDefaut () {
 }
 
 // --- Filtres ---
-const tous = computed(() => elements.value.concat(lieux.value.els))
+const tous = computed(() => elements.value.concat(commune.value ? lieux.value.els.filter(lieuCommun) : lieux.value.els))
+const categories = computed(() => (commune.value ? CATEGORIES.filter((c) => COMMUNES.includes(c.key)).map((c) => (c.key === 'portails' ? { ...c, label: 'Gares T.G.V., téléporteurs' } : c)) : CATEGORIES))
 const toutN = computed(() => n.value[0] <= N_MIN && n.value[1] >= 0)
 const criteres = computed(() => ({ n: n.value, recherche: recherche.value || '', nivMin: nombre(nivMin.value, null), nivMax: nombre(nivMax.value, null), familles: familles.value }))
 const filtres = computed(() => tous.value.filter(filtre({ ...criteres.value, cats: new Set(cats.value) })))
@@ -244,7 +253,7 @@ const trouves = computed(() => {
   const c = criteres.value
   if (!c.recherche.trim() && c.nivMin === null && c.nivMax === null && !c.familles.length) return null
   const loin = distance()
-  const l = c.recherche.trim() ? filtres.value : filtres.value.filter((e) => e.cat === 'monstres')
+  const l = c.recherche.trim() ? filtres.value : filtres.value.filter((e) => ['monstres', 'uniques'].includes(e.cat))
   return [...l].sort((a, b) => loin(a) - loin(b))
 })
 
@@ -361,7 +370,7 @@ function aller () {
 }
 const canvas = ref(null)
 async function copieImage () {
-  const nom = allMemberCoteries().find((c) => c.id === coterieId.value)?.nom || 'coterie'
+  const nom = allMemberCoteries().find((c) => c.id === coterieId.value)?.nom || (commune.value ? COMMUNE.nom : 'coterie')
   const png = canvas.value.png(`SCIZ | ${nom} | centre ${Math.round(vue.value.x)} / ${Math.round(vue.value.y)} | ${toutN.value ? 'toutes profondeurs' : `N ${n.value[1]} à ${n.value[0]}`} | ${new Date().toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}`)
   try {
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]) // la promesse telle quelle : Safari l'exige

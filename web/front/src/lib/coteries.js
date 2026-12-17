@@ -2,6 +2,9 @@
 import { reactive } from 'vue'
 import { getGroups } from './api'
 
+// Carte ouverte à tous : lieux et monstres, sans aucune donnée de coterie
+export const COMMUNE = { id: -1, nom: 'Communautaire' }
+
 export const groups = reactive({
   loaded: false,
   loading: false,
