@@ -92,7 +92,7 @@ const marquables = computed(() => {
 const tries = computed(() => [...props.els].sort((a, b) => b.n - a.n || CAT[a.cat].rang - CAT[b.cat].rang))
 const dangers = computed(() => [resume(props.els.filter((e) => CAT[e.cat].danger)), props.trous && `trou de météorite (jusqu'à N ${props.trous})`].filter(Boolean).join(', '))
 const niveau = (e) => (e.niv == null ? '' : 'niveau ' + (Array.isArray(e.niv) ? (e.niv[0] === e.niv[1] ? e.niv[0] : `${e.niv[0]} à ${e.niv[1]}`) : e.niv))
-const sous = (e) => [CAT[e.cat].label, e.race, niveau(e), e.guilde, e.vu ? 'vu ' + anciennete(e.vu) : ''].filter(Boolean).join(', ')
+const sous = (e) => [e.genre === 'trolls' ? (e.membre ? 'Membre de la coterie' : 'Trõll') : CAT[e.cat].label, e.race, niveau(e), e.guilde, e.vu ? 'vu ' + anciennete(e.vu) : ''].filter(Boolean).join(', ')
 
 watch(element, async (e) => {
   fiche.value = null; events.value = []; erreur.value = ''

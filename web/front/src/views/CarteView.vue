@@ -16,9 +16,8 @@
     <div v-else class="plan">
       <!-- Réglages : colonne sur grand écran, tiroir du bas sur mobile -->
       <component :is="desktop ? 'aside' : VBottomSheet" v-bind="desktop ? { class: 'reglages' } : { modelValue: tiroir, scrollable: true, eager: true, 'onUpdate:modelValue': (v) => { tiroir = v } }">
-        <v-card class="card-outlined pa-4 reglages-carte">
-          <v-text-field v-model="recherche" :prepend-inner-icon="mdiMagnify" label="Chercher" placeholder="Nom, âge, guilde ou numéro" list="carte-noms" clearable hide-details density="compact" />
-          <datalist id="carte-noms"><option v-for="n in noms" :key="n" :value="n" /></datalist>
+        <v-card class="card-outlined pa-3 reglages-carte">
+          <input v-model="recherche" type="search" class="champ large" placeholder="Nom, âge, guilde, numéro" aria-label="Chercher" autocomplete="off">
           <div v-if="trouves" class="trouves mt-2">
             <div class="text-body-small text-medium-emphasis mb-1">{{ fmt(trouves.length) }} trouvé{{ trouves.length > 1 ? 's' : '' }}{{ trouves.length > 30 ? ' (les 30 premiers)' : '' }}, du plus proche au plus loin {{ donnees?.moi ? 'de votre trõll' : 'du centre' }}</div>
             <button v-for="e in trouves.slice(0, 30)" :key="e.genre + e.id" type="button" class="trouve" @click="montre(e)">
@@ -26,12 +25,12 @@
             </button>
           </div>
 
-          <details ref="blocTrajet" class="mt-4" :open="!!(trajetDe || trajetVers)">
+          <details ref="blocTrajet" class="mt-3" :open="!!(trajetDe || trajetVers)">
             <summary class="section-title">Trajet</summary>
-            <TrajetPanel v-if="donnees" ref="panneau" v-model:depart="trajetDe" v-model:arrivee="trajetVers" class="mt-2" :moi="donnees.moi || null" :portails="donnees.portails" :terrain="leTerrain" @trajet="traceTrajet" />
+            <TrajetPanel v-if="donnees" ref="panneau" v-model:depart="trajetDe" v-model:arrivee="trajetVers" v-model:opts="trajetOpts" class="mt-2" :moi="donnees.moi || null" :portails="donnees.portails" :terrain="leTerrain" @trajet="traceTrajet" />
           </details>
 
-          <div class="d-flex align-center mt-4">
+          <div class="rang mt-3">
             <div class="section-title flex-grow-1">Diplomatie</div>
             <v-btn size="x-small" variant="text" :disabled="!donnees" @click="ouvreDiplo(null)">{{ donnees?.admin ? 'Modifier' : 'Voir la liste' }}</v-btn>
           </div>
@@ -43,34 +42,41 @@
             <div v-if="surveilles.length > 50" class="text-body-small text-medium-emphasis">et {{ fmt(surveilles.length - 50) }} autres sur la carte</div>
           </div>
 
-          <div class="section-title mt-4">Niveau des monstres</div>
-          <div class="d-flex ga-2 mt-1">
-            <v-text-field v-model="nivMin" type="number" min="0" label="De" hide-details density="compact" />
-            <v-text-field v-model="nivMax" type="number" min="0" label="à" hide-details density="compact" />
+          <div class="rang mt-3">
+            <span class="section-title flex-grow-1">Niveau</span>
+            <input v-model="nivMin" type="number" min="0" max="999" class="champ court" placeholder="min" aria-label="Niveau minimum des monstres">à
+            <input v-model="nivMax" type="number" min="0" max="999" class="champ court" placeholder="max" aria-label="Niveau maximum des monstres">
           </div>
-          <v-select v-model="familles" :items="toutesFamilles" multiple chips closable-chips label="Famille" hide-details density="compact" class="mt-3" />
-
-          <div class="section-title mt-4">Profondeur</div>
-          <v-range-slider v-model="n" :min="N_MIN" :max="0" :step="1" hide-details density="compact" color="primary" class="mx-1" :aria-label="'Profondeur'" />
-          <div class="d-flex align-center ga-1 flex-wrap">
-            <span class="text-body-small flex-grow-1">{{ toutN ? 'Toutes' : n[0] === n[1] ? `N ${n[0]}` : `N ${n[1]} à ${n[0]}` }}</span>
-            <v-btn size="x-small" variant="tonal" :disabled="toutN" @click="n = [N_MIN, 0]">Toutes</v-btn>
-            <v-btn v-if="donnees?.moi" size="x-small" variant="tonal" @click="n = [donnees.moi.n, donnees.moi.n]">Mon niveau</v-btn>
+          <div class="rang mt-2">
+            <span class="section-title">Famille</span>
+            <v-select v-model="familles" :items="toutesFamilles" multiple placeholder="Toutes" aria-label="Famille de monstres" persistent-placeholder hide-details density="compact" class="fin flex-grow-1">
+              <template #selection="{ item, index }"><span v-if="index === 0" class="text-truncate">{{ item }}<template v-if="familles.length > 1"> +{{ familles.length - 1 }}</template></span></template>
+            </v-select>
           </div>
 
-          <div class="section-title mt-4">Vu depuis moins de</div>
-          <v-btn-toggle v-model="jours" mandatory density="compact" variant="outlined" divided color="primary" class="mt-1">
-            <v-btn :value="1" size="small">24 h</v-btn><v-btn :value="7" size="small">7 jours</v-btn><v-btn :value="30" size="small">30 jours</v-btn>
-          </v-btn-toggle>
+          <div class="rang mt-3">
+            <span class="section-title">Profondeur</span>
+            <span class="flex-grow-1 valeur">{{ toutN ? 'toutes' : n[0] === n[1] ? `N ${n[0]}` : `N ${n[1]} à ${n[0]}` }}</span>
+            <v-btn v-if="!toutN" size="x-small" variant="text" @click="n = [N_MIN, 0]">Toutes</v-btn>
+            <v-btn v-if="donnees?.moi" size="x-small" variant="text" @click="n = [donnees.moi.n, donnees.moi.n]">Mon niveau</v-btn>
+          </div>
+          <v-range-slider v-model="n" :min="N_MIN" :max="0" :step="1" hide-details density="compact" color="primary" :thumb-size="14" :track-size="3" class="curseur" aria-label="Profondeur" />
 
-          <div class="d-flex align-center mt-4">
+          <div class="rang mt-1">
+            <span class="section-title flex-grow-1">Vu depuis</span>
+            <v-btn-toggle v-model="jours" mandatory variant="outlined" divided color="primary" class="durees">
+              <v-btn :value="1" size="x-small">24 h</v-btn><v-btn :value="7" size="x-small">7 j</v-btn><v-btn :value="30" size="x-small">30 j</v-btn>
+            </v-btn-toggle>
+          </div>
+
+          <div class="rang mt-3">
             <div class="section-title flex-grow-1">Afficher</div>
             <v-btn size="x-small" variant="text" @click="cats = CATEGORIES.map((c) => c.key)">Tout</v-btn>
             <v-btn size="x-small" variant="text" @click="cats = []">Rien</v-btn>
           </div>
           <label v-for="c in CATEGORIES" :key="c.key" class="categorie">
             <input v-model="cats" type="checkbox" :value="c.key" :style="{ accentColor: c.color }">
-            <span class="pastille" :class="{ hachures: c.danger }" :style="{ background: c.danger ? undefined : c.color }" />
+            <span class="pastille" :class="c.danger && 'hachures ' + c.key" :style="{ background: c.danger ? undefined : c.color }" />
             <span class="flex-grow-1">{{ c.label }}</span>
             <span class="compte">{{ fmt((comptes[c.key] || 0) + (c.key === 'danger' ? trous.size : 0)) }}</span>
           </label>
@@ -110,10 +116,10 @@
 <script setup>
 // Carte 2D de la coterie. La position, le zoom, la profondeur et la recherche sont dans l'adresse : le lien se partage.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 import { VBottomSheet } from 'vuetify/components'
-import { mdiCrosshairsGps, mdiImageOutline, mdiLinkVariant, mdiMagnify, mdiMapMarkerOffOutline, mdiRefresh, mdiTune } from '@mdi/js'
+import { mdiCrosshairsGps, mdiImageOutline, mdiLinkVariant, mdiMapMarkerOffOutline, mdiRefresh, mdiTune } from '@mdi/js'
 import CarteCanvas from '../components/CarteCanvas.vue'
 import CarteCase from '../components/CarteCase.vue'
 import DiplomatieDialog from '../components/DiplomatieDialog.vue'
@@ -123,7 +129,7 @@ import { getCarte, getCarteLieux } from '../lib/api'
 import { CAT, CATEGORIES, N_MIN, STATUTS, VUE_MAX, cle, diplomate, elementsCoterie, elementsLieux, filtre, parCase, trousDe } from '../lib/carte'
 import { allMemberCoteries, loadGroups } from '../lib/coteries'
 import { copyText, notify } from '../lib/notify'
-import { prefs } from '../lib/prefs'
+import { prefs, read } from '../lib/prefs'
 import { session } from '../lib/session'
 import { terrain } from '../lib/trajet'
 
@@ -137,14 +143,34 @@ const nombre = (v, d) => (v === undefined || v === null || v === '' || Number.is
 const q = route.query
 const coterieId = computed(() => (Number(route.params.id) > 0 ? Number(route.params.id) : null))
 const vue = ref({ x: nombre(q.x, 0), y: nombre(q.y, 0), z: Math.min(VUE_MAX, Math.max(8, nombre(q.z, VUE_MAX))) })
-const n = ref([nombre(q.n0, N_MIN), nombre(q.n1, 0)].sort((a, b) => a - b))
-const recherche = ref(q.q || '')
-const jours = ref([1, 7, 30].includes(Number(q.j)) ? Number(q.j) : 7)
-const nivMin = ref(q.niv0 ?? '')
-const nivMax = ref(q.niv1 ?? '')
-const familles = ref([])
-const cats = ref(prefs.carteCategories || CATEGORIES.filter((c) => !c.off).map((c) => c.key))
-watch(cats, (v) => { prefs.carteCategories = v })
+
+// --- Réglages --- Un lien (il a toujours un zoom) les porte tous : ce qu'il ne dit pas est au réglage d'origine.
+// Sans lien, on reprend ceux du dernier passage de ce trõll, les mêmes pour toutes ses coteries.
+const CLE = 'sciz.carte.' + session.user?.id
+const liste = (t) => t.split(',').filter(Boolean)
+const ORIGINE = { n: [N_MIN, 0], recherche: '', jours: 7, nivMin: '', nivMax: '', familles: [], cats: CATEGORIES.filter((c) => !c.off).map((c) => c.key), trajet: { de: true, portails: true, tgv: true, budget: '' } }
+const reglages = { ...ORIGINE, ...(q.z === undefined ? read(CLE, {}) : {
+  n: [nombre(q.n0, N_MIN), nombre(q.n1, 0)].sort((a, b) => a - b),
+  recherche: q.q || '',
+  jours: Number(q.j),
+  nivMin: q.niv0 ?? '',
+  nivMax: q.niv1 ?? '',
+  ...(q.f ? { familles: liste(q.f) } : {}),
+  ...(typeof q.c === 'string' ? { cats: liste(q.c) } : {}),
+  ...(typeof q.t === 'string' ? { trajet: { de: q.t.includes('d'), portails: q.t.includes('p'), tgv: q.t.includes('t'), budget: q.gg ?? '' } } : {}),
+}) }
+const n = ref(reglages.n)
+const recherche = ref(reglages.recherche)
+const jours = ref([1, 7, 30].includes(reglages.jours) ? reglages.jours : 7)
+const nivMin = ref(reglages.nivMin)
+const nivMax = ref(reglages.nivMax)
+const familles = ref(reglages.familles)
+const cats = ref(reglages.cats.filter((c) => CAT[c]))
+const trajetOpts = ref({ ...ORIGINE.trajet, ...reglages.trajet })
+// Enregistré seulement quand on change un réglage : ouvrir le lien d'un autre ne touche pas aux siens
+watch([n, recherche, jours, nivMin, nivMax, familles, cats, trajetOpts], () => {
+  localStorage.setItem(CLE, JSON.stringify({ n: n.value, recherche: recherche.value || '', jours: jours.value, nivMin: nivMin.value ?? '', nivMax: nivMax.value ?? '', familles: familles.value, cats: cats.value, trajet: trajetOpts.value }))
+}, { deep: true })
 
 // --- Données ---
 const donnees = shallowRef(null)
@@ -209,7 +235,6 @@ const comptes = computed(() => {
   return out
 })
 const trous = computed(() => trousDe(lieux.value.trous, n.value))
-const noms = computed(() => [...new Set(elements.value.filter((e) => e.genre === 'monstres' || e.genre === 'trolls').map((e) => e.nom))].sort((a, b) => a.localeCompare(b)))
 const toutesFamilles = computed(() => [...new Set(elements.value.map((e) => e.famille).filter(Boolean))].sort())
 const trouves = computed(() => {
   const c = criteres.value
@@ -324,8 +349,15 @@ function adresse () {
   const o = { x: Math.round(vue.value.x), y: Math.round(vue.value.y), z: Math.round(vue.value.z) }
   if (!toutN.value) { o.n0 = n.value[0]; o.n1 = n.value[1] }
   if (recherche.value) o.q = recherche.value
+  if (familles.value.length) o.f = familles.value.join(',')
+  if (String([...cats.value].sort()) !== String([...ORIGINE.cats].sort())) o.c = cats.value.join(',')
   if (trajetDe.value) o.de = trajetDe.value
   if (trajetVers.value) o.vers = trajetVers.value
+  if (trajetDe.value || trajetVers.value) {
+    const t = trajetOpts.value
+    o.t = (t.de ? 'd' : '') + (t.portails ? 'p' : '') + (t.tgv ? 't' : '')
+    if (t.budget) o.gg = t.budget
+  }
   if (jours.value !== 7) o.j = jours.value
   if (nivMin.value !== '' && nivMin.value !== null) o.niv0 = nivMin.value
   if (nivMax.value !== '' && nivMax.value !== null) o.niv1 = nivMax.value
@@ -333,10 +365,11 @@ function adresse () {
 }
 const lien = () => location.origin + router.resolve(adresse()).href
 let attente = null
-watch([vue, n, recherche, jours, nivMin, nivMax, trajetDe, trajetVers], () => {
+watch([vue, n, recherche, jours, nivMin, nivMax, familles, cats, trajetOpts, trajetDe, trajetVers], () => {
   clearTimeout(attente)
   attente = setTimeout(() => router.replace(adresse()), 400)
-})
+}, { deep: true })
+onBeforeRouteLeave(() => clearTimeout(attente)) // sinon la mise à jour de l'adresse annulerait le départ vers une autre page
 onBeforeUnmount(() => { clearTimeout(attente); tour++ })
 </script>
 
@@ -344,22 +377,36 @@ onBeforeUnmount(() => { clearTimeout(attente); tour++ })
 .page.vue-carte { max-width: none; }
 .head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 20px; }
 .head-select { flex: 0 1 340px; }
-.plan { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 16px; align-items: start; }
+.plan { display: grid; grid-template-columns: 262px minmax(0, 1fr); gap: 16px; align-items: start; }
 /* block : dans le tiroir mobile, la carte est une colonne flex qui écrasait son contenu */
 .reglages-carte { display: block; max-height: calc(100vh - 150px); overflow-y: auto; }
 .barre { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
 .aller { display: flex; align-items: center; }
-.aller input { width: 84px; padding: 4px 8px; font-size: 0.84rem; border: thin solid rgba(var(--v-border-color), 0.4); border-radius: 8px; }
+.aller input { width: 84px; padding: 4px 8px; font-size: 0.84rem; border: thin solid rgba(var(--v-border-color), 0.4); border-radius: 8px; color: inherit; background: transparent; }
 .toile { position: relative; height: max(420px, calc(100vh - 245px)); }
 .detail { position: absolute; top: 34px; right: 12px; width: 320px; max-height: calc(100% - 130px); overflow-y: auto; z-index: 3; }
 .detail-mobile { max-height: 70vh; overflow-y: auto; }
 details summary { cursor: pointer; }
-.categorie { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 0.88rem; cursor: pointer; }
+.rang { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; }
+.valeur { font-weight: 600; }
+.reglages-carte :deep(.champ) { min-width: 0; height: 28px; padding: 0 8px; font-size: 0.82rem; color: inherit; background: transparent; border: thin solid rgba(var(--v-border-color), 0.4); border-radius: 7px; }
+.reglages-carte :deep(.champ:focus-visible) { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: -1px; }
+.champ.large { width: 100%; }
+.champ.court { width: 56px; padding-right: 2px; }
+.fin { min-width: 0; --v-input-control-height: 28px; }
+.fin :deep(.v-field) { font-size: 0.82rem; border-radius: 7px; --v-field-padding-start: 8px; --v-field-padding-end: 4px; }
+.fin :deep(.v-field__input) { min-height: 28px; padding: 0 0 0 8px; flex-wrap: nowrap; align-items: center; }
+.fin :deep(.v-field__input input) { align-self: center; padding: 0; }
+.fin :deep(.v-field__append-inner) { padding-top: 0; align-items: center; }
+.curseur { margin-inline: 4px; --v-input-control-height: 24px; }
+.durees { height: 24px; }
+.categorie { display: flex; align-items: center; gap: 8px; padding: 2px 0; font-size: 0.82rem; line-height: 1.3; cursor: pointer; }
 .pastille { flex: 0 0 12px; height: 12px; border-radius: 99px; }
 .pastille.hachures { border-radius: 3px; background: repeating-linear-gradient(135deg, rgba(214, 40, 40, 0.9) 0 2px, rgba(214, 40, 40, 0.2) 2px 5px); }
+.pastille.hachures.pieges { background: repeating-linear-gradient(45deg, #e8590c 0 1.5px, transparent 1.5px 4px), repeating-linear-gradient(135deg, #e8590c 0 1.5px, rgba(232, 89, 12, 0.2) 1.5px 4px); }
 .compte { font-size: 0.78rem; opacity: 0.65; font-variant-numeric: tabular-nums; }
-.trouves { max-height: 190px; overflow-y: auto; }
-.trouve { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px; font-size: 0.82rem; text-align: left; border: 0; border-radius: 6px; background: none; color: inherit; }
+.trouves { max-height: 122px; overflow-y: auto; }
+.trouve { display: flex; align-items: center; gap: 8px; width: 100%; padding: 2px 4px; font-size: 0.8rem; text-align: left; border: 0; border-radius: 6px; background: none; color: inherit; }
 .trouve:hover, .trouve:focus-visible { background: rgba(var(--v-theme-on-surface), 0.06); }
 .marque { flex: 0 0 11px; height: 11px; border: 2.5px solid; border-radius: 99px; }
 .marque.surveille { border-style: dashed; }

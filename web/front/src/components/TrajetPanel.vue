@@ -1,17 +1,15 @@
 <template>
   <div>
-    <form class="d-flex flex-column ga-2" @submit.prevent="calcule">
-      <v-text-field v-model="depart" label="Départ" placeholder="X / Y / N" hide-details density="compact" maxlength="20">
-        <template v-if="moi" #append-inner><v-btn size="x-small" variant="tonal" @click="depart = texte(moi)">Mon trõll</v-btn></template>
-      </v-text-field>
-      <v-text-field v-model="arrivee" label="Arrivée" placeholder="X / Y / N" hide-details density="compact" maxlength="20" />
-      <label class="option"><input v-model="opts.de" type="checkbox"> Avec Déplacement Éclair</label>
-      <label class="option"><input v-model="opts.portails" type="checkbox"> Portails de la coterie ({{ portails.length }})</label>
-      <label class="option"><input v-model="opts.tgv" type="checkbox"> T.G.V.</label>
-      <v-text-field v-if="opts.tgv" v-model="budget" type="number" min="0" label="Budget maximum (GG)" hide-details density="compact" clearable />
+    <form class="formulaire" @submit.prevent="calcule">
+      <label class="rang"><span class="quoi">Départ</span><input v-model="depart" class="champ" placeholder="X / Y / N" maxlength="20"><v-btn v-if="moi" size="x-small" variant="tonal" @click.prevent="depart = texte(moi)">Moi</v-btn></label>
+      <label class="rang"><span class="quoi">Arrivée</span><input v-model="arrivee" class="champ" placeholder="X / Y / N" maxlength="20"></label>
+      <label class="rang option"><input v-model="opts.de" type="checkbox"> Avec Déplacement Éclair</label>
+      <label class="rang option"><input v-model="opts.portails" type="checkbox"> Portails de la coterie ({{ portails.length }})</label>
+      <div class="rang"><label class="rang option flex-grow-1"><input v-model="opts.tgv" type="checkbox"> T.G.V.</label>
+        <label v-if="opts.tgv" class="rang">max <input v-model="opts.budget" type="number" min="0" class="champ budget" aria-label="Budget maximum en GG"> GG</label></div>
       <div class="d-flex ga-2">
-        <v-btn type="submit" color="primary" variant="flat" size="small" :loading="calcul" class="flex-grow-1">Calculer</v-btn>
-        <v-btn v-if="resultats || depart || arrivee" size="small" variant="tonal" @click="efface">Effacer</v-btn>
+        <v-btn type="submit" color="primary" variant="flat" size="x-small" height="26" :loading="calcul" class="flex-grow-1">Calculer</v-btn>
+        <v-btn v-if="resultats || depart || arrivee" size="x-small" height="26" variant="tonal" @click="efface">Effacer</v-btn>
       </div>
     </form>
 
@@ -44,7 +42,6 @@
 import { nextTick, ref, watch } from 'vue'
 import { getCarteStations } from '../lib/api'
 import { notify } from '../lib/notify'
-import { prefs } from '../lib/prefs'
 import { trajets } from '../lib/trajet'
 
 const props = defineProps({
@@ -57,8 +54,7 @@ const arrivee = defineModel('arrivee', { type: String, required: true })
 const emit = defineEmits(['trajet'])
 
 const QUOI = { arrivee: 'l\'arrivée', tgv: 'la station', portail: 'le portail' }
-const opts = prefs.trajet
-const budget = ref('')
+const opts = defineModel('opts', { type: Object, required: true }) // { de, portails, tgv, budget }
 const resultats = ref(null)
 const choisi = ref(0)
 const calcul = ref(false)
@@ -79,16 +75,16 @@ async function calcule () {
   try { a = lit(depart.value, 'Départ'); b = lit(arrivee.value, 'Arrivée') } catch (e) { return notify.error(e.message) }
   calcul.value = true
   try {
-    if (opts.tgv && !stations) {
+    if (opts.value.tgv && !stations) {
       try {
         stations = (await getCarteStations()).map(([id, x, y, n, prix, facteur, nom]) => ({ id, x, y, n, prix, facteur, nom }))
       } catch (e) { notify.error('T.G.V. ignorés : ' + e.message) }
     }
     await nextTick(); await new Promise((r) => setTimeout(r, 30)) // laisse le bouton montrer qu'il travaille
-    const max = budget.value === '' || budget.value === null ? null : Number(budget.value)
+    const max = opts.value.budget ? Number(opts.value.budget) : null
     resultats.value = trajets(a, b, {
-      de: opts.de, terrain: props.terrain(), stations: opts.tgv ? stations || [] : [], budget: max,
-      portails: opts.portails ? props.portails.map((p) => ({ entree: { x: p.x, y: p.y, n: p.n }, sortie: { x: p.xd, y: p.yd, n: p.nd } })) : [],
+      de: opts.value.de, terrain: props.terrain(), stations: opts.value.tgv ? stations || [] : [], budget: max,
+      portails: opts.value.portails ? props.portails.map((p) => ({ entree: { x: p.x, y: p.y, n: p.n }, sortie: { x: p.xd, y: p.yd, n: p.nd } })) : [],
     })
     choisi.value = 0
     montre(true)
@@ -101,13 +97,18 @@ defineExpose({ calcule })
 </script>
 
 <style scoped>
-.option { display: flex; align-items: center; gap: 8px; font-size: 0.86rem; cursor: pointer; }
+.formulaire { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
+.rang { display: flex; align-items: center; gap: 6px; font-size: 0.82rem; }
+.quoi { flex: 0 0 46px; }
+.rang > .champ { flex: 1 1 0; }
+.rang > .budget { flex: 0 0 74px; padding-right: 2px; }
+.option { cursor: pointer; }
 .option input, .resultat input { accent-color: rgb(var(--v-theme-primary)); }
-.resultat { display: flex; align-items: center; gap: 8px; padding: 5px 8px; font-size: 0.88rem; border-radius: 8px; cursor: pointer; }
+.resultat { display: flex; align-items: center; gap: 8px; padding: 3px 6px; font-size: 0.82rem; border-radius: 7px; cursor: pointer; }
 .resultat.choisi { background: rgba(var(--v-theme-primary), 0.1); }
 .resultat .note { margin-left: auto; }
-.etapes { margin: 10px 0 8px; padding-left: 20px; font-size: 0.84rem; }
-.etapes li { padding: 3px 0; overflow-wrap: anywhere; }
+.etapes { margin: 6px 0; padding-left: 18px; font-size: 0.8rem; }
+.etapes li { padding: 2px 0; overflow-wrap: anywhere; }
 .note { font-size: 0.75rem; opacity: 0.7; }
 .etapes .note { margin-left: 6px; }
 </style>

@@ -134,13 +134,18 @@ watch([() => props.cases, () => props.trous, () => props.choix, () => props.moi,
 
 const opacite = (vu) => (vu < 1440 ? 1 : vu < 10080 ? 0.6 : 0.4)
 
-function hachure (g, x, y, t) {
+// Trou, puits, geyser : traits rouges montants. Piège : quadrillage orange
+function hachure (g, x, y, t, genre) {
+  const piege = genre === 'pieges'
   g.save()
   g.beginPath(); g.rect(x, y, t, t); g.clip()
-  g.fillStyle = 'rgba(214, 40, 40, 0.16)'; g.fillRect(x, y, t, t)
-  g.strokeStyle = 'rgba(214, 40, 40, 0.75)'; g.lineWidth = Math.max(1, t / 14)
+  g.globalAlpha = 0.18; g.fillStyle = CAT[genre].color; g.fillRect(x, y, t, t)
+  g.globalAlpha = 0.8; g.strokeStyle = CAT[genre].color; g.lineWidth = Math.max(1, t / (piege ? 20 : 14))
   g.beginPath()
-  for (let d = -t; d < t; d += Math.max(4, t / 3)) { g.moveTo(x + d, y + t); g.lineTo(x + d + t, y) }
+  for (let d = -t; d < t; d += Math.max(4, t / 3)) {
+    g.moveTo(x + d, y + t); g.lineTo(x + d + t, y)
+    if (piege) { g.moveTo(x + d, y); g.lineTo(x + d + t, y + t) }
+  }
   g.stroke()
   g.restore()
 }
@@ -178,10 +183,10 @@ function peint () {
   const dedans = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1
   for (const k of props.trous.keys()) {
     const x = Math.round(k / 10000); const y = k - x * 10000
-    if (dedans(x, y)) hachure(g, X(x), Y(y), t)
+    if (dedans(x, y)) hachure(g, X(x), Y(y), t, 'danger')
   }
   const visibles = [...props.cases.values()].filter((v) => dedans(v.x, v.y))
-  for (const v of visibles) if (v.danger && !props.trous.has(cle(v.x, v.y))) hachure(g, X(v.x), Y(v.y), t)
+  for (const v of visibles) if (v.danger === 'pieges' || (v.danger && !props.trous.has(cle(v.x, v.y)))) hachure(g, X(v.x), Y(v.y), t, v.danger)
 
   g.textAlign = 'center'; g.textBaseline = 'middle'
   for (const v of visibles) {

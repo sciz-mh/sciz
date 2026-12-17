@@ -29,8 +29,10 @@ BORD = 120   # au-delà : arènes et autres lieux hors du Hall
 VUS = {'trolls': ('being_troll_private', 'troll_id'), 'monstres': ('being_mob_private', 'mob_id'),
        'tresors': ('tresor_private', 'tresor_id'), 'champignons': ('champi_private', 'champi_id')}
 SUIVANT = re.compile(r'apprivois|^familier\b|nâ-hàniym|^gowap express', re.I)
-GENRES_LIEUX = (('danger', re.compile(r'^(Puits|Geyser|Gouffre|Fissure|Fosse)\b')), ('nid', re.compile(r'^(Nid|Couvoir|Cocon|Terrier)$')),
-                ('taniere', re.compile(r'^(Grande )?Tanière\b')), ('portail', re.compile(r'^(Portail|Téléporteur)\b')))
+# Repaires : les lieux où la moitié au moins des monstres présents sont des nouveau-nés (10 à 20 % ailleurs), mesuré sur 28 000 monstres
+GENRES_LIEUX = (('danger', re.compile(r'^(Puits|Geyser|Gouffre|Fissure|Fosse)\b')),
+                ('repaire', re.compile(r"^(Nid|Couvoir|Cocon|Terrier)\b|^(Portail Démoniaque|Porte d'Outre-Monde|Nexus |Pentacle d'Invocation)")),
+                ('transport', re.compile(r'^(Portail|Sortie de Portail|Téléporteur)\b')))
 
 
 _cache = {}
@@ -42,9 +44,7 @@ def _garde(cle, duree, calcul):
     return _cache[cle][1]
 
 
-def genre_lieu(type_, nom):
-    if type_ == 'Portail':
-        return 'portail'
+def genre_lieu(nom):
     return next((g for g, motif in GENRES_LIEUX if motif.search(nom or '')), 'lieu')
 
 
@@ -52,14 +52,15 @@ def lieux():
     """Lieux vus depuis 30 jours : {'noms': […], 'genres': […], 'lieux': [[id, nom, genre, x, y, n]], 'trous': [[x, y, fond]]}"""
     def calcul():
         noms, genres, out, trous = {}, {}, [], {}
-        for i, type_, nom, x, y, n in sg.db.session.execute(text(
-                "select id, type, nom, pos_x, pos_y, pos_n from sciz.lieu where destroyed is not true and type <> 'Piège' and nom not like 'Piège%' "
+        toutes = gares()
+        for i, nom, x, y, n in sg.db.session.execute(text(
+                "select id, nom, pos_x, pos_y, pos_n from sciz.lieu where destroyed is not true and type <> 'Piège' and nom not like 'Piège%' "
                 "and last_seen_at > now() - interval '30 days' and abs(pos_x) <= :b and abs(pos_y) <= :b and pos_n is not null"), {'b': BORD}):
             if (nom or '').startswith('Trou de Météorite'):   # 28 000 lieux, mais 306 puits verticaux qui partent tous de la surface
                 trous[x, y] = min(n, trous.get((x, y), 0))
                 continue
             nom = (nom or 'Lieu').strip()
-            out.append((i, noms.setdefault(nom, len(noms)), genres.setdefault(genre_lieu(type_, nom), len(genres)), x, y, n))
+            out.append((i, noms.setdefault(nom, len(noms)), genres.setdefault('transport' if i in toutes else genre_lieu(nom), len(genres)), x, y, n))
         return {'noms': list(noms), 'genres': list(genres), 'lieux': out, 'trous': [[x, y, n] for (x, y), n in trous.items()]}
     return _garde('lieux', 600, calcul)
 
@@ -76,6 +77,15 @@ def stations():
                 out.append([int(v) for v in m.groups()[:5]] + [float(m.group(6)), m.group(7).strip() or 'Station'])
         return out
     return _garde('stations', 6 * 3600, calcul)
+
+
+def gares():
+    """{id du lieu: station}, vide si MountyHall ne répond pas : les gares restent alors dans les autres lieux"""
+    try:
+        return {g[0]: g for g in stations()}
+    except requests.RequestException as e:
+        sg.logger.warning('Stations TGV indisponibles : %s' % e)
+        return {}
 
 
 def niveaux():
@@ -274,6 +284,9 @@ def fiche(coterie, genre, id_):
             if sien:
                 l = [('Destination', '%(xd)s / %(yd)s / %(nd)s' % sien), ('Créé le', _date(sien['creation'])), ('Créé par', sien['createur'])]
             l += [('Vient de', '%(x)s / %(y)s / %(n)s' % d) for d in siens if (d['xd'], d['yd'], d['nd']) == (p.pos_x, p.pos_y, p.pos_n)]
+        gare = gares().get(id_)
+        if gare:
+            l.append(('Gare T.G.V.', 'fermée au public' if gare[4] >= 20000 else 'prix public %s GG' % gare[4] if gare[4] else 'gratuite'))
         return _fiche('%s (%s)' % ((p.nom or 'Lieu').strip(), id_), l + [('Vu le', _date(p.last_seen_at))])
     return None
 
@@ -289,6 +302,6 @@ if __name__ == '__main__':   # python3 -m modules.carte
             (20, 1, 0, 0, -9, t(12), 'SV2'), (21, 1, 5, 5, -1, t(12), 'SV2'), (10, 4, 2, 2, -5, t(7), 'Combat')]
     r = dernieres(rows, {1: None, 3: t(7)})
     assert set(r) == {11, 20, 21} and r[11][1:] == (50, 1, -5, 2), r
-    assert [genre_lieu('Lieu', n) for n in ('Puits', 'Nid', 'Grande Tanière (9)', 'Forge', 'Geyser du Feu', 'Téléporteur')] == ['danger', 'nid', 'taniere', 'lieu', 'danger', 'portail']
+    assert [genre_lieu(n) for n in ('Puits', 'Nid', 'Grande Tanière (9)', 'Geyser du Feu', 'Téléporteur', 'Portail Démoniaque', 'Portail de Téléportation', "Porte d'Outre-Monde")] == ['danger', 'repaire', 'lieu', 'danger', 'transport', 'repaire', 'transport', 'repaire']
     assert SUIVANT.search('Gros Gowap Apprivoisé') and not SUIVANT.search('Gowap Sauvage') and fourchette((3, 3)) == '3' and fourchette((2, None), 'D6') == '2 à ?D6'
     print('OK')
