@@ -145,6 +145,11 @@ class Event(sg.sqlalchemybase):
         """Ajouté par Notifier.stringify en tête des caractéristiques, pour tout le mail"""
         return sortilege_texte(self.mail_body)
 
+    @property
+    def arret_course(self):
+        """Ajouté par Notifier.stringify après en_tete_caracs"""
+        return 'course arrêtée' if COURSE_FINIE.search(self.mail_body or '') else None
+
     def ligne_seule(self, being_id):
         """Dans l'historique de ce trõll ou monstre : afficher sa ligne à lui plutôt que le texte groupé du mail"""
         return False

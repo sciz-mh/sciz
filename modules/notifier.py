@@ -78,7 +78,7 @@ class Notifier:
         # Effet de zone ou bulle : une première ligne commune, puis les cibles (voir battleEvent.resume)
         o.voliere = json is None   # les intégrations passent leur format (format_for) : ni butin, ni trésors ébroués
         resume = getattr(o, 'resume', None) if regroupe else None
-        mort = getattr(o, 'en_tete_caracs', None) if regroupe and not getattr(o, 'doublon', False) else None
+        mort = ' ; '.join(filter(None, (getattr(o, 'en_tete_caracs', None), getattr(o, 'arret_course', None)))) if regroupe and not getattr(o, 'doublon', False) else None
         if resume is not None or mort:
             tete = self.stringify(resume if resume is not None else o, json, filters, regroupe=False)
             tete, butin, reste = tete.partition(' Butin : ')
