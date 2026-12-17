@@ -1,0 +1,497 @@
+<template>
+  <div class="page vue-carte">
+    <div class="head">
+      <div class="d-none d-md-block">
+        <h1 class="page-title">Carte</h1>
+        <div class="page-subtitle">{{ commune ? 'Les lieux et les monstres du Hall, pour tous et sans aucune donnée de coterie.' : 'Ce que voient les membres de la coterie, sur la carte du Hall.' }}</div>
+      </div>
+      <v-spacer class="d-none d-md-flex" />
+      <CoterieSelect :model-value="coterieId" commune class="head-select" @update:model-value="(id) => router.replace('/carte/' + (id === COMMUNE.id ? 'communautaire' : id))" />
+    </div>
+
+    <v-empty-state v-if="erreur && !donnees" :icon="mdiMapMarkerOffOutline" title="Carte indisponible" :text="erreur">
+      <template #actions><v-btn color="primary" @click="charge">Réessayer</v-btn></template>
+    </v-empty-state>
+
+    <div v-else class="plan">
+      <!-- Réglages : colonne sur grand écran, tiroir du bas sur mobile -->
+      <component :is="desktop ? 'aside' : VBottomSheet" v-bind="desktop ? { class: 'reglages' } : { modelValue: tiroir, scrollable: true, eager: true, 'onUpdate:modelValue': (v) => { tiroir = v } }">
+        <v-card class="card-outlined pa-3 reglages-carte">
+          <details open>
+            <summary class="section-title">Recherche<v-btn v-if="trouves" size="x-small" variant="text" class="efface" @click.prevent="effaceRecherche">Effacer</v-btn></summary>
+            <div class="rang mt-2">
+              <input v-model="recherche" type="search" class="champ large" placeholder="Nom, âge, guilde, numéro" aria-label="Chercher" autocomplete="off">
+              <v-btn size="x-small" height="28" variant="tonal" class="etou" :color="ou ? 'primary' : undefined" :aria-label="ou ? 'Au moins un des mots. Passer à : tous les mots' : 'Tous les mots. Passer à : au moins un des mots'" @click="ou = !ou">
+                {{ ou ? 'OU' : 'ET' }}<v-tooltip activator="parent">{{ ou ? 'OU : au moins un des mots' : 'ET : tous les mots' }}</v-tooltip>
+              </v-btn>
+            </div>
+            <div class="rang mt-2">
+              <span class="flex-grow-1">Niveau</span>
+              <input v-model="nivMin" type="number" min="0" max="999" class="champ court" placeholder="min" aria-label="Niveau minimum des monstres">à
+              <input v-model="nivMax" type="number" min="0" max="999" class="champ court" placeholder="max" aria-label="Niveau maximum des monstres">
+            </div>
+            <div class="rang mt-2">
+              <span>Famille</span>
+              <v-select v-model="familles" :items="toutesFamilles" multiple placeholder="Toutes" aria-label="Famille de monstres" persistent-placeholder hide-details density="compact" class="fin flex-grow-1">
+                <template #selection="{ item, index }"><span v-if="index === 0" class="text-truncate">{{ item }}<template v-if="familles.length > 1"> +{{ familles.length - 1 }}</template></span></template>
+              </v-select>
+            </div>
+            <div v-if="trouves" class="trouves mt-2">
+              <div class="text-body-small text-medium-emphasis mb-1">{{ fmt(trouves.length) }} trouvé{{ trouves.length > 1 ? 's' : '' }}{{ trouves.length > 30 ? ' (les 30 premiers)' : '' }}, du plus proche au plus loin {{ donnees?.moi ? 'de votre trõll' : 'du centre' }}</div>
+              <button v-for="e in trouves.slice(0, 30)" :key="e.genre + e.id" type="button" class="trouve" @click="montre(e)">
+                <span class="pastille" :style="{ background: couleurDe(e) }" /><span class="text-truncate flex-grow-1">{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template></span><span class="pos">{{ e.x }}/{{ e.y }}/{{ e.n }}</span>
+              </button>
+            </div>
+          </details>
+
+          <details ref="blocTrajet" class="mt-3" :open="!!(trajetDe || trajetVers)">
+            <summary class="section-title">Trajet</summary>
+            <TrajetPanel v-if="donnees" v-model:depart="trajetDe" v-model:arrivee="trajetVers" v-model:opts="trajetOpts" class="mt-2" :moi="donnees.moi || null" :terrain="leTerrain" :pret="pret" @trajet="traceTrajet" />
+          </details>
+
+          <template v-if="coterieId > 0">
+            <div class="rang mt-3">
+              <div class="section-title flex-grow-1">Diplomatie</div>
+              <v-btn size="x-small" variant="text" :disabled="!donnees" @click="ouvreDiplo(null)">{{ donnees?.admin ? 'Modifier' : 'Voir la liste' }}</v-btn>
+            </div>
+            <div v-if="donnees && !surveilles.length" class="text-body-small text-medium-emphasis">{{ donnees.diplomatie.length ? 'Personne de la liste n\'est en vue.' : 'Aucun ennemi, ami ou monstre à surveiller n\'est inscrit.' }}</div>
+            <div v-else-if="surveilles.length" class="trouves mt-1">
+              <button v-for="{ e, l } in surveilles.slice(0, 50)" :key="e.genre + e.id" type="button" class="trouve" @click="montre(e)">
+                <span class="marque" :style="{ borderColor: STATUTS[l.statut].color }" :class="l.statut" :title="STATUTS[l.statut].label" /><span class="text-truncate flex-grow-1">{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template></span><span class="pos">{{ e.x }}/{{ e.y }}/{{ e.n }}</span>
+              </button>
+              <div v-if="surveilles.length > 50" class="text-body-small text-medium-emphasis">et {{ fmt(surveilles.length - 50) }} autres sur la carte</div>
+            </div>
+          </template>
+
+          <div class="rang mt-3">
+            <span class="section-title">Profondeur</span>
+            <span class="flex-grow-1 valeur">{{ toutN ? 'toutes' : n[0] === n[1] ? `N ${n[0]}` : `N ${n[1]} à ${n[0]}` }}</span>
+            <v-btn v-if="!toutN" icon size="x-small" density="compact" variant="text" aria-label="Toutes les profondeurs" @click="n = [N_MIN, 0]"><v-icon :icon="mdiClose" /><v-tooltip activator="parent">Toutes les profondeurs</v-tooltip></v-btn>
+            <v-btn v-if="donnees?.moi" icon size="x-small" density="compact" variant="text" aria-label="5 niveaux autour de mon trõll" @click="n = [Math.max(N_MIN, donnees.moi.n - 5), Math.min(0, donnees.moi.n + 5)]"><v-icon :icon="mdiCrosshairsGps" /><v-tooltip activator="parent">5 niveaux autour de mon trõll</v-tooltip></v-btn>
+          </div>
+          <v-range-slider v-model="n" :min="N_MIN" :max="0" :step="1" hide-details density="compact" color="primary" :thumb-size="14" :track-size="3" class="curseur" aria-label="Profondeur" />
+
+          <div class="rang mt-1">
+            <span class="section-title flex-grow-1">Vu depuis</span>
+            <v-btn-toggle v-model="jours" mandatory variant="outlined" divided color="primary" class="durees">
+              <v-btn :value="1" size="x-small">24 h</v-btn><v-btn :value="7" size="x-small">7 j</v-btn><v-btn :value="30" size="x-small">30 j</v-btn>
+            </v-btn-toggle>
+          </div>
+
+          <div class="rang mt-3">
+            <div class="section-title flex-grow-1">Afficher</div>
+            <v-btn size="x-small" variant="text" @click="cats = CATEGORIES.map((c) => c.key)">Tout</v-btn>
+            <v-btn size="x-small" variant="text" @click="cats = []">Rien</v-btn>
+          </div>
+          <label v-for="c in categories" :key="c.key" class="categorie">
+            <input v-model="cats" type="checkbox" :value="c.key" :style="{ accentColor: c.color }">
+            <span class="pastille" :class="c.danger && 'hachures ' + c.key" :style="{ background: c.danger ? undefined : c.color }" />
+            <span class="flex-grow-1">{{ c.label }}<span v-if="c.key === 'trolls' && coterieId > 0" class="dont"><span class="pastille" :style="{ background: CAT.membres.color }" /> Coterie</span></span>
+            <span class="compte">{{ fmt((comptes[c.key] || 0) + (c.key === 'danger' ? trous.size : 0)) }}</span>
+          </label>
+        </v-card>
+      </component>
+
+      <div class="zone">
+        <div class="barre">
+          <v-btn v-if="!desktop" size="small" variant="tonal" :prepend-icon="mdiTune" @click="tiroir = true">Filtres</v-btn>
+          <v-btn v-if="donnees?.moi" size="small" variant="tonal" :prepend-icon="mdiCrosshairsGps" @click="surMoi">Mon trõll</v-btn>
+          <v-btn size="small" variant="tonal" @click="vue = { x: 0, y: 0, z: VUE_MAX }">0 / 0</v-btn>
+          <form class="aller" @submit.prevent="aller"><input v-model="saisie" aria-label="Aller à une position X / Y" placeholder="X / Y" maxlength="12"><v-btn size="small" variant="text" type="submit">Aller</v-btn></form>
+          <v-spacer />
+          <v-btn icon size="small" variant="text" aria-label="Actualiser" :loading="chargement" @click="charge"><v-icon :icon="mdiRefresh" /><v-tooltip activator="parent">Actualiser</v-tooltip></v-btn>
+          <v-btn icon size="small" variant="text" aria-label="Copier le lien de cette vue" @click="copyText(lien(), commune ? 'Lien copié : tout inscrit à SCIZ peut l\'ouvrir' : 'Lien copié : seuls les membres de la coterie peuvent l\'ouvrir')"><v-icon :icon="mdiLinkVariant" /><v-tooltip activator="parent">Copier le lien de cette vue</v-tooltip></v-btn>
+          <v-btn icon size="small" variant="text" aria-label="Copier l'image de la carte" @click="copieImage"><v-icon :icon="mdiImageOutline" /><v-tooltip activator="parent">Copier l'image</v-tooltip></v-btn>
+        </div>
+        <div ref="toile" class="toile">
+          <CarteCanvas ref="canvas" v-model:vue="vue" :cases="cases" :trous="cats.includes('danger') ? trous : VIDE" :moi="donnees?.moi || null" :marques="marques" :trajet="trajet" :choix="choix" class="fill-height" @choisir="choisir" @double="doubleClic" />
+          <v-card v-if="choix && desktop" class="card-outlined detail" :style="place" @pointerdown="saisit"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" @zoom="approche" /></v-card>
+        </div>
+        <div class="text-body-small text-medium-emphasis mt-2">
+          <template v-if="donnees && commune">Monstres vus par les inscrits, au jour près, chargés à {{ donnees.heure.slice(11, 16).replace(':', 'h') }}. Niveaux du bestiaire.</template>
+          <template v-else-if="donnees && !donnees.partagent">Aucun membre ne partage sa vue dans cette coterie : seuls les lieux sont affichés.</template>
+          <template v-else-if="donnees">{{ coterieId ? `Vue de ${donnees.partagent} membre${donnees.partagent > 1 ? 's' : ''}` : 'Vue de tous les inscrits' }}, chargée à {{ donnees.heure.slice(11, 16).replace(':', 'h') }}. Plus un élément est pâle, plus il a été vu il y a longtemps.</template>
+          <template v-else>Chargement de la carte…</template>
+        </div>
+      </div>
+    </div>
+
+    <v-bottom-sheet v-if="!desktop" :model-value="!!choix" scrollable @update:model-value="choix = null">
+      <v-card v-if="choix" class="detail-mobile"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" @zoom="approche" /></v-card>
+    </v-bottom-sheet>
+    <DiplomatieDialog v-if="donnees && coterieId > 0" v-model="diploOuverte" :coterie-id="coterieId" :lignes="donnees.diplomatie" :admin="donnees.admin" :depart="diploDepart" @change="(l) => { donnees = { ...donnees, diplomatie: l } }" />
+  </div>
+</template>
+
+<script setup>
+// Carte 2D de la coterie. La position, le zoom, la profondeur et la recherche sont dans l'adresse : le lien se partage.
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useDisplay } from 'vuetify'
+import { VBottomSheet } from 'vuetify/components'
+import { mdiClose, mdiCrosshairsGps, mdiImageOutline, mdiLinkVariant, mdiMapMarkerOffOutline, mdiRefresh, mdiTune } from '@mdi/js'
+import CarteCanvas from '../components/CarteCanvas.vue'
+import CarteCase from '../components/CarteCase.vue'
+import DiplomatieDialog from '../components/DiplomatieDialog.vue'
+import CoterieSelect from '../components/CoterieSelect.vue'
+import TrajetPanel from '../components/TrajetPanel.vue'
+import { getCarte, getCarteLieux } from '../lib/api'
+import { CAT, CATEGORIES, COMMUNES, N_MIN, STATUTS, VUE_DEPART, VUE_MAX, cle, couleurDe, diplomate, elementsCoterie, elementsLieux, filtre, lieuCommun, parCase, trousDe } from '../lib/carte'
+import { COMMUNE, allMemberCoteries, loadGroups } from '../lib/coteries'
+import { copyText, notify } from '../lib/notify'
+import { prefs, read } from '../lib/prefs'
+import { session } from '../lib/session'
+import { terrain } from '../lib/trajet'
+
+const VIDE = new Map()
+const route = useRoute()
+const router = useRouter()
+const { mdAndUp: desktop } = useDisplay()
+const fmt = (v) => v.toLocaleString('fr-FR')
+const nombre = (v, d) => (v === undefined || v === null || v === '' || Number.isNaN(Number(v)) ? d : Number(v))
+
+const q = route.query
+const coterieId = computed(() => (route.params.id === 'communautaire' ? COMMUNE.id : route.params.id ? Number(route.params.id) : null))
+const commune = computed(() => coterieId.value === COMMUNE.id)
+const vue = ref({ x: nombre(q.x, 0), y: nombre(q.y, 0), z: Math.min(VUE_MAX, Math.max(8, nombre(q.z, VUE_DEPART))) })
+
+// --- Réglages --- Un lien (il a toujours un zoom) les porte tous : ce qu'il ne dit pas est au réglage d'origine.
+// Sans lien, on reprend ceux du dernier passage de ce trõll, les mêmes pour toutes ses coteries.
+const CLE = 'sciz.carte.' + session.user?.id
+const liste = (t) => t.split(',').filter(Boolean)
+const ORIGINE = { n: [N_MIN, 0], recherche: '', ou: false, jours: 7, nivMin: '', nivMax: '', familles: [], cats: CATEGORIES.filter((c) => !c.off).map((c) => c.key), trajet: { de: true, tgv: true, budget: '' } }
+// Une catégorie ajoutée depuis le dernier passage prend son réglage d'origine (la première fut « uniques »)
+const gardes = () => {
+  const r = read(CLE, {})
+  const connues = r.connues || CATEGORIES.map((c) => c.key).filter((k) => k !== 'uniques')
+  return r.cats ? { ...r, cats: [...r.cats, ...ORIGINE.cats.filter((k) => !connues.includes(k))] } : r
+}
+const reglages = { ...ORIGINE, ...(q.z === undefined ? gardes() : {
+  n: [nombre(q.n0, N_MIN), nombre(q.n1, 0)].sort((a, b) => a - b),
+  recherche: q.q || '',
+  ou: q.ou === '1',
+  jours: Number(q.j),
+  nivMin: q.niv0 ?? '',
+  nivMax: q.niv1 ?? '',
+  ...(q.f ? { familles: liste(q.f) } : {}),
+  ...(typeof q.c === 'string' ? { cats: liste(q.c) } : {}),
+  ...(typeof q.t === 'string' ? { trajet: { de: q.t.includes('d'), tgv: q.t.includes('t'), budget: q.gg ?? '' } } : {}),
+}) }
+const n = ref(reglages.n)
+const recherche = ref(reglages.recherche)
+const ou = ref(reglages.ou)
+const jours = ref([1, 7, 30].includes(reglages.jours) ? reglages.jours : 7)
+const nivMin = ref(reglages.nivMin)
+const nivMax = ref(reglages.nivMax)
+const familles = ref(reglages.familles)
+const cats = ref(reglages.cats.filter((c) => CAT[c]))
+const trajetOpts = ref({ ...ORIGINE.trajet, ...reglages.trajet })
+// Enregistré seulement quand on change un réglage : ouvrir le lien d'un autre ne touche pas aux siens
+watch([n, recherche, ou, jours, nivMin, nivMax, familles, cats, trajetOpts], () => {
+  localStorage.setItem(CLE, JSON.stringify({ n: n.value, recherche: recherche.value || '', ou: ou.value, jours: jours.value, nivMin: nivMin.value ?? '', nivMax: nivMax.value ?? '', familles: familles.value, cats: cats.value, connues: CATEGORIES.map((c) => c.key), trajet: trajetOpts.value }))
+}, { deep: true })
+
+// --- Données ---
+const donnees = shallowRef(null)
+const elements = shallowRef([])
+const lieux = shallowRef({ els: [], trous: [] })
+const erreur = ref('')
+const chargement = ref(false)
+let tour = 0
+let centrer = q.x === undefined && q.y === undefined // sans position dans l'adresse : sur son trõll, sinon 0 / 0
+async function charge () {
+  if (coterieId.value === null) return
+  const moi = ++tour
+  chargement.value = true
+  erreur.value = ''
+  try {
+    const d = await getCarte(coterieId.value, jours.value)
+    if (moi !== tour) return
+    donnees.value = d
+    elements.value = elementsCoterie(d)
+    if (centrer && d.moi && !vue.value.x && !vue.value.y) surMoi()
+    centrer = false
+  } catch (e) {
+    if (moi !== tour) return
+    erreur.value = e.status === 401 ? 'Cette carte est réservée aux membres de la coterie.' : e.message
+    if (donnees.value) notify.error(erreur.value)
+  } finally {
+    if (moi === tour) chargement.value = false
+  }
+}
+watch(coterieId, (id) => {
+  if (id === null) { choix.value = null; if (route.name === 'carte') parDefaut(); return } // null aussi quand on quitte la page
+  donnees.value = null; elements.value = []; choix.value = null; trajet.value = null
+  if (allMemberCoteries().some((c) => c.id === id)) prefs.coterieId = id
+  charge()
+})
+watch(jours, charge)
+
+onMounted(async () => {
+  getCarteLieux().then((d) => { lieux.value = { els: elementsLieux(d), trous: d.trous } }).catch((e) => notify.error('Lieux indisponibles : ' + e.message)).finally(() => { lieuxFinis.value = true })
+  try { await loadGroups() } catch (e) { if (coterieId.value === null) { erreur.value = e.message; return } }
+  if (coterieId.value !== null) charge()
+  else parDefaut()
+})
+// Adresse sans coterie (menu) : la dernière consultée
+function parDefaut () {
+  const liste = allMemberCoteries()
+  const id = (liste.find((c) => c.id === prefs.coterieId) || liste[0])?.id
+  if (id !== undefined) router.replace({ path: '/carte/' + id, query: route.query })
+  else erreur.value = 'Vous n\'êtes membre d\'aucune coterie.'
+}
+
+// --- Filtres ---
+const tous = computed(() => elements.value.concat(commune.value ? lieux.value.els.filter(lieuCommun) : lieux.value.els))
+const categories = computed(() => (commune.value ? CATEGORIES.filter((c) => COMMUNES.includes(c.key)).map((c) => (c.key === 'portails' ? { ...c, label: 'Gares T.G.V., téléporteurs' } : c)) : CATEGORIES))
+const toutN = computed(() => n.value[0] <= N_MIN && n.value[1] >= 0)
+const criteres = computed(() => ({ n: n.value, recherche: recherche.value || '', ou: ou.value, nivMin: nombre(nivMin.value, null), nivMax: nombre(nivMax.value, null), familles: familles.value }))
+const filtres = computed(() => tous.value.filter(filtre({ ...criteres.value, cats: new Set(cats.value) })))
+// Mon trõll reste sur la carte quels que soient les filtres, sans entrer pour autant dans les résultats de recherche
+const affiches = computed(() => {
+  const moi = elements.value.find((e) => e.genre === 'trolls' && e.id === session.user?.id)
+  return moi && !filtres.value.includes(moi) ? [...filtres.value, moi] : filtres.value
+})
+const cases = computed(() => parCase(affiches.value))
+const comptes = computed(() => {
+  const garde = filtre({ ...criteres.value, cats: new Set(CATEGORIES.map((c) => c.key)) })
+  const out = {}
+  for (const e of tous.value) if (garde(e)) out[e.cat] = (out[e.cat] || 0) + 1
+  return out
+})
+const trous = computed(() => trousDe(lieux.value.trous, n.value))
+const toutesFamilles = computed(() => [...new Set(elements.value.map((e) => e.famille).filter(Boolean))].sort())
+const trouves = computed(() => {
+  const c = criteres.value
+  if (!c.recherche.trim() && c.nivMin === null && c.nivMax === null && !c.familles.length) return null
+  const loin = distance()
+  const l = c.recherche.trim() ? filtres.value : filtres.value.filter((e) => ['monstres', 'uniques'].includes(e.cat))
+  return [...l].sort((a, b) => loin(a) - loin(b))
+})
+
+// Distance depuis son propre trõll, sinon depuis le centre de la carte
+function distance () {
+  const moi = donnees.value?.moi
+  const o = moi || vue.value
+  return (e) => Math.max(Math.abs(e.x - o.x), Math.abs(e.y - o.y)) + (moi ? Math.abs(e.n - moi.n) : 0)
+}
+
+// --- Diplomatie --- la liste montre tous ceux en vue, quels que soient les filtres ; la carte, ceux qui les passent
+const diplo = computed(() => diplomate(donnees.value?.diplomatie || []))
+const surveilles = computed(() => {
+  if (!donnees.value?.diplomatie.length) return []
+  const loin = distance()
+  return elements.value.map((e) => ({ e, l: diplo.value(e) })).filter((s) => s.l).sort((a, b) => STATUTS[a.l.statut].rang - STATUTS[b.l.statut].rang || loin(a.e) - loin(b.e))
+})
+const marques = computed(() => {
+  const out = new Map()
+  if (!surveilles.value.length) return out
+  const visibles = new Set(filtres.value)
+  for (const { e, l } of surveilles.value) if (visibles.has(e) && !out.has(cle(e.x, e.y))) out.set(cle(e.x, e.y), l.statut) // le plus urgent de la case
+  return out
+})
+const diploOuverte = ref(false)
+const diploDepart = ref(null)
+function ouvreDiplo (depart) { diploDepart.value = depart; diploOuverte.value = true }
+
+// --- Trajet ---
+const trajetDe = ref(q.de || '')
+const trajetVers = ref(q.vers || '')
+const trajet = shallowRef(null)
+const blocTrajet = ref(null)
+// Tout ce que la coterie connaît compte, même caché par les filtres ; au-delà d'un jour, on ne sait plus si la case est occupée
+const leTerrain = () => terrain(elements.value.filter((e) => ['trolls', 'monstres'].includes(e.genre) && e.vu < 1440 && e.id !== session.user?.id),
+  tous.value.filter((e) => CAT[e.cat].danger), lieux.value.trous)
+function traceTrajet (t, cadre) {
+  trajet.value = t
+  const origine = pose
+  if (t || cadre) pose = ''
+  if (!t && cadre && origine === 'double') notify.info('Aucun chemin trouvé')
+  if (!t?.etapes.length || origine === 'double' || !(cadre || origine)) return // double clic : les cases sont sous les yeux, la carte ne bouge pas
+  const p = t.etapes.flatMap((e) => [e.de, e.a])
+  const [x0, x1, y0, y1] = [Math.min(...p.map((e) => e.x)), Math.max(...p.map((e) => e.x)), Math.min(...p.map((e) => e.y)), Math.max(...p.map((e) => e.y))]
+  vue.value = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: Math.min(VUE_MAX, Math.max(14, 1.1 * Math.max(x1 - x0, y1 - y0) + 4)) }
+  if (origine) tiroir.value = false // choisi sur la carte : on y revient
+}
+let pose = '' // trajet complété depuis la carte : 'fenetre' de la case ou 'double' clic
+let dernier = ''
+function remplit (bout, p) {
+  dernier = bout
+  ;(bout === 'depart' ? trajetDe : trajetVers).value = `${p.x} / ${p.y} / ${p.n || 0}`
+  if (bout === 'arrivee' && !trajetDe.value && donnees.value?.moi) trajetDe.value = `${donnees.value.moi.x} / ${donnees.value.moi.y} / ${donnees.value.moi.n}`
+  choix.value = null
+  return !!(trajetDe.value && trajetVers.value)
+}
+// Double clic : l'arrivée, puis le départ, puis l'arrivée…
+function doubleClic (c) {
+  const bout = trajetVers.value && dernier === 'arrivee' ? 'depart' : 'arrivee'
+  pose = remplit(bout, { ...c, n: cases.value.get(cle(c.x, c.y))?.els[0]?.n ?? fond.value }) ? 'double' : ''
+  if (!pose) notify.info('Arrivée choisie. Double-cliquez sur une autre case pour le départ.')
+}
+async function poseTrajet (bout, p) {
+  pose = remplit(bout, p) ? 'fenetre' : ''
+  tiroir.value = true
+  await new Promise((r) => setTimeout(r, 60)) // le tiroir mobile se monte
+  if (blocTrajet.value) blocTrajet.value.open = true
+}
+const lieuxFinis = ref(false) // chargés, ou en erreur
+const pret = computed(() => !!donnees.value && lieuxFinis.value)
+
+// --- Case ou tas choisi ---
+const PRES = computed(() => (desktop.value ? 22 : 14)) // assez près pour voir chaque case
+const surMoi = () => { vue.value = { x: donnees.value.moi.x, y: donnees.value.moi.y, z: Math.min(vue.value.z, PRES.value) } }
+function approche () {
+  const l = detail.value.els
+  const [x0, x1, y0, y1] = [Math.min(...l.map((e) => e.x)), Math.max(...l.map((e) => e.x)), Math.min(...l.map((e) => e.y)), Math.max(...l.map((e) => e.y))]
+  vue.value = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: Math.min(vue.value.z / 1.5, Math.max(PRES.value, 1.1 * Math.max(x1 - x0, y1 - y0) + 3)) }
+  choix.value = null
+}
+const choix = ref(null)
+const choisir = (c) => { choix.value = c }
+const fond = computed(() => (n.value[0] === n.value[1] ? n.value[0] : donnees.value?.moi?.n ?? 0)) // profondeur proposée pour une case vide
+const detail = computed(() => {
+  const c = choix.value
+  if (c.cases) {
+    const cles = new Set(c.cases)
+    return { diplo: diplo.value, admin: !!donnees.value?.admin, coterieId: coterieId.value, choix: c, els: affiches.value.filter((e) => !CAT[e.cat].danger && cles.has(cle(e.x, e.y))) }
+  }
+  const k = cle(c.x, c.y)
+  return { diplo: diplo.value, admin: !!donnees.value?.admin, coterieId: coterieId.value, choix: choix.value, els: cases.value.get(k)?.els || [], trous: (cats.value.includes('danger') && trous.value.get(k)) || null, fond: fond.value }
+})
+function effaceRecherche () { recherche.value = ''; nivMin.value = ''; nivMax.value = ''; familles.value = [] }
+
+// Fenêtre de la case : on la tire par son en-tête, elle reste dans la carte et garde sa place d'une case à l'autre
+const toile = ref(null)
+const coin = ref(null)
+const place = computed(() => coin.value && { left: `min(${coin.value.x}px, calc(100% - 292px))`, top: `min(${coin.value.y}px, calc(100% - 140px))`, right: 'auto', maxHeight: `max(132px, calc(100% - ${coin.value.y + 8}px))` })
+function saisit (e) {
+  if (e.button || !e.target.closest('.tete') || e.target.closest('button, a, input')) return
+  e.preventDefault()
+  const carte = e.currentTarget
+  const [c, t] = [carte.getBoundingClientRect(), toile.value.getBoundingClientRect()]
+  const borne = (v, max) => Math.max(0, Math.min(v, max))
+  const bouge = (m) => { coin.value = { x: borne(c.left - t.left + m.clientX - e.clientX, t.width - c.width), y: borne(c.top - t.top + m.clientY - e.clientY, t.height - c.height - 8) } }
+  carte.setPointerCapture(e.pointerId)
+  carte.addEventListener('pointermove', bouge)
+  carte.addEventListener('lostpointercapture', () => carte.removeEventListener('pointermove', bouge), { once: true })
+}
+function montre (e) {
+  tiroir.value = false
+  if (!affiches.value.includes(e)) { // caché par les filtres : on les enlève pour le montrer
+    effaceRecherche(); n.value = [N_MIN, 0]
+    if (!cats.value.includes(e.cat)) cats.value = [...cats.value, e.cat]
+  }
+  vue.value = { x: e.x, y: e.y, z: Math.min(vue.value.z, PRES.value) }
+  choix.value = { x: e.x, y: e.y, element: e }
+}
+
+// --- Barre d'outils ---
+const tiroir = ref(false)
+const saisie = ref('')
+function aller () {
+  const m = saisie.value.match(/-?\d+/g)
+  if (!m || m.length < 2) return notify.error('Écrivez deux nombres, par exemple 12 / -34')
+  const [x, y] = m.map(Number)
+  vue.value = { ...vue.value, x, y }
+  choix.value = { x, y }
+}
+const canvas = ref(null)
+async function copieImage () {
+  const nom = allMemberCoteries().find((c) => c.id === coterieId.value)?.nom || (commune.value ? COMMUNE.nom : 'coterie')
+  const png = canvas.value.png(`SCIZ | ${nom} | centre ${Math.round(vue.value.x)} / ${Math.round(vue.value.y)} | ${toutN.value ? 'toutes profondeurs' : `N ${n.value[1]} à ${n.value[0]}`} | ${new Date().toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}`)
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]) // la promesse telle quelle : Safari l'exige
+    notify.success('Image copiée')
+  } catch {
+    // Navigateur sans copie d'image : on la télécharge
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(await png)
+    a.download = 'carte-sciz.png'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    notify.info('Copie impossible ici : image téléchargée')
+  }
+}
+
+// --- Adresse ---
+function adresse () {
+  const o = { x: Math.round(vue.value.x), y: Math.round(vue.value.y), z: Math.round(vue.value.z) }
+  if (!toutN.value) { o.n0 = n.value[0]; o.n1 = n.value[1] }
+  if (recherche.value) o.q = recherche.value
+  if (ou.value) o.ou = 1
+  if (familles.value.length) o.f = familles.value.join(',')
+  if (String([...cats.value].sort()) !== String([...ORIGINE.cats].sort())) o.c = cats.value.join(',')
+  if (trajetDe.value) o.de = trajetDe.value
+  if (trajetVers.value) o.vers = trajetVers.value
+  if (trajetDe.value || trajetVers.value) {
+    const t = trajetOpts.value
+    o.t = (t.de ? 'd' : '') + (t.tgv ? 't' : '')
+    if (t.budget) o.gg = t.budget
+  }
+  if (jours.value !== 7) o.j = jours.value
+  if (nivMin.value !== '' && nivMin.value !== null) o.niv0 = nivMin.value
+  if (nivMax.value !== '' && nivMax.value !== null) o.niv1 = nivMax.value
+  return { path: route.path, query: o }
+}
+const lien = () => location.origin + router.resolve(adresse()).href
+let attente = null
+watch([vue, n, recherche, ou, jours, nivMin, nivMax, familles, cats, trajetOpts, trajetDe, trajetVers], () => {
+  clearTimeout(attente)
+  attente = setTimeout(() => router.replace(adresse()), 400)
+}, { deep: true })
+onBeforeRouteLeave(() => clearTimeout(attente)) // sinon la mise à jour de l'adresse annulerait le départ vers une autre page
+onBeforeUnmount(() => { clearTimeout(attente); tour++ })
+</script>
+
+<style scoped>
+.page.vue-carte { max-width: none; }
+.head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 20px; }
+.head-select { flex: 0 1 340px; }
+.plan { display: grid; grid-template-columns: 262px minmax(0, 1fr); gap: 16px; align-items: start; }
+/* block : dans le tiroir mobile, la carte est une colonne flex qui écrasait son contenu */
+.reglages-carte { display: block; max-height: calc(100vh - 150px); overflow-y: auto; }
+.barre { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+.aller { display: flex; align-items: center; }
+.aller input { width: 84px; padding: 4px 8px; font-size: 0.84rem; border: thin solid rgba(var(--v-border-color), 0.4); border-radius: 8px; color: inherit; background: transparent; }
+.toile { position: relative; height: max(420px, calc(100vh - 245px)); }
+.detail { position: absolute; top: 34px; right: 12px; width: 280px; max-height: calc(100% - 130px); z-index: 3; }
+.detail, .detail-mobile { display: flex; flex-direction: column; }
+.detail :deep(.tete) { cursor: move; touch-action: none; user-select: none; }
+.detail-mobile { max-height: 70vh; }
+/* le contenu d'un <details> n'hérite pas du box-sizing général */
+details :deep(*) { box-sizing: border-box; }
+details summary { cursor: pointer; }
+.efface { float: right; }
+.rang { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; }
+.valeur { font-weight: 600; white-space: nowrap; text-align: right; }
+.reglages-carte :deep(.champ) { min-width: 0; height: 28px; padding: 0 8px; font-size: 0.82rem; color: inherit; background: transparent; border: thin solid rgba(var(--v-border-color), 0.4); border-radius: 7px; }
+.reglages-carte :deep(.champ:focus-visible) { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: -1px; }
+.champ.large { width: 100%; }
+.etou { flex: none; min-width: 34px; padding: 0; }
+.champ.court { width: 56px; padding-right: 2px; }
+.fin { min-width: 0; --v-input-control-height: 28px; }
+.fin :deep(.v-field) { font-size: 0.82rem; border-radius: 7px; --v-field-padding-start: 8px; --v-field-padding-end: 4px; }
+.fin :deep(.v-field__input) { min-height: 28px; padding: 0 0 0 8px; flex-wrap: nowrap; align-items: center; }
+.fin :deep(.v-field__input input) { align-self: center; padding: 0 0 0 8px; }
+.fin :deep(.v-field__append-inner) { padding-top: 0; align-items: center; }
+.curseur { margin-inline: 4px; --v-input-control-height: 24px; }
+.durees { height: 24px; }
+.categorie { display: flex; align-items: center; gap: 8px; padding: 2px 0; font-size: 0.82rem; line-height: 1.3; cursor: pointer; }
+.pastille { flex: 0 0 12px; height: 12px; border-radius: 99px; }
+.pastille.hachures { border-radius: 3px; background: repeating-linear-gradient(135deg, rgba(214, 40, 40, 0.9) 0 2px, rgba(214, 40, 40, 0.2) 2px 5px); }
+.pastille.hachures.pieges { background: repeating-linear-gradient(45deg, #e8590c 0 1.5px, transparent 1.5px 4px), repeating-linear-gradient(135deg, #e8590c 0 1.5px, rgba(232, 89, 12, 0.2) 1.5px 4px); }
+.dont { display: inline-flex; vertical-align: middle; align-items: center; gap: 5px; margin-left: 10px; font-size: 0.76rem; }
+.compte { font-size: 0.78rem; opacity: 0.65; font-variant-numeric: tabular-nums; }
+.trouves { max-height: 122px; overflow-y: auto; }
+.trouve { display: flex; align-items: center; gap: 8px; width: 100%; padding: 2px 4px; font-size: 0.8rem; text-align: left; border: 0; border-radius: 6px; background: none; color: inherit; }
+.trouve:hover, .trouve:focus-visible { background: rgba(var(--v-theme-on-surface), 0.06); }
+.marque { flex: 0 0 11px; height: 11px; border: 2.5px solid; border-radius: 99px; }
+.marque.surveille { border-style: dashed; }
+.marque.ennemi { border-radius: 0; transform: rotate(45deg); }
+.trouve .pos { font-size: 0.74rem; opacity: 0.7; white-space: nowrap; }
+@media (max-width: 959px) {
+  .head-select { flex: 1 1 auto; max-width: none; }
+  .plan { grid-template-columns: minmax(0, 1fr); }
+  .toile { height: max(340px, calc(100dvh - 330px)); }
+}
+</style>

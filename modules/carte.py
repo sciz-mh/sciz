@@ -1,0 +1,356 @@
+#!/usr/bin/env python3
+#coding: utf-8
+#
+# Carte 2D d'une coterie : ce que voient ses membres, les lieux du Hall et les pièges de la coterie.
+# - trõlls, monstres, trésors, champignons : la vue des membres qui la partagent, depuis le début de leur partage ;
+# - lieux (portails, tanières, trous…) : connus de SCIZ, publics pour tous les inscrits, sauf les pièges ;
+# - destination et provenance d'un portail : seulement pour les portails créés par la coterie ;
+# - pièges : seulement ceux posés par les membres de la coterie qui partagent leurs événements et leur vue.
+
+# IMPORTS
+from classes.being import Being
+from classes.being_mob import Mob
+from classes.champi import Champi
+from classes.champi_private import ChampiPrivate
+from classes.lieu import Lieu
+from classes.lieu_piege import Piege
+from classes.lieu_portail import Portail
+from classes.tresor import Tresor
+from classes.tresor_private import TresorPrivate
+from modules import diplomatie
+from modules.mob_lookup import mob_fiche
+from modules.troll_lookup import coterie_sharers, share_starts, troll_fiche
+from sqlalchemy import text
+import datetime, re, time
+import modules.globals as sg
+
+JOURS = (1, 7, 30)
+BORD = 120   # au-delà : arènes et autres lieux hors du Hall
+# Genre (table, colonne d'identifiant)
+VUS = {'trolls': ('being_troll_private', 'troll_id'), 'monstres': ('being_mob_private', 'mob_id'),
+       'tresors': ('tresor_private', 'tresor_id'), 'champignons': ('champi_private', 'champi_id')}
+SUIVANT = re.compile(r'apprivois|^familier\b|nâ-hàniym|^gowap express', re.I)
+# Gabarits de MountyHall, devant ou derrière le nom de l'espèce. « Géant » n'y est pas : Rat Géant est une espèce
+GABARIT_AVANT = re.compile(r"""^(?:(?:Gros(?:se)?|Petite?|Grande?|Enorme|Héros|Shaman|Barbare|Scout|Sorci(?:er|ère)|Frondeu(?:r|se)|Voleu(?:r|se)|Guerri(?:er|ère)|Paysan(?:ne)?|Champion(?:ne)?
+    |Archiatre|Prince(?:sse)?|Gardien(?:ne)?|Maître(?:sse)?|Reine|Alpha)\s+)+(?=\S)""", re.X)
+GABARIT_APRES = re.compile(r"""(?:\s+(?:Coriace|Cogneu(?:r|se)|Ronfleu(?:r|se)|Corrompue?|Malade|Trappeu(?:r|se)|Poisseu(?:x|se)|Alchimiste|Fouisseu(?:r|se)|Frénétique|Floue?|Esculape|Traqueu(?:r|se)|Gargantuesque
+    |Gigantesque|Colossale?|Effrayée?|Fou|Folle|Berserkere?|Guérisseu(?:r|se)|Fustigat(?:eur|rice)|Mutante?|Agressi(?:f|ve)|Cracheu(?:r|se)|Archaïque|Homomorphe|Homochrome|Psychophage
+    |Fanatique|Médicastre|Implacable|Morticole|Invocat(?:eur|rice)|Soldat|Planquée?|Ethérée?|Mentat|Lobotomisat(?:eur|rice)|Nécromante?|Vorace|Enragée?|Ouvri(?:er|ère)|Attentionnée?
+    |Spectrale?|Stridente?|Affamée?|Enflammée?|Réacti(?:f|ve)|Blindée?|Brutale?|Traff?iquée?|de\ \w+\ Cercle|des\ Abysses))+$""", re.X)
+# Repaires : les lieux où la moitié au moins des monstres présents sont des nouveau-nés (10 à 20 % ailleurs), mesuré sur 28 000 monstres
+GENRES_LIEUX = (('danger', re.compile(r'^(Puits|Geyser|Gouffre|Fissure|Fosse)\b')),
+                ('repaire', re.compile(r"^(Nid|Couvoir|Cocon|Terrier)\b|^(Portail Démoniaque|Porte d'Outre-Monde|Nexus |Pentacle d'Invocation)")),
+                ('transport', re.compile(r'^(Portail|Sortie de Portail|Téléporteur)\b')))
+
+
+_cache = {}
+
+def _garde(cle, duree, calcul):
+    """Résultat gardé en mémoire `duree` secondes (par processus) : le même pour tous les inscrits"""
+    if cle not in _cache or _cache[cle][0] < time.time():
+        _cache[cle] = (time.time() + duree, calcul())
+    return _cache[cle][1]
+
+
+def genre_lieu(nom):
+    return next((g for g, motif in GENRES_LIEUX if motif.search(nom or '')), 'lieu')
+
+
+def espece(nom, connues=()):
+    """« Elémentaire Magmatique » pour « Prince Elémentaire Magmatique Cogneur » : sans gabarit, puis réduit à l'espèce du bestiaire si elle est connue"""
+    entier = GABARIT_AVANT.sub('', nom.strip())
+    if entier in connues:   # Petit Nécromant : Nécromant est ici l'espèce
+        return entier
+    nom = GABARIT_AVANT.sub('', GABARIT_APRES.sub('', nom.strip()))   # derrière d'abord : dans « Sorcière Floue », Sorcière est l'espèce
+    return max((c for c in connues if c and re.search(r'(?<!\w)%s(?!\w)' % re.escape(c), nom)), key=len, default=nom)
+
+
+def lieux():
+    """Lieux vus depuis 30 jours, et toutes les gares : {'noms': […], 'genres': […], 'lieux': [[id, nom, genre, x, y, n]], 'trous': [[x, y, fond]]}"""
+    def calcul():
+        noms, genres, out, trous = {}, {}, [], {}
+        for i, nom, x, y, n, tgv in sg.db.session.execute(text(
+                "select id, nom, pos_x, pos_y, pos_n, tgv from sciz.lieu where destroyed is not true and type <> 'Piège' and nom not like 'Piège%' "
+                "and (tgv or last_seen_at > now() - interval '30 days') and abs(pos_x) <= :b and abs(pos_y) <= :b and pos_n is not null"), {'b': BORD}):
+            if (nom or '').startswith('Trou de Météorite'):   # 28 000 lieux, mais 306 puits verticaux qui partent tous de la surface
+                trous[x, y] = min(n, trous.get((x, y), 0))
+                continue
+            nom = (nom or 'Lieu').strip()
+            out.append((i, noms.setdefault(nom, len(noms)), genres.setdefault('transport' if tgv else genre_lieu(nom), len(genres)), x, y, n))
+        return {'noms': list(noms), 'genres': list(genres), 'lieux': out, 'trous': [[x, y, n] for (x, y), n in trous.items()]}
+    return _garde('lieux', 600, calcul)
+
+
+def stations():
+    """Gares de T.G.V. et leurs tarifs publics, relus chaque nuit (MhCaller.stations_ftp_call) : [[id, x, y, n, prix, facteur, nom]]"""
+    return _garde('stations', 600, lambda: [[*r[:6], (r[6] or 'Station').strip()] for r in sg.db.session.execute(text(
+        'select id, pos_x, pos_y, pos_n, tgv_prix, tgv_facteur, nom from sciz.lieu where tgv and destroyed is not true and pos_n is not null'))])
+
+
+def niveaux():
+    """(nom, âge) d'un monstre -> (niveau min, niveau max, famille), d'après toutes les CdM"""
+    return _garde('niveaux', 86400, lambda: {(r[0], r[1]): tuple(r[2:]) for r in sg.db.session.execute(text(
+        "select mob_nom, mob_age, percentile_disc(0.5) within group (order by niv_min) filter (where niv_min <= niv_max), "
+        "percentile_disc(0.5) within group (order by niv_max) filter (where niv_min <= niv_max), "
+        "mode() within group (order by btrim(mob_race, E' \\t')) from sciz.event_cdm where mob_nom is not null group by 1, 2"))})
+
+
+def dernieres(rows, starts):
+    """{id: (date, x, y, n, observateur)} : la dernière position vue par un membre, si elle tient toujours.
+    Ce qu'une vue plus récente d'un membre couvre sans le montrer n'y est plus. La zone couverte est déduite
+    de ce que la vue montre (boîte entourant ses éléments), donc jamais plus grande que la vraie vue."""
+    vus, vues, boites = {}, {}, {}
+    for i, v, x, y, n, t, avec in rows:
+        if starts.get(v) is not None and t < starts[v]:
+            continue
+        if i not in vus or t > vus[i][0]:
+            vus[i] = (t, x, y, n, v)
+        if avec == 'SV2' and t > vues.get(v, datetime.datetime.min):
+            vues[v] = t
+    for i, v, x, y, n, t, avec in rows:
+        if avec == 'SV2' and vues.get(v) == t:
+            b = boites.setdefault(v, [x, x, y, y, n, n])
+            b[0], b[1], b[2], b[3], b[4], b[5] = min(b[0], x), max(b[1], x), min(b[2], y), max(b[3], y), min(b[4], n), max(b[5], n)
+    zones = [(vues[v], b) for v, b in boites.items()]
+    return {i: p for i, p in vus.items() if not any(
+        t > p[0] and b[0] <= p[1] <= b[1] and b[2] <= p[2] <= b[3] and b[4] <= p[3] <= b[5] for t, b in zones)}
+
+
+def _vus(genre, membres, starts, jours):
+    table, cle = VUS[genre]
+    if not membres:
+        return {}
+    return dernieres(sg.db.session.execute(text(
+        'select %s, viewer_id, pos_x, pos_y, pos_n, last_seen_at, last_seen_with from sciz.%s where viewer_id = any(:m) and last_seen_by = viewer_id '
+        'and last_seen_at > now() - make_interval(days => :j) and pos_x is not null and pos_y is not null and pos_n is not null' % (cle, table)),
+        {'m': list(membres), 'j': jours}).fetchall(), starts)
+
+
+def _details(sql, ids, **params):
+    return {r[0]: r[1:] for r in sg.db.session.execute(text(sql), {'i': list(ids), **params})} if ids else {}
+
+
+def carte(coterie, user_id, jours=7):
+    """Tout ce qui se place sur la carte de la coterie ; `vu` est en minutes depuis l'observation"""
+    profil, events, vue = coterie_sharers(coterie)
+    # Toutes coteries confondues (administrateur, id 0), personne n'est « de la coterie »
+    membres, starts, now = set(share_starts(coterie)) if coterie.id else set(), share_starts(coterie), datetime.datetime.now()
+    min_ = lambda t: max(0, int((now - t).total_seconds() // 60))
+    out = {'heure': now.isoformat(timespec='seconds'), 'jours': jours, 'partagent': len(vue)}
+
+    trolls = _vus('trolls', vue, starts, jours)
+    # Un membre qui partage son profil sans sa vue : sa propre position seulement. Celui qui regarde se voit toujours, lui seul
+    for i, t, x, y, n in sg.db.session.execute(text(
+            'select troll_id, last_seen_at, pos_x, pos_y, pos_n from sciz.being_troll_private where troll_id = viewer_id and troll_id = any(:m) and pos_x is not null '
+            'and pos_n is not null and (troll_id = :u or last_seen_at > now() - make_interval(days => :j))'), {'m': list(profil | vue | {int(user_id)}), 'j': jours, 'u': int(user_id)}):
+        if i == int(user_id):
+            out['moi'] = {'x': x, 'y': y, 'n': n}
+        if (i not in trolls or t >= trolls[i][0]) and (i == int(user_id) or (i in profil | vue and (starts.get(i) is None or t >= starts[i]))):
+            trolls[i] = (t, x, y, n, i)
+    d = _details('select b.id, b.nom, t.race, t.niv, g.nom, t.guilde_id from sciz.being b join sciz.being_troll t on t.id = b.id left join sciz.guilde g on g.id = t.guilde_id where b.id = any(:i)', trolls)
+    out['trolls'] = [{'id': i, 'nom': d[i][0] or 'Trõll %s' % i, 'race': d[i][1], 'niv': d[i][2], 'guilde': d[i][3], 'guilde_id': d[i][4], 'membre': i in membres,
+                      'x': x, 'y': y, 'n': n, 'vu': min_(t)} for i, (t, x, y, n, _) in trolls.items() if i in d]
+
+    mobs = _vus('monstres', vue, starts, jours)
+    d = _details('select b.id, b.nom, m.age, m.tag from sciz.being b join sciz.being_mob m on m.id = b.id where b.id = any(:i) and m.mort is not true', mobs)
+    # Niveau de la CdM d'un membre, sinon celui du bestiaire pour ce nom et cet âge ; propriétaire d'un suivant
+    cdm = _details('select mob_id, max(niv_min), min(niv_max), max(owner_id) from sciz.being_mob_private where mob_id = any(:i) and viewer_id = any(:m) '
+                   'and (niv_min is not null or niv_max is not null or owner_id is not null) group by 1', mobs, m=list(events | vue))
+    nivs, vide = niveaux(), (None, None, None)
+    out['monstres'] = []
+    for i, (t, x, y, n, _) in mobs.items():
+        if i not in d:
+            continue
+        nom, age, tag = d[i]
+        lo, hi, famille = nivs.get((nom, age), vide)
+        c = cdm.get(i, vide)
+        if c[0] is not None and c[1] is not None and c[0] <= c[1]:
+            lo, hi = c[:2]
+        out['monstres'].append({'id': i, 'nom': nom, 'age': age, 'tag': tag or None, 'niv': None if lo is None else [lo, hi],
+                                'famille': famille, 'suivant': c[2] is not None or bool(SUIVANT.search(nom or '')), 'x': x, 'y': y, 'n': n, 'vu': min_(t)})
+
+    tresors = _vus('tresors', vue, starts, jours)
+    d = _details('select id, type from sciz.tresor where id = any(:i) and destroyed is not true', tresors)
+    noms = _details('select tresor_id, max(nom) from sciz.tresor_private where tresor_id = any(:i) and nom is not null and viewer_id = any(:m) group by 1', tresors, m=list(events | vue))
+    out['tresors'] = [{'id': i, 'nom': (noms.get(i) or (None,))[0] or d[i][0] or 'Trésor', 'type': d[i][0], 'x': x, 'y': y, 'n': n, 'vu': min_(t)}
+                      for i, (t, x, y, n, _) in tresors.items() if i in d]
+
+    champis = _vus('champignons', vue, starts, jours)
+    d = _details('select id from sciz.champi where id = any(:i) and destroyed is not true', champis)
+    out['champignons'] = [{'id': i, 'nom': 'Champignon', 'x': x, 'y': y, 'n': n, 'vu': min_(t)} for i, (t, x, y, n, _) in champis.items() if i in d]
+
+    out['pieges'] = [{'id': p.id, 'nom': 'Piège' + (' à ' + p.piege_type if p.piege_type else ''), 'x': p.pos_x, 'y': p.pos_y, 'n': p.pos_n} for p in _pieges(coterie)]
+    out['diplomatie'], out['admin'] = diplomatie.liste(coterie.id), coterie.has_partage(user_id, True)
+    return out
+
+
+# CARTE COMMUNAUTAIRE : pour tout inscrit. Rien de ce que sait une coterie n'en sort : ni trõll, ni piège, ni trésor, ni portail de
+# téléportation, ni qui a vu un monstre, ni son nom donné par un joueur, ni ses CdM. Les monstres qui ont un propriétaire n'y sont pas.
+
+PORTAIL = re.compile(r'^(Portail(?! Démoniaque)|Sortie de Portail)\b')   # même règle dans lib/carte.js
+
+
+def _monstres_communs():
+    """Monstres vus depuis 30 jours par ceux qui partagent leur vue avec au moins un groupe : [(jours depuis la vue, monstre)]"""
+    starts = {u: None if sans else debut for u, sans, debut in sg.db.session.execute(text(
+        'select p.user_id, bool_or(p.start is null), min(p.start) from sciz.user_partage p join sciz.coterie c on c.id = p.coterie_id where c.grouped and p."sharingView" '
+        'and p.pending is not true and (p.start is null or p.start < now()) and (p."end" is null or p."end" > now()) group by 1'))}
+    mobs, now, nivs = _vus('monstres', starts, starts, 30), datetime.datetime.now(), niveaux()
+    d = _details('select b.id, b.nom, m.age from sciz.being b join sciz.being_mob m on m.id = b.id where b.id = any(:i) and m.mort is not true '
+                 'and not exists (select 1 from sciz.being_mob_private p where p.mob_id = b.id and p.owner_id is not null)', mobs)
+    out = []
+    for i, (t, x, y, n, _) in mobs.items():
+        if i in d and not SUIVANT.search(d[i][0] or ''):
+            lo, hi, famille = nivs.get(d[i], (None, None, None))
+            # Au jour près : une heure exacte trahirait le passage d'un trõll
+            out.append((max(0, (now - t).days), {'id': i, 'nom': d[i][0], 'age': d[i][1], 'niv': None if lo is None else [lo, hi], 'famille': famille, 'x': x, 'y': y, 'n': n}))
+    return now, out
+
+
+def communautaire(user_id, jours=7):
+    """Même forme que carte(), avec les seuls monstres. `moi` est la position de celui qui demande, pour centrer sa carte"""
+    now, monstres = _garde('monstres', 300, _monstres_communs)
+    moi = sg.db.session.execute(text('select pos_x, pos_y, pos_n from sciz.being_troll_private where troll_id = :u and viewer_id = :u and pos_x is not null and pos_n is not null'), {'u': int(user_id)}).first()
+    return {'heure': now.isoformat(timespec='seconds'), 'jours': jours, 'trolls': [], 'tresors': [], 'champignons': [], 'pieges': [], 'diplomatie': [], 'admin': False,
+            'monstres': [{**m, 'vu': j * 1440} for j, m in monstres if j < jours], **({'moi': dict(zip('xyn', moi))} if moi else {})}
+
+
+def fiche_communautaire(genre, id_):
+    if genre == 'monstres':
+        m = next((m for _, m in _garde('monstres', 300, _monstres_communs)[1] if m['id'] == id_), None)
+        if m is None:
+            return None
+        mob = sg.db.session.get(Mob, id_)
+        return _fiche('%s%s (%s)' % (m['nom'], ' [%s]' % m['age'] if m['age'] else '', id_), [('Famille', m['famille']), ('Niveau', m['niv'] and fourchette(m['niv']))],
+                      mob.link, mob.blason_uri if (mob.blason_uri or '').startswith('http') else None)
+    if genre == 'lieux':
+        p = sg.db.session.get(Lieu, id_)
+        return None if p is None or PORTAIL.search((p.nom or '').strip()) else fiche(None, 'lieux', id_)
+    return None
+
+
+def portails(coterie):
+    """Portails créés par la coterie, avec leur destination. Celle des autres ne doit JAMAIS sortir d'ici : ils ne sont pour eux que des lieux"""
+    createurs = coterie.members_list_sharing(True, None, True)
+    if not createurs:
+        return []
+    rows = sg.db.session.query(Portail, Being.nom).outerjoin(Being, Being.id == Portail.owner_id).filter(
+        Lieu.owner_id.in_(createurs), Lieu.destroyed.isnot(True), Lieu.last_seen_at > datetime.datetime.now() - datetime.timedelta(days=30), Lieu.pos_n.isnot(None))
+    return [{'id': p.id, 'x': p.pos_x, 'y': p.pos_y, 'n': p.pos_n, 'xd': p.pos_x_dst, 'yd': p.pos_y_dst, 'nd': p.pos_n_dst, 'creation': p.creation_datetime, 'createur': nom} for p, nom in rows]
+
+
+def _pieges(coterie):
+    poseurs = coterie.members_list_sharing(True, None, True)
+    return sg.db.session.query(Piege).filter(Lieu.owner_id.in_(poseurs), Lieu.destroyed.isnot(True), Lieu.pos_x.isnot(None), Lieu.pos_n.isnot(None)).all() if poseurs else []
+
+
+# FICHES
+
+MOB_CHAMPS = (('Niveau', 'niv', ''), ('PV', 'pdv', ''), ('ATT', 'att', 'D6'), ('ESQ', 'esq', 'D6'), ('DEG', 'deg', 'D3'), ('REG', 'reg', 'D3'),
+              ('ARM', 'arm', 'D3'), ('ARMP', 'arm_phy', ''), ('ARMM', 'arm_mag', ''), ('VUE', 'vue', ''), ('MM', 'mm', ''), ('RM', 'rm', ''))
+MOB_DIVERS = (('Attaques par tour', 'nb_att_tour'), ('Vitesse', 'vit_dep'), ('Voit le caché', 'vlc'), ('Attaque à distance', 'att_dist'), ('Attaque magique', 'att_mag'), ('Vole', 'vole'))
+# Lignes de la fiche texte d'un trõll reprises telles quelles
+TROLL_CHAMPS = ('Race', 'Niveau', 'Guilde', 'Points de vie', 'PA', 'DLA', 'Fatigue', 'Concentration', 'PdV', 'Attaque', 'Esquive', 'Réflexe/Stabilité', 'Dégâts',
+                'Régénération', 'Armure', 'Vue', 'Maîtrise Magique', 'Maitrise Magique', 'Résistance Magique', 'MM', 'RM')
+
+
+def fourchette(v, unite=''):
+    lo, hi = v
+    if lo is None and hi is None:
+        return None
+    if lo is None or hi is None:
+        return '%s%s %s' % (hi if lo is None else lo, unite, 'au plus' if lo is None else 'au moins')
+    lo, hi = sorted((lo, hi))   # deux CdM peuvent se contredire
+    return str(lo) + unite if lo == hi else '%s à %s%s' % (lo, hi, unite)
+
+
+def _date(d):
+    return d.strftime('%d/%m/%Y à %Hh%M') if d else None
+
+
+def fiche(coterie, genre, id_):
+    """{'titre', 'blason', 'lien', 'lignes': [[libellé, valeur]]}, ou None si la coterie ne le connaît pas"""
+    profil, events, vue = coterie_sharers(coterie) if coterie else (set(), set(), set())   # sans coterie : un lieu de la carte communautaire
+    membres = events | vue
+    if genre == 'monstres':
+        f = mob_fiche(coterie, id_)
+        if f is None:
+            return None
+        m, l = f['mob'], []
+        l.append(('Famille', (m.race or '').strip()))
+        if f['blessure'] is not None:
+            l.append(('Blessure', '%s%%' % f['blessure'] + (', vie ' + fourchette(f['vie']) if f['vie'] and fourchette(f['vie']) else '')))
+        l += [(label, fourchette(f[a], unite)) for label, a, unite in MOB_CHAMPS]
+        if f['aggro']:
+            l.append(('Aggro', '%s, %s le %s' % (f['aggro'][2], f['aggro'][3], _date(f['aggro'][0]))))
+        if f['capa_desc']:
+            l.append(('Capacité', f['capa_desc'] + (' : ' + f['capa_effet'].strip() if f['capa_effet'] else '') + (', %s tours' % f['capa_tour'] if f['capa_tour'] else '')))
+        l += [(k, 'oui' if f[a] is True else 'non' if f[a] is False else str(f[a])) for k, a in MOB_DIVERS if f[a] not in (None, '')]
+        l.append(('Dernières infos', _date(f['maj'])))
+        blason = m.blason_uri if (m.blason_uri or '').startswith('http') else None
+        return _fiche(m.nom_complet, l, m.link, blason)
+    if genre == 'trolls':
+        texte, troll, _, sources = troll_fiche(coterie, id_)
+        if troll is None:
+            return None
+        l = [tuple(p.strip() for p in ligne.split(' : ', 1)) for ligne in texte.split('\n')[1:] if ' : ' in ligne]
+        l = [(k, v) for k, v in l if k in TROLL_CHAMPS]
+        connus = dict(l)
+        if 'Niveau' not in connus and troll.niv: l.insert(0, ('Niveau', str(troll.niv)))
+        if 'Race' not in connus and troll.race: l.insert(0, ('Race', troll.race))
+        if sources.get('sp4'): l.append(('Profil du', _date(sources['sp4'])))
+        if sources.get('aa'): l.append(('Analyse Anatomique', '%s, par %s' % (_date(sources['aa'][0]), sources['aa'][1])))
+        return _fiche(troll.nom_complet, l, troll.link, troll.blason_uri)
+    if genre in ('tresors', 'champignons'):
+        cls, cle, base = (TresorPrivate, 'tresor_id', Tresor) if genre == 'tresors' else (ChampiPrivate, 'champi_id', Champi)
+        rows = sg.db.session.query(cls).filter(getattr(cls, cle) == id_, cls.viewer_id.in_(membres)).order_by(cls.last_seen_at.desc().nullslast()).all() if membres else []
+        if not rows:
+            return None
+        v = lambda a: next((getattr(r, a) for r in rows if getattr(r, a) not in (None, '')), None)
+        if genre == 'tresors':
+            type_ = getattr(sg.db.session.get(base, id_), 'type', None)
+            l = [('Type', type_), ('Effet', v('effet')), ('Poids', v('poids')), ('État', v('etat')), ('Mithril', 'oui' if v('mithril') else None)]
+            nom = ' '.join(filter(None, (v('nom'), v('templates')))) or type_ or 'Trésor'
+        else:
+            l, nom = [('Qualité', v('qualite'))], v('nom') or 'Champignon'
+        return _fiche('%s (%s)' % (nom, id_), l)
+    if genre == 'pieges':
+        p = next((p for p in _pieges(coterie) if p.id == id_), None)
+        if p is None:
+            return None
+        return _fiche('Piège%s (%s)' % (' à ' + p.piege_type if p.piege_type else '', id_), [
+            ('Posé par', p.owner.nom_complet if p.owner else None), ('MM', p.piege_mm and str(p.piege_mm)), ('Posé le', _date(p.creation_datetime))])
+    if genre == 'lieux':
+        p = sg.db.session.get(Lieu, id_)
+        if p is None or isinstance(p, Piege) or (p.nom or '').startswith('Piège'):
+            return None
+        l = []
+        if p.type == 'Portail' and coterie:
+            siens = portails(coterie)
+            sien = next((d for d in siens if d['id'] == id_), None)
+            if sien:
+                l = [('Destination', '%(xd)s / %(yd)s / %(nd)s' % sien), ('Créé le', _date(sien['creation'])), ('Créé par', sien['createur'])]
+            l += [('Vient de', '%(x)s / %(y)s / %(n)s' % d) for d in siens if (d['xd'], d['yd'], d['nd']) == (p.pos_x, p.pos_y, p.pos_n)]
+        if p.tgv:
+            l.append(('Gare T.G.V.', 'fermée au public' if p.tgv_prix >= 20000 else 'prix public %s GG' % p.tgv_prix if p.tgv_prix else 'gratuite'))
+        return _fiche('%s (%s)' % ((p.nom or 'Lieu').strip(), id_), l + [('Vu le', _date(p.last_seen_at))])
+    return None
+
+
+def _fiche(titre, lignes, lien=None, blason=None):
+    return {'titre': titre, 'lien': lien or None, 'blason': blason or None, 'lignes': [[k, str(v).strip()] for k, v in lignes if v not in (None, '')]}
+
+
+if __name__ == '__main__':   # python3 -m modules.carte
+    t = lambda h: datetime.datetime(2026, 12, 17, h)
+    # Trõll 1 : vue à 8 h puis à 12 h. Le monstre 10 n'est plus dans la zone couverte à 12 h, le 11 est hors zone, le 12 vu avant le partage
+    rows = [(10, 2, 1, 1, -5, t(8), 'SV2'), (11, 2, 50, 1, -5, t(8), 'SV2'), (12, 3, 0, 0, -5, t(6), 'SV2'),
+            (20, 1, 0, 0, -9, t(12), 'SV2'), (21, 1, 5, 5, -1, t(12), 'SV2'), (10, 4, 2, 2, -5, t(7), 'Combat')]
+    r = dernieres(rows, {1: None, 3: t(7)})
+    assert set(r) == {11, 20, 21} and r[11][1:] == (50, 1, -5, 2), r
+    assert [genre_lieu(n) for n in ('Puits', 'Nid', 'Grande Tanière (9)', 'Geyser du Feu', 'Téléporteur', 'Portail Démoniaque', 'Portail de Téléportation', "Porte d'Outre-Monde")] == ['danger', 'repaire', 'lieu', 'danger', 'transport', 'repaire', 'transport', 'repaire']
+    assert [bool(PORTAIL.search(n)) for n in ('Portail de Téléportation', 'Sortie de Portail', 'Portail Démoniaque', 'Téléporteur')] == [True, True, False, False]
+    assert SUIVANT.search('Gros Gowap Apprivoisé') and not SUIVANT.search('Gowap Sauvage') and fourchette((3, 3)) == '3' and fourchette((2, None), 'D6') == '2D6 au moins' and fourchette((250, 230)) == '230 à 250'
+    assert [espece(n, ('Gnoll', 'Nécromant', 'Banshee', 'Rat Géant')) for n in ('Prince Elémentaire Magmatique', 'Petit Gnoll Alchimiste', 'Banshee Nécromante', 'Nécromant', 'Gros Rat Géant Coriace', 'Rat Gigantesque',
+                'Balrog de Second Cercle', 'Sorcière Floue', 'Petit Nécromant')] == ['Elémentaire Magmatique', 'Gnoll', 'Banshee', 'Nécromant', 'Rat Géant', 'Rat', 'Balrog', 'Sorcière', 'Nécromant']
+    print('OK')
