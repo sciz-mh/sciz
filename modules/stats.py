@@ -375,6 +375,13 @@ def moyenne_jour(session, gran, cles):
     return int(session.execute(text('select coalesce(sum(n), 0) from sciz.stat_jour where cle = any(:k) and jour >= :d and jour < :f'), {'d': d, 'f': f, **p}).scalar()), n
 
 
+# Connues de tous sans choix : données au niveau 1, ou propres à une race
+CAPAS_D_OFFICE = ('Connaissance des Monstres', 'Identification des Trésors',
+                  'Accélération du Métabolisme', 'Vampirisme', 'Camouflage', 'Projectile Magique', 'Botte Secrète', 'Hypnotisme',
+                  'Régénération Accrue', 'Rafale Psychique', 'Balayage', 'Siphon des âmes', 'Abordement', 'Fracassage',
+                  'Concassage', 'Paralysie', 'Roulade', 'Clonage')
+
+
 def trolls(session):
     """Les inscrits : races, niveaux, meurtres et décès, compétences et sortilèges connus (par race)"""
     inscrits = ' from sciz.being_troll t join sciz."user" u on u.id = t.id'
@@ -391,7 +398,7 @@ def trolls(session):
         capas.setdefault((nom, type_), {})[race] = [n, int(total)]
     tot = session.execute(text('select coalesce(sum(t.nb_kill), 0), coalesce(sum(t.nb_mort), 0)' + inscrits)).one()
     return {'races': races, 'niveaux': niveaux, 'meurtres': int(tot[0]), 'deces': int(tot[1]),
-            'capas': [{'nom': k[0], 'type': k[1], 'races': v} for k, v in sorted(capas.items())]}
+            'capas': [{'nom': k[0], 'type': k[1], 'races': v} for k, v in sorted(capas.items()) if k[0] not in CAPAS_D_OFFICE]}
 
 
 def maitrises(session, troll):

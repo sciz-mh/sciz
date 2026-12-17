@@ -70,7 +70,7 @@
         <BarList title="Niveaux" :items="trolls.niveaux" />
         <BarList
           title="Qui connaît quoi ?" :items="capas" unit=" %" :full="100" :limit="12" class="plein"
-          :note="`Part des trõlls qui ont la capacité, et leur maîtrise moyenne. Calculé sur ${fmt(connus)} trõlls dont SCIZ connaît le profil.`"
+          :note="`Part des trõlls qui ont la capacité, et leur maîtrise moyenne. Calculé sur ${fmt(connus)} trõlls dont SCIZ connaît le profil, sans les capacités de race ni celles données au niveau 1.`"
         >
           <template #action>
             <v-btn-toggle v-model="type" mandatory density="compact" variant="outlined" divided color="primary">
