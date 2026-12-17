@@ -170,7 +170,7 @@ def fiche_embed(md_head, text):
             embed.add_field(name=label[:256], value=value.strip()[:1024] or '-', inline=True)
     return embed
 
-ICONES_VERSION = '_2'   # à augmenter quand les PNG changent : l'ancien emoji reste pour les anciens messages
+ICONES_VERSION = '_3'   # à augmenter quand les PNG changent : l'ancien emoji reste pour les anciens messages
 EMOJIS = {}   # nom de l'icône -> emoji du compte du bot, rempli par load_emojis()
 
 def emoji_name(icon):
