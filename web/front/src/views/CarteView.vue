@@ -153,6 +153,7 @@ const lieux = shallowRef({ els: [], trous: [] })
 const erreur = ref('')
 const chargement = ref(false)
 let tour = 0
+let centrer = q.x === undefined && q.y === undefined // sans position dans l'adresse : sur son trõll, sinon 0 / 0
 async function charge () {
   if (coterieId.value === null) return
   const moi = ++tour
@@ -163,6 +164,8 @@ async function charge () {
     if (moi !== tour) return
     donnees.value = d
     elements.value = elementsCoterie(d)
+    if (centrer && d.moi && !vue.value.x && !vue.value.y) vue.value = { ...vue.value, x: d.moi.x, y: d.moi.y }
+    centrer = false
   } catch (e) {
     if (moi !== tour) return
     erreur.value = e.status === 401 ? 'Cette carte est réservée aux membres de la coterie.' : e.message
