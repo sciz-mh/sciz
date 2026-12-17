@@ -351,11 +351,6 @@ def set_profil():
         return jsonify(message='Une erreur est survenue...'), 400
     return jsonify(message='Profil sauvegardé !', max_sp_dyn=user.appels_par_jour), 200
 
-@webapp.route('/api/profil/evenements', endpoint='count_own_events', methods=('GET',))
-@user_jwt_check
-def count_own_events():
-    return jsonify(total=sg.db.session.query(func.count(Event.id)).filter(Event.owner_id == get_jwt_identity()).scalar()), 200
-
 @webapp.route('/api/profil', endpoint='delete_profil', methods=('DELETE',))
 @user_jwt_check
 def delete_profil():
@@ -510,38 +505,41 @@ def get_user_events(coterie_id, limit, offset, last_time):
         return jsonify(events=coterie.get_events(min(limit, 100), offset, abs(last_time), 'revert' in request.url_rule.rule, types, get_jwt_identity(), request.args.get('numero', type=int))), 200
     return jsonify(message='Autorisation requise'), 401
 
-# ADMINISTRATION (créateur seulement)
-@webapp.route('/api/admin/stats', endpoint='admin_stats', methods=('GET',))
-@admin_check
-def admin_stats():
-    """Totaux sur une période (?gran=jour|semaine|mois|annee&debut=AAAA-MM-JJ) et sur la précédente,
-    à durée égale. ?type=<sciz_type> (répétable) restreint les événements."""
-    gran = request.args.get('gran', 'mois')
+# STATISTIQUES
+@webapp.route('/api/stats', endpoint='get_stats', methods=('GET',))
+@webapp.route('/api/mes-stats', endpoint='get_stats', methods=('GET',))
+@user_jwt_check
+def get_stats():
+    """Statistiques d'une période (?gran=jour|semaine|mois|annee&debut=AAAA-MM-JJ), comparée à la précédente à durée égale :
+    tous les trõlls (?type=<sciz_type>, répétable, restreint les événements), ou celui qui est connecté."""
+    gran, s = request.args.get('gran', 'mois'), sg.db.session
     if gran not in stats.STEP:
         return jsonify(message='Période inconnue'), 400
     try:
         debut = datetime.date.fromisoformat(request.args.get('debut') or datetime.date.today().replace(day=1).isoformat())
     except ValueError:
         return jsonify(message='Date invalide'), 400
-    types = request.args.getlist('type')
-    s = sg.db.session
+    if not datetime.date(2000, 1, 1) <= debut <= datetime.date.today():
+        return jsonify(message='Date hors de l\'historique'), 400
+    if request.path == '/api/mes-stats':
+        return jsonify(stats.page(s, gran, debut, troll=int(get_jwt_identity()))), 200
     stats.fill_days(s)
-    s.execute(text('set local statement_timeout = 20000'))
-    a, b, pa, pb = stats.periods(gran, debut)
-    if b <= a:
-        return jsonify(message='Période dans le futur'), 400
+    res = stats.page(s, gran, debut, request.args.getlist('type'))
     hooks = {t: n for t, n in s.execute(text("select type, count(*) from sciz.hook where jwt is not null "
                                              "and (type <> 'Discord' or channel_id is not null) group by 1"))}
     return jsonify(
-        periode={'debut': a.isoformat(), 'fin': b.isoformat(), 'jours': (b - a).total_seconds() / 86400},
-        precedente={'debut': pa.isoformat(), 'fin': pb.isoformat()},
+        **res,
         maisonnees=s.execute(text('select count(distinct t.maisonnee_id) from sciz.user u join sciz.being_troll t on t.id = u.id')).scalar(),
         coteries=s.execute(text('select count(*) from sciz.coterie where grouped')).scalar(),
-        evenements=[stats.events(s, a, b, types), stats.events(s, pa, pb, types)],
-        appels_mh=[stats.mh_calls(s, a, b), stats.mh_calls(s, pa, pb)],
         integrations=[{'type': t, 'branchees': hooks.get(t, 0)} for t in ('Discord', 'Mountyzilla', 'Miaou')],
     ), 200
 
+@webapp.route('/api/stats/trolls', endpoint='get_stats_trolls', methods=('GET',))
+@user_jwt_check
+def get_stats_trolls():
+    return jsonify(stats.trolls(sg.db.session)), 200
+
+# ADMINISTRATION (créateur seulement)
 @webapp.route('/api/admin/events/<int:limit>/<int:last_time>', endpoint='admin_events', methods=('GET',))
 @admin_check
 def admin_events(limit, last_time):

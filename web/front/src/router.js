@@ -8,6 +8,8 @@ const routes = [
   { path: '/voliere', name: 'voliere', component: () => import('./views/VoliereView.vue'), meta: { title: 'Volière' } },
   { path: '/bestiaire', name: 'bestiaire', component: () => import('./views/BestiaireView.vue'), meta: { title: 'Bestiaire' } },
   { path: '/coteries/:id?', name: 'coteries', component: () => import('./views/CoteriesView.vue'), meta: { title: 'Coteries' } },
+  { path: '/stats', name: 'stats', component: () => import('./views/StatsView.vue'), meta: { title: 'Stats' } },
+  { path: '/mes-stats', name: 'mes-stats', component: () => import('./views/MesStatsView.vue'), meta: { title: 'Mes stats' } },
   { path: '/profil', name: 'profil', component: () => import('./views/ProfilView.vue'), meta: { title: 'Profil' } },
   { path: '/admin', name: 'admin', component: () => import('./views/AdminView.vue'), meta: { title: 'Administration' } },
   // Anciennes adresses (favoris, liens partagés)

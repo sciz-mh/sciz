@@ -167,6 +167,7 @@ class AdminHelper:
                 last_mail_purge = now
                 try:
                     sg.logger.info('%d appels MountyHall anciens effacés' % stats.purge_mh_calls(sg.db.session))
+                    stats.remplir(sg.db.session)
                 except Exception as e:
                     sg.logger.exception(e)
                     sg.db.session.rollback()

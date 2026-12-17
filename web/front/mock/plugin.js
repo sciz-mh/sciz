@@ -1,6 +1,7 @@
 // Fausse API SCIZ pour le développement : `npm run dev:mock`.
 // Reproduit les routes et les formats de web/server.py avec les données inventées de mock/data.js.
 import { db, ME, TROLLS, MAISONNEE, OTHERS, troll, activeMembers, MOB_LIST, bestiaire, CALLS, httpDate, parisWall, maybeNewEvent, resetDb } from './data.js'
+import STATS from './stats.json' with { type: 'json' }
 
 const b64url = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')
 function fakeJwt (t) {
@@ -146,7 +147,10 @@ const routes = [
     Object.assign(db.profil, { user_mail: body.user_mail.trim(), session: s, pwd_mh: body.pwd_mh.trim(), max_sp_dyn: Math.max(0, Math.min(16, parseInt(body.max_sp_dyn, 10))) })
     return [200, { message: 'Profil sauvegardé !' }]
   }],
-  ['GET', /^\/profil\/evenements$/, () => [200, { total: 23289 }]],
+  // Statistiques : toujours les mêmes, quelle que soit la période
+  ['GET', /^\/stats\/trolls$/, () => [200, STATS.trolls]],
+  ['GET', /^\/stats$/, () => [200, STATS.stats]],
+  ['GET', /^\/mes-stats$/, () => [200, STATS.moi]],
   ['DELETE', /^\/profil$/, () => [200, { message: 'Profil supprimé !' }]],
   ['GET', /^\/calls\/(\d+)$/, (req, res, [page]) => [200, { total: CALLS.length, depuis_toujours: CALLS.length + 1843, jours: 30, calls: CALLS.slice((page - 1) * 10, page * 10) }]],
   ['POST', /^\/mh_sp_call\/(\w+)$/, (req, res, [script]) => {

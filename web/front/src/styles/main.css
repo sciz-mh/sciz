@@ -59,3 +59,15 @@ body {
   color: rgb(var(--v-theme-primary));
   text-underline-offset: 2px;
 }
+
+/* Pages de statistiques */
+.stats .section { font-size: 1.15rem; font-weight: 700; margin: 28px 0 12px; }
+.stats .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.stats .duo { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 12px; margin-top: 12px; align-items: start; }
+.stats .plein { grid-column: 1 / -1; }
+@media (max-width: 600px) {
+  .stats .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .stats .cards > .v-card { padding: 12px !important; }
+  .stats .wide { grid-column: 1 / -1; }
+}
+@media (min-width: 601px) { .stats .wide { grid-column: span 2; } }

@@ -1,7 +1,7 @@
 <template>
   <div class="page admin">
     <h1 class="page-title">Administration</h1>
-    <div class="page-subtitle mb-4">Statistiques et flux de toutes les notifications, toutes coteries confondues. Réservé au créateur de SCIZ.</div>
+    <div class="page-subtitle mb-4">Flux de toutes les notifications, toutes coteries confondues. Réservé au créateur de SCIZ.</div>
 
     <v-alert v-if="error" type="error" variant="tonal" class="mb-4">{{ error }}</v-alert>
 
@@ -17,8 +17,6 @@
       </div>
       <div class="text-body-small text-medium-emphasis mt-2">Pour une heure, en son nom. Un bandeau permet de revenir à votre compte ; le passage est inscrit dans le journal.</div>
     </v-card>
-
-    <AdminStats />
 
     <div class="d-flex align-center flex-wrap ga-2 mt-6 mb-2">
       <div class="font-weight-medium">Toutes les notifications</div>
@@ -74,7 +72,6 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { mdiRefresh, mdiTimerOutline, mdiIncognito } from '@mdi/js'
 import EventRow from '../components/EventRow.vue'
 import NumeroField from '../components/NumeroField.vue'
-import AdminStats from '../components/AdminStats.vue'
 import { getAdminEvents, getAdminCoteries, getAdminUsers, impersonate } from '../lib/api'
 import { normalizeEvent, EVENT_TYPES } from '../lib/events'
 import { prefs, REFRESH_OPTIONS } from '../lib/prefs'

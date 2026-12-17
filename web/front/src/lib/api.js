@@ -69,7 +69,6 @@ export const getBestiaire = (name, age) => post('/bestiaire', { name, age })
 // PROFIL
 export const getProfil = () => get('/profil')
 export const saveProfil = (data) => post('/profil', data)
-export const countOwnEvents = () => get('/profil/evenements')
 export const deleteProfil = () => del('/profil')
 export const getMhCalls = (page) => get('/calls/' + page)
 export const doMhCall = (script) => post('/mh_sp_call/' + script)
@@ -112,11 +111,13 @@ export function getEvents (coterieId, { limit = 30, offset = 0, lastTime = 0, re
 }
 export const deleteEvent = (id) => del('/events/' + id)
 
+// STATISTIQUES (sans période, le serveur prend le mois en cours)
+const periodeQuery = ({ gran, debut, types = [] }) => new URLSearchParams([['gran', gran], ...(debut ? [['debut', debut]] : []), ...types.map((t) => ['type', t])])
+export const getStats = (p) => get('/stats?' + periodeQuery(p))
+export const getMesStats = (p) => get('/mes-stats?' + periodeQuery(p))
+export const getStatsTrolls = () => get('/stats/trolls')
+
 // Administration (le serveur refuse tout autre trõll que le créateur)
-export const getAdminStats = ({ gran, debut, types = [] }) => {
-  const q = new URLSearchParams([['gran', gran], ['debut', debut], ...types.map((t) => ['type', t])])
-  return get('/admin/stats?' + q)
-}
 export const getAdminEvents = (limit, lastTime, { types = [], coterie = null, numero = '' } = {}) => {
   const q = new URLSearchParams(types.map((t) => ['type', t]))
   if (coterie) q.set('coterie', coterie)
