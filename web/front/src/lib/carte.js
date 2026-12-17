@@ -65,12 +65,13 @@ export function elementsCoterie (d) {
 export const elementsLieux = (d) => d.lieux.map(([id, nom, genre, x, y, n]) => ({ genre: 'lieux', cat: CAT_LIEU[d.genres[genre]] || 'lieux', id, nom: d.noms[nom], x, y, n, vu: 0, cherche: plat(d.noms[nom] + ' ' + id) }))
 
 /** Un élément passe-t-il les filtres ? Niveau et famille ne concernent que les monstres */
-export function filtre ({ cats, n, recherche, nivMin, nivMax, familles }) {
+export function filtre ({ cats, n, recherche, ou = false, nivMin, nivMax, familles }) {
   const mots = plat(recherche).split(/\s+/).filter(Boolean)
   const lo = n[0] <= N_MIN ? -Infinity : n[0]
   const hi = n[1] >= 0 ? Infinity : n[1]
+  const trouve = (e) => !mots.length || (ou ? mots.some((m) => e.cherche.includes(m)) : mots.every((m) => e.cherche.includes(m)))
   const parNiveau = nivMin !== null || nivMax !== null
-  return (e) => cats.has(e.cat) && e.n >= lo && e.n <= hi && mots.every((m) => e.cherche.includes(m)) &&
+  return (e) => cats.has(e.cat) && e.n >= lo && e.n <= hi && trouve(e) &&
     (e.genre !== 'monstres' || (
       (!parNiveau || (e.niv !== null && e.niv[1] >= (nivMin ?? -Infinity) && e.niv[0] <= (nivMax ?? Infinity))) &&
       (!familles.length || familles.includes(e.famille))))

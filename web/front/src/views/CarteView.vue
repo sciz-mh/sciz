@@ -19,7 +19,12 @@
         <v-card class="card-outlined pa-3 reglages-carte">
           <details open>
             <summary class="section-title">Recherche<v-btn v-if="trouves" size="x-small" variant="text" class="efface" @click.prevent="effaceRecherche">Effacer</v-btn></summary>
-            <input v-model="recherche" type="search" class="champ large mt-2" placeholder="Nom, âge, guilde, numéro" aria-label="Chercher" autocomplete="off">
+            <div class="rang mt-2">
+              <input v-model="recherche" type="search" class="champ large" placeholder="Nom, âge, guilde, numéro" aria-label="Chercher" autocomplete="off">
+              <v-btn size="x-small" height="28" variant="tonal" class="etou" :color="ou ? 'primary' : undefined" :aria-label="ou ? 'Au moins un des mots. Passer à : tous les mots' : 'Tous les mots. Passer à : au moins un des mots'" @click="ou = !ou">
+                {{ ou ? 'OU' : 'ET' }}<v-tooltip activator="parent">{{ ou ? 'OU : au moins un des mots' : 'ET : tous les mots' }}</v-tooltip>
+              </v-btn>
+            </div>
             <div class="rang mt-2">
               <span class="flex-grow-1">Niveau</span>
               <input v-model="nivMin" type="number" min="0" max="999" class="champ court" placeholder="min" aria-label="Niveau minimum des monstres">à
@@ -154,7 +159,7 @@ const vue = ref({ x: nombre(q.x, 0), y: nombre(q.y, 0), z: Math.min(VUE_MAX, Mat
 // Sans lien, on reprend ceux du dernier passage de ce trõll, les mêmes pour toutes ses coteries.
 const CLE = 'sciz.carte.' + session.user?.id
 const liste = (t) => t.split(',').filter(Boolean)
-const ORIGINE = { n: [N_MIN, 0], recherche: '', jours: 7, nivMin: '', nivMax: '', familles: [], cats: CATEGORIES.filter((c) => !c.off).map((c) => c.key), trajet: { de: true, tgv: true, budget: '' } }
+const ORIGINE = { n: [N_MIN, 0], recherche: '', ou: false, jours: 7, nivMin: '', nivMax: '', familles: [], cats: CATEGORIES.filter((c) => !c.off).map((c) => c.key), trajet: { de: true, tgv: true, budget: '' } }
 // Une catégorie ajoutée depuis le dernier passage prend son réglage d'origine (la première fut « uniques »)
 const gardes = () => {
   const r = read(CLE, {})
@@ -164,6 +169,7 @@ const gardes = () => {
 const reglages = { ...ORIGINE, ...(q.z === undefined ? gardes() : {
   n: [nombre(q.n0, N_MIN), nombre(q.n1, 0)].sort((a, b) => a - b),
   recherche: q.q || '',
+  ou: q.ou === '1',
   jours: Number(q.j),
   nivMin: q.niv0 ?? '',
   nivMax: q.niv1 ?? '',
@@ -173,6 +179,7 @@ const reglages = { ...ORIGINE, ...(q.z === undefined ? gardes() : {
 }) }
 const n = ref(reglages.n)
 const recherche = ref(reglages.recherche)
+const ou = ref(reglages.ou)
 const jours = ref([1, 7, 30].includes(reglages.jours) ? reglages.jours : 7)
 const nivMin = ref(reglages.nivMin)
 const nivMax = ref(reglages.nivMax)
@@ -180,8 +187,8 @@ const familles = ref(reglages.familles)
 const cats = ref(reglages.cats.filter((c) => CAT[c]))
 const trajetOpts = ref({ ...ORIGINE.trajet, ...reglages.trajet })
 // Enregistré seulement quand on change un réglage : ouvrir le lien d'un autre ne touche pas aux siens
-watch([n, recherche, jours, nivMin, nivMax, familles, cats, trajetOpts], () => {
-  localStorage.setItem(CLE, JSON.stringify({ n: n.value, recherche: recherche.value || '', jours: jours.value, nivMin: nivMin.value ?? '', nivMax: nivMax.value ?? '', familles: familles.value, cats: cats.value, connues: CATEGORIES.map((c) => c.key), trajet: trajetOpts.value }))
+watch([n, recherche, ou, jours, nivMin, nivMax, familles, cats, trajetOpts], () => {
+  localStorage.setItem(CLE, JSON.stringify({ n: n.value, recherche: recherche.value || '', ou: ou.value, jours: jours.value, nivMin: nivMin.value ?? '', nivMax: nivMax.value ?? '', familles: familles.value, cats: cats.value, connues: CATEGORIES.map((c) => c.key), trajet: trajetOpts.value }))
 }, { deep: true })
 
 // --- Données ---
@@ -238,7 +245,7 @@ function parDefaut () {
 const tous = computed(() => elements.value.concat(commune.value ? lieux.value.els.filter(lieuCommun) : lieux.value.els))
 const categories = computed(() => (commune.value ? CATEGORIES.filter((c) => COMMUNES.includes(c.key)).map((c) => (c.key === 'portails' ? { ...c, label: 'Gares T.G.V., téléporteurs' } : c)) : CATEGORIES))
 const toutN = computed(() => n.value[0] <= N_MIN && n.value[1] >= 0)
-const criteres = computed(() => ({ n: n.value, recherche: recherche.value || '', nivMin: nombre(nivMin.value, null), nivMax: nombre(nivMax.value, null), familles: familles.value }))
+const criteres = computed(() => ({ n: n.value, recherche: recherche.value || '', ou: ou.value, nivMin: nombre(nivMin.value, null), nivMax: nombre(nivMax.value, null), familles: familles.value }))
 const filtres = computed(() => tous.value.filter(filtre({ ...criteres.value, cats: new Set(cats.value) })))
 const cases = computed(() => parCase(filtres.value))
 const comptes = computed(() => {
@@ -391,6 +398,7 @@ function adresse () {
   const o = { x: Math.round(vue.value.x), y: Math.round(vue.value.y), z: Math.round(vue.value.z) }
   if (!toutN.value) { o.n0 = n.value[0]; o.n1 = n.value[1] }
   if (recherche.value) o.q = recherche.value
+  if (ou.value) o.ou = 1
   if (familles.value.length) o.f = familles.value.join(',')
   if (String([...cats.value].sort()) !== String([...ORIGINE.cats].sort())) o.c = cats.value.join(',')
   if (trajetDe.value) o.de = trajetDe.value
@@ -407,7 +415,7 @@ function adresse () {
 }
 const lien = () => location.origin + router.resolve(adresse()).href
 let attente = null
-watch([vue, n, recherche, jours, nivMin, nivMax, familles, cats, trajetOpts, trajetDe, trajetVers], () => {
+watch([vue, n, recherche, ou, jours, nivMin, nivMax, familles, cats, trajetOpts, trajetDe, trajetVers], () => {
   clearTimeout(attente)
   attente = setTimeout(() => router.replace(adresse()), 400)
 }, { deep: true })
@@ -439,6 +447,7 @@ details summary { cursor: pointer; }
 .reglages-carte :deep(.champ) { min-width: 0; height: 28px; padding: 0 8px; font-size: 0.82rem; color: inherit; background: transparent; border: thin solid rgba(var(--v-border-color), 0.4); border-radius: 7px; }
 .reglages-carte :deep(.champ:focus-visible) { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: -1px; }
 .champ.large { width: 100%; }
+.etou { flex: none; min-width: 34px; padding: 0; }
 .champ.court { width: 56px; padding-right: 2px; }
 .fin { min-width: 0; --v-input-control-height: 28px; }
 .fin :deep(.v-field) { font-size: 0.82rem; border-radius: 7px; --v-field-padding-start: 8px; --v-field-padding-end: 4px; }
