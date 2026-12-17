@@ -10,7 +10,7 @@
           <v-chip v-else-if="invitation" size="small" variant="tonal" color="info">Invitation reçue</v-chip>
           <v-chip v-else-if="isAdmin" size="small" variant="tonal" color="primary" :prepend-icon="mdiShieldCrownOutline">Administrateur</v-chip>
           <v-chip v-else size="small" variant="tonal">Membre</v-chip>
-          <v-chip v-if="coterie.grouped && loaded" size="small" variant="text" :prepend-icon="mdiAccountMultipleOutline">{{ memberCount }} membre{{ memberCount > 1 ? 's' : '' }}</v-chip>
+          <v-chip v-if="coterie.grouped && loaded" size="small" variant="text" :prepend-icon="mdiAccountMultipleOutline">{{ memberCount }} membre{{ memberCount > 1 ? 's' : '' }}{{ inviteCount ? ` (+${inviteCount} invitation${inviteCount > 1 ? 's' : ''})` : '' }}</v-chip>
         </div>
       </div>
       <v-menu v-if="coterie.grouped && !invitation" location="bottom end">
@@ -47,7 +47,7 @@
         <v-tab value="general">Général</v-tab>
         <v-tab v-if="coterie.grouped" value="membres">
           Membres
-          <v-badge v-if="loaded" :content="memberCount" inline color="surface-variant" />
+          <v-badge v-if="loaded" :content="inviteCount ? `${memberCount} (+${inviteCount})` : memberCount" inline color="surface-variant" />
         </v-tab>
         <v-tab value="integrations">Intégrations</v-tab>
         <v-tab v-if="showFiltersTab" value="filtres">Filtres</v-tab>
@@ -126,7 +126,7 @@
           </v-card>
 
           <v-card v-if="loaded && (partages.pending.length || isAdmin)" class="card-outlined pa-5">
-            <div class="section-title mb-3">Invitations{{ partages.pending.length ? ` en attente (${partages.pending.length})` : '' }}</div>
+            <div class="section-title mb-3">Invitations</div>
             <div v-if="partages.pending.length" class="d-flex flex-wrap ga-2 mb-4">
               <v-chip
                 v-for="p in partages.pending"
@@ -321,6 +321,7 @@ const deleteDialog = ref(false)
 
 const members = computed(() => [...partages.admins, ...partages.users])
 const memberCount = computed(() => members.value.length)
+const inviteCount = computed(() => partages.pending.length)
 const mine = computed(() => [...partages.admins, ...partages.users, ...partages.pending].find((m) => m.partage.user_id === session.user.id) || null)
 const isAdmin = computed(() => !props.coterie.grouped || (!!mine.value && mine.value.partage.admin && !mine.value.partage.pending))
 // Hangouts n'existe plus : on ne le propose pas
