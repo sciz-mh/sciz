@@ -10,8 +10,13 @@ function duree (tours) {
   return n + (n > 1 ? ' tours' : ' tour')
 }
 
+// Bonus en % de dés : « DEG : +2 | Dé Deg : +20 % » → « DEG : +2 +20%D3 »
+const des = (s) => s
+  .replace(/Dé (Att|Esq|Deg) : ([-+][\d\\+-]+) ?%/gi, (_, c, v) => `${c.toUpperCase()} : ${v}%D${/deg/i.test(c) ? 3 : 6}`)
+  .replace(/(ATT|ESQ|DEG)( : [-+][\d\\+-]+) \| \1 : (?=[-+][\d\\+-]+%D)/g, '$1$2 ')
+
 function effets (s) {
-  return clean(s).split('|').map(clean).filter(Boolean)
+  return des(clean(s)).split('|').map(clean).filter(Boolean)
 }
 
 function result (nom, eff, dur, portee) {

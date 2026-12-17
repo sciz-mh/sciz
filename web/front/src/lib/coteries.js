@@ -2,6 +2,9 @@
 import { reactive } from 'vue'
 import { getGroups } from './api'
 
+// Carte ouverte à tous : lieux et monstres, sans aucune donnée de coterie
+export const COMMUNE = { id: -1, nom: 'Communautaire' }
+
 export const groups = reactive({
   loaded: false,
   loading: false,
@@ -9,7 +12,11 @@ export const groups = reactive({
   perso: null,
   coteries: [],
   invitations: [],
+  admin: false, // administrateur de SCIZ ; le serveur vérifie lui-même chaque appel
 })
+
+// Sélection réservée à l'administrateur, proposée comme une coterie dans la Volière et sur la carte
+export const TOUTES = { id: 0, nom: 'Toutes les coteries' }
 
 let pending = null
 
@@ -22,6 +29,7 @@ export function loadGroups (force = false) {
       groups.perso = res.coterie_perso
       groups.coteries = res.coteries || []
       groups.invitations = res.invitations || []
+      groups.admin = !!res.admin
       groups.loaded = true
       groups.error = null
       return groups
@@ -38,7 +46,7 @@ export function loadGroups (force = false) {
 }
 
 export function resetGroups () {
-  Object.assign(groups, { loaded: false, perso: null, coteries: [], invitations: [], error: null })
+  Object.assign(groups, { loaded: false, perso: null, coteries: [], invitations: [], admin: false, error: null })
 }
 
-export const allMemberCoteries = () => (groups.perso ? [groups.perso, ...groups.coteries] : [...groups.coteries])
+export const allMemberCoteries = () => [...(groups.perso ? [groups.perso] : []), ...groups.coteries, ...(groups.admin ? [TOUTES] : [])]

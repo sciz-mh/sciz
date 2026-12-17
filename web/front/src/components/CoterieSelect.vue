@@ -17,6 +17,7 @@
       <div class="d-flex align-center ga-2 min-w-0">
         <TrollAvatar :src="item.blason_uri" :name="item.nom" :seed="item.id" :size="24" rounded="md" />
         <span class="text-truncate font-weight-medium">{{ item.nom }}</span>
+        <span class="coterie-num">{{ item.id > 0 ? 'n° ' + item.id : item.id ? 'Pour tous' : 'Admin' }}</span>
       </div>
     </template>
     <template #item="{ props: itemProps, item }">
@@ -25,6 +26,7 @@
         <template #prepend>
           <TrollAvatar :src="item.blason_uri" :name="item.nom" :seed="item.id" :size="32" rounded="md" class="mr-3" />
         </template>
+        <template v-if="item.id > 0" #append><span class="coterie-num ml-3">n° {{ item.id }}</span></template>
       </v-list-item>
     </template>
   </v-select>
@@ -33,15 +35,17 @@
 <script setup>
 import { computed } from 'vue'
 import TrollAvatar from './TrollAvatar.vue'
-import { groups } from '../lib/coteries'
+import { COMMUNE, TOUTES, groups } from '../lib/coteries'
 
-defineProps({ modelValue: { type: Number, default: null } })
+const props = defineProps({ modelValue: { type: Number, default: null }, commune: Boolean })
 defineEmits(['update:modelValue'])
 
 const items = computed(() => {
   const list = []
   if (groups.perso) list.push({ ...groups.perso, header: 'Personnelle' })
   groups.coteries.forEach((c, i) => list.push({ ...c, header: i === 0 ? 'Groupes' : null }))
+  if (props.commune) list.push({ ...COMMUNE, header: 'Pour tous' })
+  if (groups.admin) list.push({ ...TOUTES, header: 'Admin' })
   return list
 })
 </script>

@@ -5,7 +5,7 @@
 from classes.user import User
 from classes.user_mh_call import MhCall
 from classes.user_partage import Partage
-from classes.coterie import Coterie
+from classes.coterie import Coterie, ToutesCoteries
 from classes.coterie_hook import Hook
 from classes.being import Being
 from classes.being_troll import Troll
@@ -22,14 +22,14 @@ from classes.event import Event
 from classes.event_cdm import cdmEvent
 from modules.mh_caller import MhCaller
 from modules.sql_helper import unaccent
-from modules import stats
+from modules import carte, desktop, diplomatie, stats
 from functools import wraps
 from flask import Flask, render_template, jsonify, request, make_response, redirect, session
 from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt_identity, get_jwt
 from flask_jwt_extended.exceptions import NoAuthorizationError
 from sqlalchemy import func, or_, and_, desc, text
 from oauthlib.oauth2 import WebApplicationClient
-import datetime, re, sys, logging
+import datetime, gzip, re, sys, logging
 import modules.globals as sg
 import traceback
 import requests
@@ -145,7 +145,7 @@ def hook_jwt_check(view_function):
         return view_function(*args, **kwargs)
     return wrapper
 
-ADMIN_TROLL_ID = 104126   # créateur de SCIZ : seul à avoir la page d'administration (pas sa maisonnée)
+ADMIN_TROLL_ID = 104126   # créateur de SCIZ : seul à voir toutes les coteries et à se connecter comme un autre (pas sa maisonnée)
 
 def is_admin(user_id):
     return user_id is not None and int(user_id) == ADMIN_TROLL_ID
@@ -327,8 +327,7 @@ def get_profil():
     res = jsonify(sciz_mail=user.mail, user_mail=user.user_mail,
                   session=user.web_session_duration // 60, pwd_mh=user.mh_api_key,
                   max_sp_dyn=user.appels_par_jour, desactive=user.mh_sp_avant_desactivation is not None, max_sp_sta=user.max_mh_sp_static,
-                  count_sp_dyn=user.nb_calls_today('Dynamique'), count_sp_sta=user.nb_calls_today('Statique'),
-                  admin=is_admin(user.id))
+                  count_sp_dyn=user.nb_calls_today('Dynamique'), count_sp_sta=user.nb_calls_today('Statique'))
     return res, 200
 
 @webapp.route('/api/maisonnee', endpoint='get_maisonnee', methods=('GET',))
@@ -350,11 +349,6 @@ def set_profil():
     if user.update(**data) is None:
         return jsonify(message='Une erreur est survenue...'), 400
     return jsonify(message='Profil sauvegardé !', max_sp_dyn=user.appels_par_jour), 200
-
-@webapp.route('/api/profil/evenements', endpoint='count_own_events', methods=('GET',))
-@user_jwt_check
-def count_own_events():
-    return jsonify(total=sg.db.session.query(func.count(Event.id)).filter(Event.owner_id == get_jwt_identity()).scalar()), 200
 
 @webapp.route('/api/profil', endpoint='delete_profil', methods=('DELETE',))
 @user_jwt_check
@@ -401,7 +395,7 @@ def get_coteries(path):
         if 'withhooks' in path:
             c['hooks'] = [sg.row2dict(h) for h in p.coterie.hooks]
     # Result
-    return jsonify(coterie_perso=coterie_perso, coteries=coteries, invitations=invitations), 200
+    return jsonify(coterie_perso=coterie_perso, coteries=coteries, invitations=invitations, admin=is_admin(user.id)), 200
 
 @webapp.route('/api/group/<int:id>', endpoint='get_coterie', methods=('GET',))
 @user_jwt_check
@@ -495,6 +489,13 @@ def delete_partage(id):
         return jsonify(message='Partage supprimé'), 200
     return jsonify(message='Partage non supprimé'), 400
 
+def coterie_lisible(coterie_id):
+    """La coterie si l'utilisateur connecté en est membre, sinon None. 0 : toutes les coteries, pour l'administrateur seul"""
+    if coterie_id == 0:
+        return ToutesCoteries() if is_admin(get_jwt_identity()) else None
+    coterie = sg.db.session.get(Coterie, coterie_id)
+    return coterie if coterie is not None and coterie.has_partage(get_jwt_identity(), False) else None
+
 # EVENTS
 EVENT_TYPES_FILTERABLE = ('Combat', 'Connaissance des Monstres', 'Analyse Anatomique', 'Trésor', 'Champignon',
                           'Téléportation', 'Construire un Piège', 'Suivant', 'Utilisateur', 'Déplacement')
@@ -503,64 +504,118 @@ EVENT_TYPES_FILTERABLE = ('Combat', 'Connaissance des Monstres', 'Analyse Anatom
 @webapp.route('/api/events/<int:coterie_id>/<int:limit>/<int:offset>/<int:last_time>/revert', endpoint='get_user_events', methods=('GET',))
 @user_jwt_check
 def get_user_events(coterie_id, limit, offset, last_time):
-    coterie = sg.db.session.get(Coterie, coterie_id)
-    if coterie is not None and coterie.has_partage(get_jwt_identity(), False):
+    coterie, viewer_id = coterie_lisible(coterie_id), get_jwt_identity()
+    if coterie_id == 0 and coterie is not None and request.args.get('coterie', type=int):   # ?coterie= : l'administrateur en regarde une seule
+        coterie, viewer_id = sg.db.session.get(Coterie, request.args.get('coterie', type=int)), None
+    if coterie is not None:
         # Optional filter on event types: ?types=Combat,Analyse Anatomique
         types = [t for t in request.args.get('types', '').split(',') if t in EVENT_TYPES_FILTERABLE] or None
-        return jsonify(events=coterie.get_events(min(limit, 100), offset, abs(last_time), 'revert' in request.url_rule.rule, types, get_jwt_identity())), 200
+        return jsonify(events=coterie.get_events(min(limit, 100), offset, abs(last_time), 'revert' in request.url_rule.rule, types, viewer_id, request.args.get('numero', type=int))), 200
     return jsonify(message='Autorisation requise'), 401
 
-# ADMINISTRATION (créateur seulement)
-@webapp.route('/api/admin/stats', endpoint='admin_stats', methods=('GET',))
-@admin_check
-def admin_stats():
-    """Totaux sur une période (?gran=jour|semaine|mois|annee&debut=AAAA-MM-JJ) et sur la précédente,
-    à durée égale. ?type=<sciz_type> (répétable) restreint les événements."""
-    gran = request.args.get('gran', 'mois')
-    if gran not in stats.STEP:
+# CARTE
+def compresse(data):
+    """Réponse JSON compressée : la carte pèse plusieurs centaines de Ko"""
+    r = jsonify(data)
+    if 'gzip' in request.headers.get('Accept-Encoding', ''):
+        r.set_data(gzip.compress(r.get_data(), 5))
+        r.headers['Content-Encoding'], r.headers['Vary'] = 'gzip', 'Accept-Encoding'
+    return r, 200
+
+@webapp.route('/api/carte/lieux', endpoint='get_carte_lieux', methods=('GET',))
+@user_jwt_check
+def get_carte_lieux():
+    return compresse(carte.lieux())
+
+@webapp.route('/api/carte/stations', endpoint='get_carte_stations', methods=('GET',))
+@user_jwt_check
+def get_carte_stations():
+    return compresse(carte.stations())
+
+@webapp.route('/api/carte/communautaire', endpoint='get_carte_communautaire', methods=('GET',))
+@webapp.route('/api/carte/communautaire/<string:genre>/<int:id>', endpoint='get_carte_communautaire', methods=('GET',))
+@user_jwt_check
+def get_carte_communautaire(genre=None, id=None):
+    """Lieux et monstres, sans aucune donnée de coterie : pour tout inscrit"""
+    if genre is not None:
+        fiche = carte.fiche_communautaire(genre, id)
+        return (jsonify(fiche), 200) if fiche else (jsonify(message='Rien de plus n\'est connu de tous.'), 404)
+    jours = request.args.get('jours', 7, type=int)
+    return compresse(carte.communautaire(get_jwt_identity(), jours if jours in carte.JOURS else 7))
+
+@webapp.route('/api/carte/<int:coterie_id>', endpoint='get_carte', methods=('GET',))
+@webapp.route('/api/carte/<int:coterie_id>/<string:genre>/<int:id>', endpoint='get_carte', methods=('GET',))
+@user_jwt_check
+def get_carte(coterie_id, genre=None, id=None):
+    """Carte de la coterie (?jours=1|7|30), ou fiche d'un de ses éléments"""
+    coterie = coterie_lisible(coterie_id)
+    if coterie is None:
+        return jsonify(message='Autorisation requise'), 401
+    if genre is not None:
+        fiche = carte.fiche(coterie, genre, id)
+        return (jsonify(fiche), 200) if fiche else (jsonify(message='La coterie ne sait rien de plus.'), 404)
+    jours = request.args.get('jours', 7, type=int)
+    return compresse(carte.carte(coterie, get_jwt_identity(), jours if jours in carte.JOURS else 7))
+
+@webapp.route('/api/diplomatie/<int:coterie_id>', endpoint='set_diplomatie', methods=('POST',))
+@webapp.route('/api/diplomatie/<int:coterie_id>/<int:id>', endpoint='set_diplomatie', methods=('DELETE',))
+@user_jwt_check
+def set_diplomatie(coterie_id, id=None):
+    """Ajoute, remplace ou retire une ligne (admins de la coterie) ; renvoie la liste à jour"""
+    coterie = sg.db.session.get(Coterie, coterie_id)
+    if coterie is None or not coterie.has_partage(get_jwt_identity(), True):
+        return jsonify(message='Réservé aux administrateurs de la coterie'), 401
+    if id is not None:
+        diplomatie.retire(coterie_id, id)
+    else:
+        try:
+            diplomatie.note(coterie_id, get_jwt_identity(), request.get_json())
+        except ValueError as e:
+            sg.db.session.rollback()
+            return jsonify(message=str(e)), 400
+    return jsonify(diplomatie.liste(coterie_id)), 200
+
+@webapp.route('/api/diplomatie/cherche', endpoint='search_diplomatie', methods=('GET',))
+@user_jwt_check
+def search_diplomatie():
+    return jsonify(diplomatie.cherche(request.args.get('genre'), request.args.get('q'))), 200
+
+# STATISTIQUES
+@webapp.route('/api/stats', endpoint='get_stats', methods=('GET',))
+@webapp.route('/api/mes-stats', endpoint='get_stats', methods=('GET',))
+@user_jwt_check
+def get_stats():
+    """Statistiques d'une période (?gran=jour|semaine|mois|annee&debut=AAAA-MM-JJ), comparée à la précédente à durée égale,
+    ou depuis le début (?gran=tout) :
+    tous les trõlls (?type=<sciz_type>, répétable, restreint les événements), ou celui qui est connecté."""
+    gran, s = request.args.get('gran', 'mois'), sg.db.session
+    if gran not in stats.MOYENNES:
         return jsonify(message='Période inconnue'), 400
     try:
         debut = datetime.date.fromisoformat(request.args.get('debut') or datetime.date.today().replace(day=1).isoformat())
     except ValueError:
         return jsonify(message='Date invalide'), 400
-    types = request.args.getlist('type')
-    s = sg.db.session
+    if not datetime.date(2000, 1, 1) <= debut <= datetime.date.today():
+        return jsonify(message='Date hors de l\'historique'), 400
+    if request.path == '/api/mes-stats':
+        return jsonify(stats.page(s, gran, debut, troll=int(get_jwt_identity()))), 200
     stats.fill_days(s)
-    s.execute(text('set local statement_timeout = 20000'))
-    a, b, pa, pb = stats.periods(gran, debut)
-    if b <= a:
-        return jsonify(message='Période dans le futur'), 400
+    res = stats.page(s, gran, debut, request.args.getlist('type'))
     hooks = {t: n for t, n in s.execute(text("select type, count(*) from sciz.hook where jwt is not null "
                                              "and (type <> 'Discord' or channel_id is not null) group by 1"))}
     return jsonify(
-        periode={'debut': a.isoformat(), 'fin': b.isoformat(), 'jours': (b - a).total_seconds() / 86400},
-        precedente={'debut': pa.isoformat(), 'fin': pb.isoformat()},
+        **res,
         maisonnees=s.execute(text('select count(distinct t.maisonnee_id) from sciz.user u join sciz.being_troll t on t.id = u.id')).scalar(),
         coteries=s.execute(text('select count(*) from sciz.coterie where grouped')).scalar(),
-        evenements=[stats.events(s, a, b, types), stats.events(s, pa, pb, types)],
-        appels_mh=[stats.mh_calls(s, a, b), stats.mh_calls(s, pa, pb)],
         integrations=[{'type': t, 'branchees': hooks.get(t, 0)} for t in ('Discord', 'Mountyzilla', 'Miaou')],
     ), 200
 
-@webapp.route('/api/admin/events/<int:limit>/<int:last_time>', endpoint='admin_events', methods=('GET',))
-@admin_check
-def admin_events(limit, last_time):
-    """Tous les événements, du plus récent au plus ancien (curseur : time <= last_time).
-    Filtres facultatifs : ?type=<sciz_type> (répétable) et ?coterie=<id> (événements de ses membres qui partagent)."""
-    limit, types = min(limit, 100), request.args.getlist('type')
-    coterie_id = request.args.get('coterie', type=int)
-    if coterie_id:
-        coterie = sg.db.session.get(Coterie, coterie_id)
-        return jsonify(events=coterie.get_events(limit, 0, last_time, True, types or None) if coterie else []), 200
-    params, cond = {'n': limit}, ''
-    if last_time:
-        cond, params['since'] = cond + ' and time <= :since', datetime.datetime.fromtimestamp(last_time / 1000.0)
-    if types:
-        cond, params['types'] = cond + ' and sciz_type = any(:types)', types
-    sg.db.session.execute(text('set local statement_timeout = 20000'))   # un type rare oblige à parcourir loin
-    ids = [r[0] for r in sg.db.session.execute(text('select id from sciz.event where time is not null %s order by time desc, id desc limit :n' % cond), params)]
-    return jsonify(events=Coterie.render_events(ids) if ids else []), 200
+@webapp.route('/api/stats/trolls', endpoint='get_stats_trolls', methods=('GET',))
+@user_jwt_check
+def get_stats_trolls():
+    return jsonify(stats.trolls(sg.db.session)), 200
 
+# ADMINISTRATION (créateur seulement)
 @webapp.route('/api/admin/coteries', endpoint='admin_coteries', methods=('GET',))
 @admin_check
 def admin_coteries():
@@ -601,6 +656,47 @@ def renew(id):
         sg.db.upsert(hook)
         return jsonify(message='Hook renouvelé'), 200
     return jsonify(message='Autorisation requise'), 401
+
+# NOTIFICATIONS DESKTOP (intégration personnelle : voir modules/desktop.py)
+@webapp.route('/api/desktop/etat', endpoint='etat_desktop', methods=('POST',))
+@user_jwt_check
+def etat_desktop():
+    return jsonify(desktop.etat(get_jwt_identity(), (request.get_json() or {}).get('endpoint'))), 200
+
+@webapp.route('/api/desktop', endpoint='regler_desktop', methods=('POST',))
+@user_jwt_check
+def regler_desktop():
+    if get_jwt().get('impersonated_by'):
+        return jsonify(message='Indisponible en étant connecté comme un autre trõll'), 403
+    data = request.get_json() or {}
+    try:
+        return jsonify(coteries=desktop.regler(get_jwt_identity(), data.get('endpoint'), data.get('p256dh'), data.get('auth'), data.get('coteries') or [])), 200
+    except ValueError as e:
+        return jsonify(message=str(e)), 400
+
+@webapp.route('/api/desktop/test', endpoint='tester_desktop', methods=('POST',))
+@user_jwt_check
+def tester_desktop():
+    if get_jwt().get('impersonated_by'):
+        return jsonify(message='Indisponible en étant connecté comme un autre trõll'), 403
+    try:
+        desktop.tester(get_jwt_identity(), (request.get_json() or {}).get('endpoint'))
+    except ValueError as e:
+        return jsonify(message=str(e)), 400
+    return jsonify(message='Notification envoyée'), 200
+
+@webapp.route('/api/desktop/oublier', endpoint='oublier_desktop', methods=('POST',))
+@user_jwt_check
+def oublier_desktop():
+    desktop.oublier((request.get_json() or {}).get('endpoint'))
+    return jsonify(message='Notifications desktop arrêtées sur ce navigateur'), 200
+
+# Le navigateur n'accepte ce script que servi à la racine du site
+@webapp.route('/sw.js')
+def service_worker():
+    res = make_response(webapp.send_static_file('sw.js'))
+    res.headers['Cache-Control'] = 'no-cache'
+    return res
 
 # HOOKS DATA
 @webapp.route('/api/hook/events', endpoint='get_hook_events', methods=('GET',))
@@ -644,7 +740,8 @@ def get_bestiaire():
     data = request.get_json()
     if 'name' not in data or 'age' not in data:
         return jsonify(message='Une erreur est survenue...'), 400
-    return jsonify(bestiaire=sg.req.bestiaire(data.get('name'), data.get('age'))), 200
+    espece = carte.espece(str(data.get('name')), [m for m, in sg.db.session.query(MetaMob.nom)])
+    return jsonify(bestiaire=sg.req.bestiaire(data.get('name'), data.get('age')), espece=espece), 200
 
 @webapp.route('/api/bestiaire/check', endpoint='bestiaire_check', methods=('POST',))
 @jwt_check

@@ -4,7 +4,7 @@
       <TrollAvatar :src="session.user?.blason_uri" :name="session.user?.nom" :seed="session.user?.id" :size="64" rounded="xl" />
       <div>
         <h1 class="page-title">{{ session.user?.nom }}</h1>
-        <div class="page-subtitle">Trõll n° {{ session.user?.id }}<template v-if="evenements !== null"> | {{ evenements.toLocaleString('fr-FR') }} événement{{ evenements > 1 ? 's' : '' }} traité{{ evenements > 1 ? 's' : '' }}</template></div>
+        <div class="page-subtitle">Trõll n° {{ session.user?.id }}</div>
       </div>
     </div>
 
@@ -168,7 +168,7 @@ import {
   mdiAccountSync, mdiEyeRefreshOutline, mdiHistory, mdiAlertOctagonOutline,
 } from '@mdi/js'
 import TrollAvatar from '../components/TrollAvatar.vue'
-import { getProfil, saveProfil, deleteProfil, countOwnEvents, getMhCalls, doMhCall } from '../lib/api'
+import { getProfil, saveProfil, deleteProfil, getMhCalls, doMhCall } from '../lib/api'
 import { session, clearSession } from '../lib/session'
 import { copyText, notify } from '../lib/notify'
 import { formatDateTime, wallMs } from '../lib/time'
@@ -189,7 +189,6 @@ const calls = ref([])
 const callsTotal = ref(0)
 const callsEver = ref(0)
 const callsDays = ref(30)
-const evenements = ref(null)
 const callsPage = ref(1)
 const deleteDialog = ref(false)
 const deleteConfirm = ref(false)
@@ -291,7 +290,6 @@ watch(callsPage, loadCalls)
 onMounted(async () => {
   try { await load() } catch (e) { notify.error(e.message) }
   loadCalls()
-  countOwnEvents().then((r) => { evenements.value = r.total }).catch(() => {})
 })
 </script>
 

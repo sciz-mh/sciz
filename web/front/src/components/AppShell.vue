@@ -1,11 +1,13 @@
 <template>
   <!-- Bureau : menu latéral -->
-  <v-navigation-drawer v-if="desktop" permanent :width="264" class="shell-drawer" border="0">
+  <v-navigation-drawer v-if="desktop" permanent :width="264" :rail="prefs.menuReplie" :rail-width="72" class="shell-drawer" :class="{ replie: prefs.menuReplie }" border="0">
     <div class="d-flex align-center ga-3 px-5 pt-5 pb-4">
       <img :src="logo" alt="" class="brand-logo">
-      <div class="brand-name">SCIZ</div>
-      <v-spacer />
-      <ThemeToggle size="small" />
+      <template v-if="!prefs.menuReplie">
+        <div class="brand-name">SCIZ</div>
+        <v-spacer />
+        <ThemeToggle size="small" />
+      </template>
     </div>
 
     <v-list nav density="comfortable" class="px-3" color="primary">
@@ -14,10 +16,13 @@
         :key="item.to"
         :to="item.to"
         :prepend-icon="item.icon"
-        :title="item.title"
+        :title="prefs.menuReplie ? undefined : item.title"
+        :aria-label="item.title"
         rounded="lg"
       >
-        <template v-if="item.badge" #append>
+        <v-tooltip v-if="prefs.menuReplie" activator="parent" location="end">{{ item.title }}<template v-if="item.badge"> ({{ item.badge }})</template></v-tooltip>
+        <span v-if="prefs.menuReplie && item.badge" class="point" />
+        <template v-if="item.badge && !prefs.menuReplie" #append>
           <v-badge :content="item.badge" color="primary" inline />
         </template>
       </v-list-item>
@@ -25,9 +30,15 @@
 
     <template #append>
       <div class="pa-3">
+        <v-list-item
+          :prepend-icon="prefs.menuReplie ? mdiChevronDoubleRight : mdiChevronDoubleLeft" :title="prefs.menuReplie ? undefined : 'Réduire le menu'" :aria-label="prefs.menuReplie ? 'Agrandir le menu' : 'Réduire le menu'"
+          rounded="lg" density="comfortable" class="bascule mb-2" @click="prefs.menuReplie = !prefs.menuReplie"
+        >
+          <v-tooltip v-if="prefs.menuReplie" activator="parent" location="end">Agrandir le menu</v-tooltip>
+        </v-list-item>
         <UserMenu location="end bottom">
           <template #activator="{ props: menuProps }">
-            <v-list-item v-bind="menuProps" rounded="lg" class="user-chip" lines="two">
+            <v-list-item v-bind="menuProps" rounded="lg" class="user-chip" lines="two" :aria-label="'Compte de ' + (session.user?.nom || '')">
               <template #prepend>
                 <TrollAvatar :src="session.user?.blason_uri" :name="session.user?.nom" :seed="session.user?.id" :size="34" />
               </template>
@@ -89,8 +100,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useDisplay } from 'vuetify'
-import { mdiBat, mdiBookOpenPageVariantOutline, mdiAccountGroupOutline, mdiAccountCircleOutline, mdiShieldAccountOutline, mdiIncognito } from '@mdi/js'
-import { getProfil } from '../lib/api'
+import { mdiChevronDoubleLeft, mdiChevronDoubleRight, mdiBat, mdiBookOpenPageVariantOutline, mdiAccountGroupOutline, mdiAccountCircleOutline, mdiIncognito, mdiChartBar, mdiMapOutline } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
 import UserMenu from './UserMenu.vue'
 import ThemeToggle from './ThemeToggle.vue'
@@ -101,6 +111,7 @@ import { stopImpersonation } from '../lib/api'
 import { notify } from '../lib/notify'
 import { groups, loadGroups } from '../lib/coteries'
 import { image } from '../lib/images'
+import { prefs } from '../lib/prefs'
 
 const route = useRoute()
 const { mdAndUp } = useDisplay()
@@ -109,24 +120,21 @@ const logo = image('logo')
 
 const nav = computed(() => [
   { to: '/voliere', title: 'Volière', icon: mdiBat },
+  { to: '/carte', title: 'Carte', icon: mdiMapOutline },
   { to: '/bestiaire', title: 'Bestiaire', icon: mdiBookOpenPageVariantOutline },
   { to: '/coteries', title: 'Coteries', icon: mdiAccountGroupOutline, badge: groups.invitations.length || null },
+  { to: '/stats', title: 'Stats', icon: mdiChartBar },
   { to: '/profil', title: 'Profil', icon: mdiAccountCircleOutline },
-  ...(admin.value ? [{ to: '/admin', title: 'Admin', icon: mdiShieldAccountOutline }] : []),
 ])
-const admin = ref(false)   // affichage seulement : le serveur vérifie lui-même chaque appel d'administration
 
-onMounted(() => {
-  loadGroups().catch(() => {})
-  getProfil().then((p) => { admin.value = !!p.admin }).catch(() => {})
-})
+onMounted(() => loadGroups().catch(() => {}))
 
 const leaving = ref(false)
 async function leave () {
   leaving.value = true
   try {
     await stopImpersonation()
-    window.location.assign('/admin')
+    window.location.assign('/voliere')
   } catch (e) {
     notify.error(e.message)
     leaving.value = false
@@ -145,6 +153,12 @@ async function leave () {
 .user-chip { padding-inline: 10px !important; }
 .user-chip :deep(.v-list-item__prepend > .v-list-item__spacer) { width: 10px; }
 .user-chip { border: thin solid rgba(var(--v-border-color), var(--v-border-opacity)); }
+.bascule { opacity: 0.75; }
+.bascule, .shell-drawer :deep(.v-list--nav .v-list-item) { padding-inline: 12px; }
+.point { position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 99px; background: rgb(var(--v-theme-primary)); }
+.replie .brand-logo { width: 40px; margin-inline: -4px; }
+.replie .user-chip { padding-inline: 6px !important; }
+.replie .user-chip :deep(.v-list-item__prepend > .v-list-item__spacer) { width: 0; }
 .shell-appbar {
   background: rgb(var(--v-theme-surface)) !important;
   border-bottom: thin solid rgba(var(--v-border-color), var(--v-border-opacity));
@@ -153,6 +167,9 @@ async function leave () {
   border-top: thin solid rgba(var(--v-border-color), var(--v-border-opacity));
   padding-bottom: env(safe-area-inset-bottom);
 }
+/* Les six entrées doivent tenir dans 360 px */
+.shell-bottom :deep(.v-btn) { min-width: 0 !important; padding: 0 2px; }
+.shell-bottom :deep(.v-btn__content > span) { font-size: 0.68rem; white-space: nowrap; }
 .shell-main { min-height: 100vh; }
 .shell-footer {
   background: rgb(var(--v-theme-surface)) !important;

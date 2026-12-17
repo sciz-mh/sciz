@@ -45,8 +45,9 @@
         <ul>
           <li>Vos données servent uniquement à faire fonctionner SCIZ : classer et afficher vos notifications, et les partager avec vos coteries selon les réglages que vous choisissez.</li>
           <li>Les membres d'une coterie voient ce que vous y partagez. Les intégrations activées par une coterie (Discord, Miaou, Mountyzilla) reçoivent ses notifications.</li>
+          <li>Si vous activez les notifications desktop, SCIZ garde l'adresse de notification de votre navigateur, jusqu'à ce que vous les désactiviez ou vous déconnectiez. Les notifications passent par le service de l'éditeur du navigateur (Google, Mozilla, Microsoft ou Apple), chiffrées : il ne peut pas les lire.</li>
           <li>Les CdM alimentent le bestiaire commun, consultable par tous les utilisateurs de SCIZ et depuis le bot Discord.</li>
-          <li>SCIZ est hébergé par Hetzner Online GmbH, en Allemagne (Union européenne). Aucune donnée n'est transmise à d'autres tiers.</li>
+          <li>SCIZ est hébergé par Hetzner Online GmbH, en Allemagne (Union européenne). Aucune autre donnée n'est transmise à des tiers.</li>
         </ul>
 
         <h3 id="conservation"><a href="#conservation" class="anchor" aria-label="Lien vers cette section" @click.prevent="go('conservation')">#</a>Conservation et suppression</h3>

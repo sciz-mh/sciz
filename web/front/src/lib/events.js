@@ -235,5 +235,5 @@ export function eventDetails (item) {
   ].filter(([, v]) => isNum(v) && v !== 0).map(([label, v]) => ({ label, value: `+${v}` }))
   if (item.type.key !== 'user' && isNum(item.event.pa)) gains.push({ label: 'PA', value: item.event.pa ? `-${item.event.pa}` : '0', cout: true })   // les PA d'une DLA sont ceux qui restent
   const extra = [['État', item.event.etat], ['Objets utilisés', item.event.objets]]
-  return { ...d, stats: clean(d.stats), facts: clean([...d.facts, ...extra.filter(([l]) => ![...d.facts, ...d.stats].some(([x]) => x === l))]), gains }
+  return { ...d, title: d.title.replaceAll('´', '’'), stats: clean(d.stats), facts: clean([...d.facts, ...extra.filter(([l]) => ![...d.facts, ...d.stats].some(([x]) => x === l))]), gains }
 }

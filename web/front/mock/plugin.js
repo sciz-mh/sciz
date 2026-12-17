@@ -1,6 +1,7 @@
 // Fausse API SCIZ pour le développement : `npm run dev:mock`.
 // Reproduit les routes et les formats de web/server.py avec les données inventées de mock/data.js.
 import { db, ME, TROLLS, MAISONNEE, OTHERS, troll, activeMembers, MOB_LIST, bestiaire, CALLS, httpDate, parisWall, maybeNewEvent, resetDb } from './data.js'
+import STATS from './stats.json' with { type: 'json' }
 
 const b64url = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')
 function fakeJwt (t) {
@@ -8,6 +9,37 @@ function fakeJwt (t) {
   return [b64url({ alg: 'HS256', typ: 'JWT' }), b64url({ identity: t.id, nom: t.nom, blason_uri: t.blason_uri, hook_type: 'USER', iat: now, exp: now + db.profil.session * 3600 }), 'mock-signature'].join('.')
 }
 let currentUser = ME
+
+// Carte : monstres répartis au hasard, toujours les mêmes
+const CARTE = (() => {
+  let g = 7
+  const r = (a, b) => { g = (g * 16807) % 2147483647; return a + (g % (b - a + 1)) }
+  const pt = () => ({ x: r(-100, 100), y: r(-100, 100), n: r(-100, -1), vu: [r(1, 500), r(1500, 9000), r(11000, 40000)][r(0, 2)] })
+  const noms = [['Daemonite', 'Démon', 26], ['Gobelin', 'Humanoide', 4], ['Capitan', 'Mort-Vivant', 35], ['Pititabeille', 'Insecte', 1]]
+  const suite = (nb, f) => Array.from({ length: nb }, (_, i) => f(i))
+  return {
+    coterie: {
+      diplomatie: [{ id: 1, genre: 'guilde', cible: '77', nom: 'Les Essais', statut: 'ennemi', note: 'Attaquent en groupe', auteur: 'Grümf le Vaillant' }, { id: 2, genre: 'espece', cible: 'Daemonite', nom: 'Daemonite', statut: 'surveille', note: null, auteur: null }, { id: 3, genre: 'troll', cible: '104001', nom: 'Grümf le Vaillant', statut: 'ami', note: null, auteur: null }], admin: true, heure: '2026-12-17T11:30:00', jours: 7, partagent: 6, moi: { x: 12, y: -8, n: -30 },
+      trolls: [{ id: 104001, nom: 'Grümf le Vaillant', race: 'Durakuir', niv: 42, guilde: 'Les Essais', guilde_id: 77, membre: true, x: 12, y: -8, n: -30, vu: 5 }, ...suite(120, (i) => ({ id: 105000 + i, nom: 'Trõll ' + i, race: 'Skrim', niv: r(1, 60), guilde: i % 3 ? null : 'Les Essais', guilde_id: i % 3 ? null : 77, membre: i < 6, ...pt() }))],
+      monstres: [{ id: 8000001, nom: 'Daemonite', age: 'Novice', tag: null, niv: [26, 28], famille: 'Démon', suivant: false, x: 12, y: -8, n: -31, vu: 5 }, ...suite(3000, (i) => { const m = noms[r(0, 3)]; return { id: 8100000 + i, nom: i % 9 ? m[0] : 'Gowap Apprivoisé', age: 'Novice', tag: null, niv: i % 11 ? [m[2], m[2] + 2] : null, famille: m[1], suivant: i % 9 === 0, ...pt() } })],
+      tresors: suite(900, (i) => ({ id: 17000000 + i, nom: 'Potion', type: 'Potion', ...pt() })), champignons: suite(200, (i) => ({ id: 9000000 + i, nom: 'Champignon', ...pt() })),
+      pieges: [{ id: 4000001, nom: 'Piège à Feu', x: 13, y: -8, n: -30 }, { id: 4000002, nom: 'Piège à Glue', x: 16, y: -10, n: -30 }],
+    },
+    lieux: { noms: ['Puits', 'Grande Tanière (9)', 'Forge', 'Nid', 'Portail de Téléportation'], genres: ['danger', 'lieu', 'lieu', 'repaire', 'transport'], lieux: suite(1500, (i) => { const k = r(0, 4); return [4100000 + i, k, k, r(-100, 100), r(-100, 100), r(-100, -1)] }), trous: suite(306, () => [r(-100, 100), r(-100, 100), [-99, -69, -59][r(0, 2)]]) },
+    stations: suite(350, (i) => [1900000 + i, r(-100, 100), r(-100, 100), r(-95, -10), [0, 0, 100, 1000, 99999][r(0, 4)], [0.6, 1, 1.4][r(0, 2)], 'Téléporteur ' + i]),
+  }
+})()
+
+// Comme le serveur : « depuis le début » n'a ni comparaison ni moyenne
+function statsDe (req, s) {
+  if (!req.url.includes('gran=tout')) return s
+  const seul = (v) => [v[0], 0, 0]
+  return {
+    ...s, moyenne_sur: 0, periode: { ...s.periode, debut: '2021-01-01T00:00:00' }, chiffres: Object.fromEntries(Object.entries(s.chiffres).map(([k, v]) => [k, seul(v)])),
+    courbe: [2021, 2022, 2023, 2024, 2025, 2026].map((a, i) => ({ debut: a + '-01-01', n: s.courbe[i].n })),
+    ...(s.evenements && { evenements: [...seul(s.evenements), 0], appels_mh: [...seul(s.appels_mh), 0] }),
+  }
+}
 
 const coterieOut = (c, withHooks) => {
   const o = { ...c, mp_link: `https://games.mountyhall.com/mountyhall/Messagerie/MH_Messagerie.php?cat=3&dest=${activeMembers(c.id).join(',')}`, px_link: null }
@@ -44,7 +76,7 @@ const routes = [
     const actifs = mine.filter((c) => c.grouped && !myPartage(c.id).pending)
     const invites = path.includes('withinvites') ? mine.filter((c) => c.grouped && myPartage(c.id).pending) : []
     const wh = path.includes('withhooks')
-    return [200, { coterie_perso: coterieOut(perso, wh), coteries: actifs.map((c) => coterieOut(c, wh)), invitations: invites.map((c) => coterieOut(c, wh)) }]
+    return [200, { coterie_perso: coterieOut(perso, wh), coteries: actifs.map((c) => coterieOut(c, wh)), invitations: invites.map((c) => coterieOut(c, wh)), admin: currentUser.id === 104001 }]
   }],
   ['GET', /^\/shares\/(\d+)$/, (req, res, [id]) => {
     const list = partagesOf(+id).filter((p) => !p.end)
@@ -138,7 +170,15 @@ const routes = [
     return [401, { message: 'Autorisation requise' }]
   }],
 
+  // Notifications desktop (clé d'exemple)
+  ['POST', /^\/desktop\/etat$/, () => [200, { cle: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', coteries: db.desktop || [] }]],
+  ['POST', /^\/desktop$/, (req, res, m, body) => [200, { coteries: db.desktop = body.coteries }]],
+  ['POST', /^\/desktop\/test$/, () => [200, {}]],
+  ['POST', /^\/desktop\/oublier$/, () => { db.desktop = []; return [200, {}] }],
+
   // Profil
+  ['GET', /^\/admin\/coteries$/, () => [200, { coteries: db.coteries.filter((c) => c.grouped).map(({ id, nom }) => ({ id, nom })) }]],
+  ['GET', /^\/admin\/users/, () => [200, { users: [{ id: 104002, nom: 'Exemple' }] }]],
   ['GET', /^\/profil$/, () => [200, db.profil]],
   ['POST', /^\/profil$/, (req, res, m, body) => {
     const s = parseInt(body.session, 10)
@@ -146,7 +186,10 @@ const routes = [
     Object.assign(db.profil, { user_mail: body.user_mail.trim(), session: s, pwd_mh: body.pwd_mh.trim(), max_sp_dyn: Math.max(0, Math.min(16, parseInt(body.max_sp_dyn, 10))) })
     return [200, { message: 'Profil sauvegardé !' }]
   }],
-  ['GET', /^\/profil\/evenements$/, () => [200, { total: 23289 }]],
+  // Statistiques : toujours les mêmes, quelle que soit la période
+  ['GET', /^\/stats\/trolls$/, () => [200, STATS.trolls]],
+  ['GET', /^\/stats$/, (req) => [200, statsDe(req, STATS.stats)]],
+  ['GET', /^\/mes-stats$/, (req) => [200, statsDe(req, STATS.moi)]],
   ['DELETE', /^\/profil$/, () => [200, { message: 'Profil supprimé !' }]],
   ['GET', /^\/calls\/(\d+)$/, (req, res, [page]) => [200, { total: CALLS.length, depuis_toujours: CALLS.length + 1843, jours: 30, calls: CALLS.slice((page - 1) * 10, page * 10) }]],
   ['POST', /^\/mh_sp_call\/(\w+)$/, (req, res, [script]) => {
@@ -162,16 +205,32 @@ const routes = [
     const q = (body.search || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
     return [200, MOB_LIST.filter((x) => x.nom.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').includes(q))]
   }],
+  ['GET', /^\/diplomatie\/cherche$/, (req) => { const p = new URL(req.url, 'http://x').searchParams; return [200, p.get('genre') === 'guilde' ? [{ cible: '77', nom: 'Les Essais' }] : [{ cible: '105010', nom: 'Trõll 10' }]] }],
+  ['POST', /^\/diplomatie\/(\d+)$/, (req, res, p, body) => { const d = CARTE.coterie.diplomatie; const i = d.findIndex((l) => l.genre === body.genre && l.cible === body.cible); const l = { id: i < 0 ? 90 + d.length : d[i].id, nom: body.cible, auteur: 'Grümf le Vaillant', ...body }; i < 0 ? d.push(l) : d.splice(i, 1, l); return [200, d] }],
+  ['DELETE', /^\/diplomatie\/(\d+)\/(\d+)$/, (req, res, [, id]) => { CARTE.coterie.diplomatie = CARTE.coterie.diplomatie.filter((l) => l.id !== Number(id)); return [200, CARTE.coterie.diplomatie] }],
+  ['GET', /^\/carte\/stations$/, () => [200, CARTE.stations]],
+  ['GET', /^\/carte\/lieux$/, () => [200, CARTE.lieux]],
+  ['GET', /^\/carte\/communautaire$/, () => [200, { ...CARTE.coterie, partagent: undefined, trolls: [], tresors: [], champignons: [], pieges: [], diplomatie: [], admin: false, monstres: CARTE.coterie.monstres.filter((m) => !m.suivant).map(({ id, nom, age, niv, famille, x, y, n, vu }, i) => ({ id, nom: i % 400 ? nom : 'Grosse Liche', age, niv, famille, x, y, n, vu: Math.floor(vu / 1440) * 1440 })) }]],
+  ['GET', /^\/carte\/communautaire\/(\w+)\/(\d+)$/, (req, res, [, id]) => [200, { titre: `Grosse Liche [Antédiluvienne] (${id})`, lien: 'https://games.mountyhall.com', blason: null, lignes: [['Famille', 'Mort-Vivant'], ['Niveau', '70 à 74']] }]],
+  ['GET', /^\/carte\/(\d+)$/, (req, res, [cid]) => (myPartage(cid) || (cid === '0' && currentUser.id === 104001) ? [200, CARTE.coterie] : [401, { message: 'Autorisation requise' }])],
+  ['GET', /^\/carte\/(\d+)\/(\w+)\/(\d+)$/, (req, res, [, genre, id]) => (genre === 'champignons' ? [404, { message: 'La coterie ne sait rien de plus.' }]
+    : [200, { titre: `Exemple (${id})`, lien: genre === 'monstres' ? 'https://games.mountyhall.com' : null, blason: genre === 'monstres' ? 'https://www.mountyhall.com/images/Monstres/VB_BoujDla.jpg' : null, lignes: genre === 'trolls' ? [['Race', 'Durakuir'], ['Niveau', '42'], ['Points de vie', '180 / 240'], ['Attaque', '12D6 +8 +2'], ['Esquive', '14D6 +3 -4'], ['Dégâts', '9D3 +12 +4'], ['Vue', '7 +2'], ['Profil du', '17/12/2026 à 10h33']]
+      : [['Famille', 'Monstre'], ['Blessure', '20%, vie 187 à 194'], ['Niveau', '24'], ['PV', '230 à 250'], ['ATT', '8 à 9D6'], ['ESQ', '1D6 au plus'], ['DEG', '12 à 13D3'], ['REG', '15 à 16D3'], ['ARM', '1D3 au plus'], ['ARMP', '16'], ['ARMM', '1 au plus'], ['VUE', '6 à 7'], ['MM', '100 au plus'], ['RM', '10600 à 12500'], ['Capacité', 'Spores : Esquive | Dégâts | Régénération | Vue, 2 tours'], ['Attaques par tour', '1'], ['Vitesse', 'Lente'], ['Voit le caché', 'non'], ['Attaque à distance', 'oui'], ['Attaque magique', 'non'], ['Dernières infos', '01/10/2026 à 10h33']] }])],
   ['GET', /^\/nbCDM$/, () => [200, 48213]],
-  ['POST', /^\/bestiaire$/, (req, res, m, body) => [200, { bestiaire: bestiaire(body.name, body.age) }]],
+  ['POST', /^\/bestiaire$/, (req, res, m, body) => [200, { bestiaire: bestiaire(body.name, body.age), espece: body.name.split(' ')[0] }]],
 
   // Événements
   ['GET', /^\/events\/(\d+)\/(\d+)\/(\d+)\/(\d+)(\/revert)?$/, (req, res, [cid, limit, offset, last, revert]) => {
-    if (!myPartage(+cid) || myPartage(+cid).pending) return [401, { message: 'Autorisation requise' }]
+    const toutes = cid === '0' && currentUser.id === 104001
+    const une = +new URL(req.url, 'http://x').searchParams.get('coterie')
+    if (toutes) cid = une || 0
+    else if (!myPartage(+cid) || myPartage(+cid).pending) return [401, { message: 'Autorisation requise' }]
     maybeNewEvent()
-    const members = new Set(partagesOf(+cid).filter((p) => !p.pending && !p.end && p.sharingEvents).map((p) => p.user_id))
+    const members = toutes && !une ? { has: () => true } : new Set(partagesOf(+cid).filter((p) => !p.pending && !p.end && p.sharingEvents).map((p) => p.user_id))
     let list = db.events.filter((e) => members.has(e.event.owner_id))
-    const types = new URL(req.url, 'http://x').searchParams.get('types')
+    const args = new URL(req.url, 'http://x').searchParams
+    const types = args.get('types')
+    if (args.get('numero')) list = list.filter((e) => (e.event.owner_id + ' ' + e.repr).match(/\d+/g).includes(args.get('numero')))
     if (types) list = list.filter((e) => types.split(',').includes(e.event.sciz_type))
     const lastTime = +last
     if (lastTime) {

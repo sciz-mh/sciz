@@ -69,7 +69,6 @@ export const getBestiaire = (name, age) => post('/bestiaire', { name, age })
 // PROFIL
 export const getProfil = () => get('/profil')
 export const saveProfil = (data) => post('/profil', data)
-export const countOwnEvents = () => get('/profil/evenements')
 export const deleteProfil = () => del('/profil')
 export const getMhCalls = (page) => get('/calls/' + page)
 export const doMhCall = (script) => post('/mh_sp_call/' + script)
@@ -100,24 +99,41 @@ export const getInvitableUsers = (coterieId) => get('/users/' + coterieId)
 // HOOKS
 export const renewHook = (id) => post('/hook/renew/' + id)
 
+// NOTIFICATIONS DESKTOP
+export const etatDesktop = (endpoint) => post('/desktop/etat', { endpoint })
+export const reglerDesktop = (reglage) => post('/desktop', reglage)
+export const testerDesktop = (endpoint) => post('/desktop/test', { endpoint })
+export const oublierDesktop = (endpoint) => post('/desktop/oublier', { endpoint })
+
 // ÉVÉNEMENTS
 // lastTime : horodatage (ms epoch) ; revert = événements antérieurs à lastTime, sinon postérieurs
-export function getEvents (coterieId, { limit = 30, offset = 0, lastTime = 0, revert = false, types = [] } = {}) {
+export function getEvents (coterieId, { limit = 30, offset = 0, lastTime = 0, revert = false, types = [], numero = '', coterie = null } = {}) {
   let url = `/events/${coterieId}/${limit}/${offset}/${Math.max(0, Math.round(lastTime))}`
   if (revert) url += '/revert'
-  if (types && types.length) url += '?types=' + encodeURIComponent(types.join(','))
-  return get(url)
+  const q = new URLSearchParams()
+  if (types && types.length) q.set('types', types.join(','))
+  if (numero) q.set('numero', numero)
+  if (coterie) q.set('coterie', coterie) // administrateur : une seule parmi toutes
+  return get(url + (q.size ? '?' + q : ''))
 }
 export const deleteEvent = (id) => del('/events/' + id)
 
+// CARTE
+// id -1 : la carte communautaire
+const carteDe = (id) => '/carte/' + (id < 0 ? 'communautaire' : id)
+export const getCarte = (coterieId, jours) => get(`${carteDe(coterieId)}?jours=${jours}`)
+export const getCarteLieux = () => get('/carte/lieux')
+export const getCarteStations = () => get('/carte/stations')
+export const getCarteFiche = (coterieId, genre, id) => get(`${carteDe(coterieId)}/${genre}/${id}`)
+export const saveDiplomatie = (coterieId, ligne) => post('/diplomatie/' + coterieId, ligne)
+export const deleteDiplomatie = (coterieId, id) => del(`/diplomatie/${coterieId}/${id}`)
+export const searchDiplomatie = (genre, q) => get('/diplomatie/cherche?' + new URLSearchParams({ genre, q }))
+
+// STATISTIQUES (sans période, le serveur prend le mois en cours)
+const periodeQuery = ({ gran, debut, types = [] }) => new URLSearchParams([['gran', gran], ...(debut ? [['debut', debut]] : []), ...types.map((t) => ['type', t])])
+export const getStats = (p) => get('/stats?' + periodeQuery(p))
+export const getMesStats = (p) => get('/mes-stats?' + periodeQuery(p))
+export const getStatsTrolls = () => get('/stats/trolls')
+
 // Administration (le serveur refuse tout autre trõll que le créateur)
-export const getAdminStats = ({ gran, debut, types = [] }) => {
-  const q = new URLSearchParams([['gran', gran], ['debut', debut], ...types.map((t) => ['type', t])])
-  return get('/admin/stats?' + q)
-}
-export const getAdminEvents = (limit, lastTime, { types = [], coterie = null } = {}) => {
-  const q = new URLSearchParams(types.map((t) => ['type', t]))
-  if (coterie) q.set('coterie', coterie)
-  return get(`/admin/events/${limit}/${Math.max(0, Math.round(lastTime))}${q.size ? '?' + q : ''}`)
-}
 export const getAdminCoteries = () => get('/admin/coteries')
