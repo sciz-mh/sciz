@@ -52,9 +52,9 @@
           <div v-if="result.basis" class="text-body-medium text-medium-emphasis">{{ result.basis }}</div>
         </div>
         <v-spacer />
-        <v-btn variant="tonal" :prepend-icon="mdiMapSearchOutline" :to="surCarte(`${cible.nom} ${cible.age}`)">Voir sur la carte<v-tooltip activator="parent">Chercher « {{ cible.nom }} {{ cible.age }} » sur la carte communautaire</v-tooltip></v-btn>
-        <v-btn variant="tonal" :prepend-icon="mdiMapSearchOutline" :to="surCarte(cible.espece)">Voir sa famille<v-tooltip activator="parent">Chercher tous les « {{ cible.espece }} » sur la carte communautaire, quel que soit leur âge</v-tooltip></v-btn>
-        <v-btn color="primary" variant="tonal" :prepend-icon="mdiContentCopy" @click="copyText(rawText, 'CdM copiée')">Copier</v-btn>
+        <div class="d-flex ga-2">
+          <v-btn v-for="b in boutons" :key="b.titre" :icon="b.icon" :aria-label="b.titre" :to="b.to" size="small" rounded="lg" color="primary" variant="tonal" v-on="b.clic ? { click: b.clic } : {}"><v-icon :icon="b.icon" size="20" /><v-tooltip activator="parent" location="top">{{ b.titre }}</v-tooltip></v-btn>
+        </div>
       </div>
 
       <div class="stats">
@@ -88,7 +88,7 @@
 
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { mdiMagnify, mdiMapSearchOutline, mdiContentCopy, mdiBookOpenPageVariantOutline } from '@mdi/js'
+import { mdiMagnify, mdiMapMarkerOutline, mdiMapMarkerMultipleOutline, mdiContentCopy, mdiBookOpenPageVariantOutline } from '@mdi/js'
 import TrollAvatar from '../components/TrollAvatar.vue'
 import { searchMobs, getCdmCount, getBestiaire } from '../lib/api'
 import { parseCapacite } from '../lib/capacite'
@@ -179,6 +179,12 @@ const result = computed(() => {
   }
   return out
 })
+
+const boutons = computed(() => [
+  { icon: mdiMapMarkerOutline, titre: `Chercher « ${cible.value.nom} ${cible.value.age} » sur la carte communautaire`, to: surCarte(`${cible.value.nom} ${cible.value.age}`) },
+  { icon: mdiMapMarkerMultipleOutline, titre: `Chercher tous les « ${cible.value.espece} » sur la carte communautaire`, to: surCarte(cible.value.espece) },
+  { icon: mdiContentCopy, titre: 'Copier la CdM', clic: () => copyText(rawText.value, 'CdM copiée') },
+])
 
 onMounted(async () => {
   try { count.value = await getCdmCount() } catch { /* facultatif */ }

@@ -740,9 +740,7 @@ def get_bestiaire():
     data = request.get_json()
     if 'name' not in data or 'age' not in data:
         return jsonify(message='Une erreur est survenue...'), 400
-    # « Gnoll » pour « Petit Gnoll Alchimiste ». En mots entiers : une Banshee Nécromante n'est pas un Nécromant
-    nom = str(data.get('name'))
-    espece = max((m for m, in sg.db.session.query(MetaMob.nom) if m and re.search(r'(?<!\w)%s(?!\w)' % re.escape(m), nom)), key=len, default=nom)
+    espece = carte.espece(str(data.get('name')), [m for m, in sg.db.session.query(MetaMob.nom)])
     return jsonify(bestiaire=sg.req.bestiaire(data.get('name'), data.get('age')), espece=espece), 200
 
 @webapp.route('/api/bestiaire/check', endpoint='bestiaire_check', methods=('POST',))

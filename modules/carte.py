@@ -30,6 +30,13 @@ BORD = 120   # au-delà : arènes et autres lieux hors du Hall
 VUS = {'trolls': ('being_troll_private', 'troll_id'), 'monstres': ('being_mob_private', 'mob_id'),
        'tresors': ('tresor_private', 'tresor_id'), 'champignons': ('champi_private', 'champi_id')}
 SUIVANT = re.compile(r'apprivois|^familier\b|nâ-hàniym|^gowap express', re.I)
+# Gabarits de MountyHall, devant ou derrière le nom de l'espèce. « Géant » n'y est pas : Rat Géant est une espèce
+GABARIT_AVANT = re.compile(r"""^(?:(?:Gros(?:se)?|Petite?|Grande?|Enorme|Héros|Shaman|Barbare|Scout|Sorci(?:er|ère)|Frondeu(?:r|se)|Voleu(?:r|se)|Guerri(?:er|ère)|Paysan(?:ne)?|Champion(?:ne)?
+    |Archiatre|Prince(?:sse)?|Gardien(?:ne)?|Maître(?:sse)?|Reine|Alpha)\s+)+(?=\S)""", re.X)
+GABARIT_APRES = re.compile(r"""(?:\s+(?:Coriace|Cogneu(?:r|se)|Ronfleu(?:r|se)|Corrompue?|Malade|Trappeu(?:r|se)|Poisseu(?:x|se)|Alchimiste|Fouisseu(?:r|se)|Frénétique|Floue?|Esculape|Traqueu(?:r|se)|Gargantuesque
+    |Gigantesque|Colossale?|Effrayée?|Fou|Folle|Berserkere?|Guérisseu(?:r|se)|Fustigat(?:eur|rice)|Mutante?|Agressi(?:f|ve)|Cracheu(?:r|se)|Archaïque|Homomorphe|Homochrome|Psychophage
+    |Fanatique|Médicastre|Implacable|Morticole|Invocat(?:eur|rice)|Soldat|Planquée?|Ethérée?|Mentat|Lobotomisat(?:eur|rice)|Nécromante?|Vorace|Enragée?|Ouvri(?:er|ère)|Attentionnée?
+    |Spectrale?|Stridente?|Affamée?|Enflammée?|Réacti(?:f|ve)|Blindée?|Brutale?|Traff?iquée?|de\ \w+\ Cercle|des\ Abysses))+$""", re.X)
 # Repaires : les lieux où la moitié au moins des monstres présents sont des nouveau-nés (10 à 20 % ailleurs), mesuré sur 28 000 monstres
 GENRES_LIEUX = (('danger', re.compile(r'^(Puits|Geyser|Gouffre|Fissure|Fosse)\b')),
                 ('repaire', re.compile(r"^(Nid|Couvoir|Cocon|Terrier)\b|^(Portail Démoniaque|Porte d'Outre-Monde|Nexus |Pentacle d'Invocation)")),
@@ -47,6 +54,15 @@ def _garde(cle, duree, calcul):
 
 def genre_lieu(nom):
     return next((g for g, motif in GENRES_LIEUX if motif.search(nom or '')), 'lieu')
+
+
+def espece(nom, connues=()):
+    """« Elémentaire Magmatique » pour « Prince Elémentaire Magmatique Cogneur » : sans gabarit, puis réduit à l'espèce du bestiaire si elle est connue"""
+    entier = GABARIT_AVANT.sub('', nom.strip())
+    if entier in connues:   # Petit Nécromant : Nécromant est ici l'espèce
+        return entier
+    nom = GABARIT_AVANT.sub('', GABARIT_APRES.sub('', nom.strip()))   # derrière d'abord : dans « Sorcière Floue », Sorcière est l'espèce
+    return max((c for c in connues if c and re.search(r'(?<!\w)%s(?!\w)' % re.escape(c), nom)), key=len, default=nom)
 
 
 def lieux():
@@ -335,4 +351,6 @@ if __name__ == '__main__':   # python3 -m modules.carte
     assert [genre_lieu(n) for n in ('Puits', 'Nid', 'Grande Tanière (9)', 'Geyser du Feu', 'Téléporteur', 'Portail Démoniaque', 'Portail de Téléportation', "Porte d'Outre-Monde")] == ['danger', 'repaire', 'lieu', 'danger', 'transport', 'repaire', 'transport', 'repaire']
     assert [bool(PORTAIL.search(n)) for n in ('Portail de Téléportation', 'Sortie de Portail', 'Portail Démoniaque', 'Téléporteur')] == [True, True, False, False]
     assert SUIVANT.search('Gros Gowap Apprivoisé') and not SUIVANT.search('Gowap Sauvage') and fourchette((3, 3)) == '3' and fourchette((2, None), 'D6') == '2D6 au moins' and fourchette((250, 230)) == '230 à 250'
+    assert [espece(n, ('Gnoll', 'Nécromant', 'Banshee', 'Rat Géant')) for n in ('Prince Elémentaire Magmatique', 'Petit Gnoll Alchimiste', 'Banshee Nécromante', 'Nécromant', 'Gros Rat Géant Coriace', 'Rat Gigantesque',
+                'Balrog de Second Cercle', 'Sorcière Floue', 'Petit Nécromant')] == ['Elémentaire Magmatique', 'Gnoll', 'Banshee', 'Nécromant', 'Rat Géant', 'Rat', 'Balrog', 'Sorcière', 'Nécromant']
     print('OK')
