@@ -10,6 +10,8 @@
       <CoterieSelect v-model="coterieId" class="head-select" />
     </div>
 
+    <VoliereTabs />
+
     <!-- Barre d'outils -->
     <div class="toolbar">
       <v-text-field
@@ -185,6 +187,7 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useDisplay } from 'vuetify'
 import {
   mdiMagnify, mdiCalendarClock, mdiRefresh, mdiTimerOutline, mdiClose, mdiArrowUp, mdiHistory, mdiWifiOff, mdiBat,
@@ -193,6 +196,7 @@ import {
 import CoterieSelect from '../components/CoterieSelect.vue'
 import NumeroField from '../components/NumeroField.vue'
 import EventRow from '../components/EventRow.vue'
+import VoliereTabs from '../components/VoliereTabs.vue'
 import { getEvents, deleteEvent } from '../lib/api'
 import { EVENT_TYPES, normalizeEvent } from '../lib/events'
 import { groups, loadGroups, allMemberCoteries } from '../lib/coteries'
@@ -218,7 +222,7 @@ const refreshing = ref(false)
 const done = ref(false)
 const error = ref(null)
 const search = ref('')
-const numero = ref('')
+const numero = ref(/^\d+$/.test(useRoute().query.numero || '') ? useRoute().query.numero : '') // ?numero= : depuis la carte
 const expanded = reactive(new Set())
 const incoming = ref([])
 const anchor = ref(null) // heure murale (ms) ou null
@@ -461,7 +465,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 20px; }
+.head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 8px; }
 .head-select { flex: 0 1 340px; }
 .toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .toolbar-search { flex: 1 1 auto; }
@@ -519,7 +523,6 @@ onBeforeUnmount(() => {
   font-size: 0.9rem;
 }
 @media (max-width: 959px) {
-  .head { margin-bottom: 12px; }
   .head-select { flex: 1 1 auto; max-width: none; }
   .toolbar { gap: 2px; }
   .filters { margin-left: -12px; margin-right: -12px; padding: 0 8px; }

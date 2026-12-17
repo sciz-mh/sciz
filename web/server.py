@@ -22,14 +22,14 @@ from classes.event import Event
 from classes.event_cdm import cdmEvent
 from modules.mh_caller import MhCaller
 from modules.sql_helper import unaccent
-from modules import stats
+from modules import carte, stats
 from functools import wraps
 from flask import Flask, render_template, jsonify, request, make_response, redirect, session
 from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt_identity, get_jwt
 from flask_jwt_extended.exceptions import NoAuthorizationError
 from sqlalchemy import func, or_, and_, desc, text
 from oauthlib.oauth2 import WebApplicationClient
-import datetime, re, sys, logging
+import datetime, gzip, re, sys, logging
 import modules.globals as sg
 import traceback
 import requests
@@ -504,6 +504,34 @@ def get_user_events(coterie_id, limit, offset, last_time):
         types = [t for t in request.args.get('types', '').split(',') if t in EVENT_TYPES_FILTERABLE] or None
         return jsonify(events=coterie.get_events(min(limit, 100), offset, abs(last_time), 'revert' in request.url_rule.rule, types, get_jwt_identity(), request.args.get('numero', type=int))), 200
     return jsonify(message='Autorisation requise'), 401
+
+# CARTE
+def compresse(data):
+    """Réponse JSON compressée : la carte pèse plusieurs centaines de Ko"""
+    r = jsonify(data)
+    if 'gzip' in request.headers.get('Accept-Encoding', ''):
+        r.set_data(gzip.compress(r.get_data(), 5))
+        r.headers['Content-Encoding'], r.headers['Vary'] = 'gzip', 'Accept-Encoding'
+    return r, 200
+
+@webapp.route('/api/carte/lieux', endpoint='get_carte_lieux', methods=('GET',))
+@user_jwt_check
+def get_carte_lieux():
+    return compresse(carte.lieux())
+
+@webapp.route('/api/carte/<int:coterie_id>', endpoint='get_carte', methods=('GET',))
+@webapp.route('/api/carte/<int:coterie_id>/<string:genre>/<int:id>', endpoint='get_carte', methods=('GET',))
+@user_jwt_check
+def get_carte(coterie_id, genre=None, id=None):
+    """Carte de la coterie (?jours=1|7|30), ou fiche d'un de ses éléments"""
+    coterie = sg.db.session.get(Coterie, coterie_id)
+    if coterie is None or not coterie.has_partage(get_jwt_identity(), False):
+        return jsonify(message='Autorisation requise'), 401
+    if genre is not None:
+        fiche = carte.fiche(coterie, genre, id)
+        return (jsonify(fiche), 200) if fiche else (jsonify(message='La coterie ne sait rien de plus.'), 404)
+    jours = request.args.get('jours', 7, type=int)
+    return compresse(carte.carte(coterie, get_jwt_identity(), jours if jours in carte.JOURS else 7))
 
 # STATISTIQUES
 @webapp.route('/api/stats', endpoint='get_stats', methods=('GET',))

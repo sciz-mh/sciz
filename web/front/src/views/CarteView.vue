@@ -1,0 +1,283 @@
+<template>
+  <div class="page vue-carte">
+    <div class="head">
+      <div class="d-none d-md-block">
+        <h1 class="page-title">Volière</h1>
+        <div class="page-subtitle">Ce que voient les membres de la coterie, sur la carte du Hall.</div>
+      </div>
+      <v-spacer class="d-none d-md-flex" />
+      <CoterieSelect :model-value="coterieId" class="head-select" @update:model-value="(id) => router.replace('/voliere/carte/' + id)" />
+    </div>
+    <VoliereTabs />
+
+    <v-empty-state v-if="erreur && !donnees" :icon="mdiMapMarkerOffOutline" title="Carte indisponible" :text="erreur">
+      <template #actions><v-btn color="primary" @click="charge">Réessayer</v-btn></template>
+    </v-empty-state>
+
+    <div v-else class="plan">
+      <!-- Réglages : colonne sur grand écran, tiroir du bas sur mobile -->
+      <component :is="desktop ? 'aside' : VBottomSheet" v-bind="desktop ? { class: 'reglages' } : { modelValue: tiroir, scrollable: true, 'onUpdate:modelValue': (v) => { tiroir = v } }">
+        <v-card class="card-outlined pa-4 reglages-carte">
+          <v-text-field v-model="recherche" :prepend-inner-icon="mdiMagnify" label="Chercher" placeholder="Nom, âge, guilde ou numéro" list="carte-noms" clearable hide-details density="compact" />
+          <datalist id="carte-noms"><option v-for="n in noms" :key="n" :value="n" /></datalist>
+          <div v-if="trouves" class="trouves mt-2">
+            <div class="text-body-small text-medium-emphasis mb-1">{{ fmt(trouves.length) }} trouvé{{ trouves.length > 1 ? 's' : '' }}{{ trouves.length > 30 ? ' (les 30 premiers)' : '' }}, du plus proche au plus loin {{ donnees?.moi ? 'de votre trõll' : 'du centre' }}</div>
+            <button v-for="e in trouves.slice(0, 30)" :key="e.genre + e.id" type="button" class="trouve" @click="montre(e)">
+              <span class="pastille" :style="{ background: CAT[e.cat].color }" /><span class="text-truncate flex-grow-1">{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template></span><span class="pos">{{ e.x }}/{{ e.y }}/{{ e.n }}</span>
+            </button>
+          </div>
+
+          <div class="section-title mt-4">Niveau des monstres</div>
+          <div class="d-flex ga-2 mt-1">
+            <v-text-field v-model="nivMin" type="number" min="0" label="De" hide-details density="compact" />
+            <v-text-field v-model="nivMax" type="number" min="0" label="à" hide-details density="compact" />
+          </div>
+          <v-select v-model="familles" :items="toutesFamilles" multiple chips closable-chips label="Famille" hide-details density="compact" class="mt-3" />
+
+          <div class="section-title mt-4">Profondeur</div>
+          <v-range-slider v-model="n" :min="N_MIN" :max="0" :step="1" hide-details density="compact" color="primary" class="mx-1" :aria-label="'Profondeur'" />
+          <div class="d-flex align-center ga-1 flex-wrap">
+            <span class="text-body-small flex-grow-1">{{ toutN ? 'Toutes' : n[0] === n[1] ? `N ${n[0]}` : `N ${n[1]} à ${n[0]}` }}</span>
+            <v-btn size="x-small" variant="tonal" :disabled="toutN" @click="n = [N_MIN, 0]">Toutes</v-btn>
+            <v-btn v-if="donnees?.moi" size="x-small" variant="tonal" @click="n = [donnees.moi.n, donnees.moi.n]">Mon niveau</v-btn>
+          </div>
+
+          <div class="section-title mt-4">Vu depuis moins de</div>
+          <v-btn-toggle v-model="jours" mandatory density="compact" variant="outlined" divided color="primary" class="mt-1">
+            <v-btn :value="1" size="small">24 h</v-btn><v-btn :value="7" size="small">7 jours</v-btn><v-btn :value="30" size="small">30 jours</v-btn>
+          </v-btn-toggle>
+
+          <div class="d-flex align-center mt-4">
+            <div class="section-title flex-grow-1">Afficher</div>
+            <v-btn size="x-small" variant="text" @click="cats = CATEGORIES.map((c) => c.key)">Tout</v-btn>
+            <v-btn size="x-small" variant="text" @click="cats = []">Rien</v-btn>
+          </div>
+          <label v-for="c in CATEGORIES" :key="c.key" class="categorie">
+            <input v-model="cats" type="checkbox" :value="c.key" :style="{ accentColor: c.color }">
+            <span class="pastille" :class="{ hachures: c.danger }" :style="{ background: c.danger ? undefined : c.color }" />
+            <span class="flex-grow-1">{{ c.label }}</span>
+            <span class="compte">{{ c.key === 'trous' ? (trous.masques ? '' : fmt(nbTrous)) : fmt(comptes[c.key] || 0) }}</span>
+          </label>
+          <div v-if="trous.masques && cats.includes('trous')" class="text-body-small text-medium-emphasis mt-1">Les trous s'affichent quand la profondeur est réduite à {{ TRANCHE_TROUS }} niveaux ou moins.</div>
+        </v-card>
+      </component>
+
+      <div class="zone">
+        <div class="barre">
+          <v-btn v-if="!desktop" size="small" variant="tonal" :prepend-icon="mdiTune" @click="tiroir = true">Filtres</v-btn>
+          <v-btn v-if="donnees?.moi" size="small" variant="tonal" :prepend-icon="mdiCrosshairsGps" @click="vue = { ...vue, x: donnees.moi.x, y: donnees.moi.y, z: Math.min(vue.z, 40) }">Mon trõll</v-btn>
+          <v-btn size="small" variant="tonal" @click="vue = { x: 0, y: 0, z: VUE_MAX }">0 / 0</v-btn>
+          <form class="aller" @submit.prevent="aller"><input v-model="saisie" aria-label="Aller à une position X / Y" placeholder="X / Y" maxlength="12"><v-btn size="small" variant="text" type="submit">Aller</v-btn></form>
+          <v-spacer />
+          <v-btn icon size="small" variant="text" aria-label="Actualiser" :loading="chargement" @click="charge"><v-icon :icon="mdiRefresh" /><v-tooltip activator="parent">Actualiser</v-tooltip></v-btn>
+          <v-btn icon size="small" variant="text" aria-label="Copier le lien de cette vue" @click="copyText(lien(), 'Lien copié : seuls les membres de la coterie peuvent l\'ouvrir')"><v-icon :icon="mdiLinkVariant" /><v-tooltip activator="parent">Copier le lien de cette vue</v-tooltip></v-btn>
+          <v-btn icon size="small" variant="text" aria-label="Copier l'image de la carte" @click="copieImage"><v-icon :icon="mdiImageOutline" /><v-tooltip activator="parent">Copier l'image</v-tooltip></v-btn>
+        </div>
+        <div class="toile">
+          <CarteCanvas ref="canvas" v-model:vue="vue" :cases="cases" :trous="cats.includes('trous') ? trous.cases : VIDE" :moi="donnees?.moi || null" :choix="choix" class="fill-height" @choisir="choisir" />
+          <v-card v-if="choix && desktop" class="card-outlined detail pa-4"><CarteCase v-bind="detail" @fermer="choix = null" /></v-card>
+        </div>
+        <div class="text-body-small text-medium-emphasis mt-2">
+          <template v-if="donnees && !donnees.partagent">Aucun membre ne partage sa vue dans cette coterie : seuls les lieux sont affichés.</template>
+          <template v-else-if="donnees">Vue de {{ donnees.partagent }} membre{{ donnees.partagent > 1 ? 's' : '' }}, chargée à {{ donnees.heure.slice(11, 16).replace(':', 'h') }}. Plus un élément est pâle, plus il a été vu il y a longtemps.</template>
+          <template v-else>Chargement de la carte…</template>
+        </div>
+      </div>
+    </div>
+
+    <v-bottom-sheet v-if="!desktop" :model-value="!!choix" scrollable @update:model-value="choix = null">
+      <v-card v-if="choix" class="pa-4 detail-mobile"><CarteCase v-bind="detail" @fermer="choix = null" /></v-card>
+    </v-bottom-sheet>
+  </div>
+</template>
+
+<script setup>
+// Carte 2D de la coterie. La position, le zoom, la profondeur et la recherche sont dans l'adresse : le lien se partage.
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useDisplay } from 'vuetify'
+import { VBottomSheet } from 'vuetify/components'
+import { mdiCrosshairsGps, mdiImageOutline, mdiLinkVariant, mdiMagnify, mdiMapMarkerOffOutline, mdiRefresh, mdiTune } from '@mdi/js'
+import CarteCanvas from '../components/CarteCanvas.vue'
+import CarteCase from '../components/CarteCase.vue'
+import CoterieSelect from '../components/CoterieSelect.vue'
+import VoliereTabs from '../components/VoliereTabs.vue'
+import { getCarte, getCarteLieux } from '../lib/api'
+import { CAT, CATEGORIES, N_MIN, TRANCHE_TROUS, VUE_MAX, cle, elementsCoterie, elementsLieux, filtre, parCase, trousDe } from '../lib/carte'
+import { allMemberCoteries, loadGroups } from '../lib/coteries'
+import { copyText, notify } from '../lib/notify'
+import { prefs } from '../lib/prefs'
+
+const VIDE = new Map()
+const route = useRoute()
+const router = useRouter()
+const { mdAndUp: desktop } = useDisplay()
+const fmt = (v) => v.toLocaleString('fr-FR')
+const nombre = (v, d) => (v === undefined || v === null || v === '' || Number.isNaN(Number(v)) ? d : Number(v))
+
+const q = route.query
+const coterieId = computed(() => (Number(route.params.id) > 0 ? Number(route.params.id) : null))
+const vue = ref({ x: nombre(q.x, 0), y: nombre(q.y, 0), z: Math.min(VUE_MAX, Math.max(8, nombre(q.z, VUE_MAX))) })
+const n = ref([nombre(q.n0, N_MIN), nombre(q.n1, 0)].sort((a, b) => a - b))
+const recherche = ref(q.q || '')
+const jours = ref([1, 7, 30].includes(Number(q.j)) ? Number(q.j) : 7)
+const nivMin = ref(q.niv0 ?? '')
+const nivMax = ref(q.niv1 ?? '')
+const familles = ref([])
+const cats = ref(prefs.carteCategories || CATEGORIES.filter((c) => !c.off).map((c) => c.key))
+watch(cats, (v) => { prefs.carteCategories = v })
+
+// --- Données ---
+const donnees = shallowRef(null)
+const elements = shallowRef([])
+const lieux = shallowRef({ els: [], trous: [] })
+const erreur = ref('')
+const chargement = ref(false)
+let tour = 0
+async function charge () {
+  if (coterieId.value === null) return
+  const moi = ++tour
+  chargement.value = true
+  erreur.value = ''
+  try {
+    const d = await getCarte(coterieId.value, jours.value)
+    if (moi !== tour) return
+    donnees.value = d
+    elements.value = elementsCoterie(d)
+  } catch (e) {
+    if (moi !== tour) return
+    erreur.value = e.status === 401 ? 'Cette carte est réservée aux membres de la coterie.' : e.message
+    if (donnees.value) notify.error(erreur.value)
+  } finally {
+    if (moi === tour) chargement.value = false
+  }
+}
+watch(coterieId, (id) => {
+  donnees.value = null; elements.value = []; choix.value = null
+  if (id && allMemberCoteries().some((c) => c.id === id)) prefs.coterieId = id
+  charge()
+})
+watch(jours, charge)
+
+onMounted(async () => {
+  getCarteLieux().then((d) => { lieux.value = { els: elementsLieux(d), trous: d.trous } }).catch((e) => notify.error('Lieux indisponibles : ' + e.message))
+  try { await loadGroups() } catch (e) { if (coterieId.value === null) { erreur.value = e.message; return } }
+  if (coterieId.value !== null) return charge()
+  const liste = allMemberCoteries()
+  const id = (liste.find((c) => c.id === prefs.coterieId) || liste[0])?.id
+  if (id) router.replace({ path: '/voliere/carte/' + id, query: route.query })
+  else erreur.value = 'Vous n\'êtes membre d\'aucune coterie.'
+})
+
+// --- Filtres ---
+const tous = computed(() => elements.value.concat(lieux.value.els))
+const toutN = computed(() => n.value[0] <= N_MIN && n.value[1] >= 0)
+const criteres = computed(() => ({ n: n.value, recherche: recherche.value || '', nivMin: nombre(nivMin.value, null), nivMax: nombre(nivMax.value, null), familles: familles.value }))
+const filtres = computed(() => tous.value.filter(filtre({ ...criteres.value, cats: new Set(cats.value) })))
+const cases = computed(() => parCase(filtres.value))
+const comptes = computed(() => {
+  const garde = filtre({ ...criteres.value, cats: new Set(CATEGORIES.map((c) => c.key)) })
+  const out = {}
+  for (const e of tous.value) if (garde(e)) out[e.cat] = (out[e.cat] || 0) + 1
+  return out
+})
+const trous = computed(() => trousDe(lieux.value.trous, n.value))
+const nbTrous = computed(() => { let s = 0; for (const l of trous.value.cases.values()) s += l.length; return s })
+const noms = computed(() => [...new Set(elements.value.filter((e) => e.genre === 'monstres' || e.genre === 'trolls').map((e) => e.nom))].sort((a, b) => a.localeCompare(b)))
+const toutesFamilles = computed(() => [...new Set(elements.value.map((e) => e.famille).filter(Boolean))].sort())
+const trouves = computed(() => {
+  const c = criteres.value
+  if (!c.recherche.trim() && c.nivMin === null && c.nivMax === null && !c.familles.length) return null
+  const o = donnees.value?.moi || { ...vue.value, n: 0 }
+  const loin = (e) => Math.max(Math.abs(e.x - o.x), Math.abs(e.y - o.y)) + (donnees.value?.moi ? Math.abs(e.n - o.n) : 0)
+  const l = c.recherche.trim() ? filtres.value : filtres.value.filter((e) => e.cat === 'monstres')
+  return [...l].sort((a, b) => loin(a) - loin(b))
+})
+
+// --- Case choisie ---
+const choix = ref(null)
+const choisir = (c) => { choix.value = c }
+const detail = computed(() => {
+  const k = cle(choix.value.x, choix.value.y)
+  return { coterieId: coterieId.value, choix: choix.value, els: cases.value.get(k)?.els || [], trous: (cats.value.includes('trous') && trous.value.cases.get(k)) || null }
+})
+function montre (e) {
+  tiroir.value = false
+  vue.value = { x: e.x, y: e.y, z: Math.min(vue.value.z, 40) }
+  choix.value = { x: e.x, y: e.y, element: e }
+}
+
+// --- Barre d'outils ---
+const tiroir = ref(false)
+const saisie = ref('')
+function aller () {
+  const m = saisie.value.match(/-?\d+/g)
+  if (!m || m.length < 2) return notify.error('Écrivez deux nombres, par exemple 12 / -34')
+  const [x, y] = m.map(Number)
+  vue.value = { ...vue.value, x, y }
+  choix.value = { x, y }
+}
+const canvas = ref(null)
+async function copieImage () {
+  const nom = allMemberCoteries().find((c) => c.id === coterieId.value)?.nom || 'coterie'
+  const png = canvas.value.png(`SCIZ | ${nom} | centre ${Math.round(vue.value.x)} / ${Math.round(vue.value.y)} | ${toutN.value ? 'toutes profondeurs' : `N ${n.value[1]} à ${n.value[0]}`} | ${new Date().toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}`)
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]) // la promesse telle quelle : Safari l'exige
+    notify.success('Image copiée')
+  } catch {
+    // Navigateur sans copie d'image : on la télécharge
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(await png)
+    a.download = 'carte-sciz.png'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    notify.info('Copie impossible ici : image téléchargée')
+  }
+}
+
+// --- Adresse ---
+function adresse () {
+  const o = { x: Math.round(vue.value.x), y: Math.round(vue.value.y), z: Math.round(vue.value.z) }
+  if (!toutN.value) { o.n0 = n.value[0]; o.n1 = n.value[1] }
+  if (recherche.value) o.q = recherche.value
+  if (jours.value !== 7) o.j = jours.value
+  if (nivMin.value !== '' && nivMin.value !== null) o.niv0 = nivMin.value
+  if (nivMax.value !== '' && nivMax.value !== null) o.niv1 = nivMax.value
+  return { path: route.path, query: o }
+}
+const lien = () => location.origin + router.resolve(adresse()).href
+let attente = null
+watch([vue, n, recherche, jours, nivMin, nivMax], () => {
+  clearTimeout(attente)
+  attente = setTimeout(() => router.replace(adresse()), 400)
+})
+onBeforeUnmount(() => { clearTimeout(attente); tour++ })
+</script>
+
+<style scoped>
+.page.vue-carte { max-width: none; }
+.head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 8px; }
+.head-select { flex: 0 1 340px; }
+.plan { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 16px; align-items: start; }
+/* block : dans le tiroir mobile, la carte est une colonne flex qui écrasait son contenu */
+.reglages-carte { display: block; max-height: calc(100vh - 150px); overflow-y: auto; }
+.barre { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+.aller { display: flex; align-items: center; }
+.aller input { width: 84px; padding: 4px 8px; font-size: 0.84rem; border: thin solid rgba(var(--v-border-color), 0.4); border-radius: 8px; }
+.toile { position: relative; height: max(420px, calc(100vh - 290px)); }
+.detail { position: absolute; top: 34px; right: 12px; width: 320px; max-height: calc(100% - 130px); overflow-y: auto; z-index: 3; }
+.detail-mobile { max-height: 70vh; overflow-y: auto; }
+.categorie { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 0.88rem; cursor: pointer; }
+.pastille { flex: 0 0 12px; height: 12px; border-radius: 99px; }
+.pastille.hachures { border-radius: 3px; background: repeating-linear-gradient(135deg, rgba(214, 40, 40, 0.9) 0 2px, rgba(214, 40, 40, 0.2) 2px 5px); }
+.compte { font-size: 0.78rem; opacity: 0.65; font-variant-numeric: tabular-nums; }
+.trouves { max-height: 190px; overflow-y: auto; }
+.trouve { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px; font-size: 0.82rem; text-align: left; border: 0; border-radius: 6px; background: none; color: inherit; }
+.trouve:hover, .trouve:focus-visible { background: rgba(var(--v-theme-on-surface), 0.06); }
+.trouve .pos { font-size: 0.74rem; opacity: 0.7; white-space: nowrap; }
+@media (max-width: 959px) {
+  .head-select { flex: 1 1 auto; max-width: none; }
+  .plan { grid-template-columns: minmax(0, 1fr); }
+  .toile { height: max(340px, calc(100dvh - 330px)); }
+}
+</style>

@@ -10,6 +10,25 @@ function fakeJwt (t) {
 }
 let currentUser = ME
 
+// Carte : monstres répartis au hasard, toujours les mêmes
+const CARTE = (() => {
+  let g = 7
+  const r = (a, b) => { g = (g * 16807) % 2147483647; return a + (g % (b - a + 1)) }
+  const pt = () => ({ x: r(-100, 100), y: r(-100, 100), n: r(-100, -1), vu: [r(1, 500), r(1500, 9000), r(11000, 40000)][r(0, 2)] })
+  const noms = [['Daemonite', 'Démon', 26], ['Gobelin', 'Humanoide', 4], ['Capitan', 'Mort-Vivant', 35], ['Pititabeille', 'Insecte', 1]]
+  const suite = (nb, f) => Array.from({ length: nb }, (_, i) => f(i))
+  return {
+    coterie: {
+      heure: '2026-12-17T11:30:00', jours: 7, partagent: 6, moi: { x: 12, y: -8, n: -30 },
+      trolls: [{ id: 104001, nom: 'Grümf le Vaillant', race: 'Durakuir', niv: 42, guilde: 'Les Essais', membre: true, x: 12, y: -8, n: -30, vu: 5 }, ...suite(120, (i) => ({ id: 105000 + i, nom: 'Trõll ' + i, race: 'Skrim', niv: r(1, 60), guilde: i % 3 ? null : 'Les Essais', membre: i < 6, ...pt() }))],
+      monstres: [{ id: 8000001, nom: 'Daemonite', age: 'Novice', tag: null, niv: [26, 28], famille: 'Démon', suivant: false, x: 12, y: -8, n: -31, vu: 5 }, ...suite(3000, (i) => { const m = noms[r(0, 3)]; return { id: 8100000 + i, nom: i % 9 ? m[0] : 'Gowap Apprivoisé', age: 'Novice', tag: null, niv: i % 11 ? [m[2], m[2] + 2] : null, famille: m[1], suivant: i % 9 === 0, ...pt() } })],
+      tresors: suite(900, (i) => ({ id: 17000000 + i, nom: 'Potion', type: 'Potion', ...pt() })), champignons: suite(200, (i) => ({ id: 9000000 + i, nom: 'Champignon', ...pt() })),
+      pieges: [{ id: 4000001, nom: 'Piège à Feu', x: 13, y: -8, n: -30 }],
+    },
+    lieux: { noms: ['Puits', 'Grande Tanière (9)', 'Forge', 'Nid', 'Portail de Téléportation'], genres: ['danger', 'taniere', 'lieu', 'nid', 'portail'], lieux: suite(1500, (i) => { const k = r(0, 4); return [4100000 + i, k, k, r(-100, 100), r(-100, 100), r(-100, -1)] }), trous: suite(28000, () => [r(-100, 100), r(-100, 100), r(-99, -1)]).flat() },
+  }
+})()
+
 // Comme le serveur : « depuis le début » n'a ni comparaison ni moyenne
 function statsDe (req, s) {
   if (!req.url.includes('gran=tout')) return s
@@ -177,6 +196,10 @@ const routes = [
     const q = (body.search || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
     return [200, MOB_LIST.filter((x) => x.nom.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').includes(q))]
   }],
+  ['GET', /^\/carte\/lieux$/, () => [200, CARTE.lieux]],
+  ['GET', /^\/carte\/(\d+)$/, (req, res, [cid]) => (myPartage(cid) ? [200, CARTE.coterie] : [401, { message: 'Autorisation requise' }])],
+  ['GET', /^\/carte\/(\d+)\/(\w+)\/(\d+)$/, (req, res, [, genre, id]) => (genre === 'champignons' ? [404, { message: 'La coterie ne sait rien de plus.' }]
+    : [200, { titre: `Exemple (${id})`, lien: genre === 'monstres' ? 'https://games.mountyhall.com' : null, blason: null, lignes: [['Niveau', '26 à 28'], ['PV', '90 à 110'], ['Capacité', 'Vampirisme : PV -8 pour 3T']] }])],
   ['GET', /^\/nbCDM$/, () => [200, 48213]],
   ['POST', /^\/bestiaire$/, (req, res, m, body) => [200, { bestiaire: bestiaire(body.name, body.age) }]],
 

@@ -111,6 +111,11 @@ export function getEvents (coterieId, { limit = 30, offset = 0, lastTime = 0, re
 }
 export const deleteEvent = (id) => del('/events/' + id)
 
+// CARTE
+export const getCarte = (coterieId, jours) => get(`/carte/${coterieId}?jours=${jours}`)
+export const getCarteLieux = () => get('/carte/lieux')
+export const getCarteFiche = (coterieId, genre, id) => get(`/carte/${coterieId}/${genre}/${id}`)
+
 // STATISTIQUES (sans période, le serveur prend le mois en cours)
 const periodeQuery = ({ gran, debut, types = [] }) => new URLSearchParams([['gran', gran], ...(debut ? [['debut', debut]] : []), ...types.map((t) => ['type', t])])
 export const getStats = (p) => get('/stats?' + periodeQuery(p))
