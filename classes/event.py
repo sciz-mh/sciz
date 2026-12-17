@@ -53,6 +53,20 @@ def sortilege_texte(body):
     return ' ; '.join(dits) or None
 
 
+# MODE COURSE : ce que dit un mail du destinataire
+COURSE_REUSSIE = re.compile(r'gardez\s+le\s+rythme\s+de\s+course')            # PA économisés
+COURSE_RATEE = re.compile(r'êtes\s+un\s+peu\s+à\s+la\s+tra[iî]ne')              # en course, mais sans économie de PA
+COURSE_FINIE = re.compile(r"votre\s+course\s+s.(?:arrête|interrompt|est\s+arrêtée)")   # frappe, chute, parchemin…
+
+
+def suivre_course(troll_private, body):
+    """État « En course » de la fiche. L'arrêt l'emporte : un DE peut dire qu'on court, puis qu'une chute arrête la course."""
+    if COURSE_FINIE.search(body or ''):
+        troll_private.course = False
+    elif COURSE_REUSSIE.search(body or '') or COURSE_RATEE.search(body or ''):
+        troll_private.course = True
+
+
 def subir_evenements(troll_private, body, position=True):
     """Effets sur la fiche. position=False si le mail donne la position après coup (déplacement). Une glissade en plein combat reste inconnue : le mail ne dit pas où."""
     for _, _, effets, _ in evenements(body):
@@ -66,6 +80,7 @@ def subir_evenements(troll_private, body, position=True):
                 setattr(troll_private, attr, max(0, int(getattr(troll_private, attr)) + effets[k]))
         if position and 'N' in effets and troll_private.pos_n is not None:
             troll_private.pos_n = int(troll_private.pos_n) + effets['N']
+    suivre_course(troll_private, body)
 
 
 # CLASS DEFINITION

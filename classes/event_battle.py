@@ -9,7 +9,7 @@ from classes.being_troll import Troll
 from classes.being_troll_private import TrollPrivate
 from classes.tresor import Tresor
 from classes.tresor_private import TresorPrivate
-from classes.event import Event, evenements, sortilege_texte, subir_evenements
+from classes.event import Event, evenements, sortilege_texte, subir_evenements, suivre_course
 from classes.lieu_piege import Piege
 from classes.capa_meta import MetaCapa
 from sqlalchemy import event, inspect, and_, Column, Integer, String, Boolean, ForeignKey
@@ -1293,6 +1293,8 @@ def play(mapper, connection, target):
             dt.pdv = max(0, int(dt.pdv) - int(target.pdv))
             dt.nb_att_sub = (dt.nb_att_sub if dt.nb_att_sub is not None else 0) + 1
             dt.course = False
+        if target.def_id == target.owner_id:   # « votre course s'interrompt » : parchemin, saisie… sans perte de PV lue
+            suivre_course(dt, target.mail_body)
         if target.vie is not None and int(target.vie) > 0 and (target.blessure is None or target.att_id is None or Being.is_mob(target.att_id)):
             dt.pdv = int(target.vie)
         if target.fatigue is not None and int(target.fatigue) > 0 and (target.att_id is None or Being.is_mob(target.att_id)):
