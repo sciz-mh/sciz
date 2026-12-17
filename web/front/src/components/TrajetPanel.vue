@@ -17,7 +17,8 @@
       <label v-for="(r, i) in resultats" :key="i" class="resultat" :class="{ choisi: i === choisi }">
         <input v-model="choisi" type="radio" name="trajet" :value="i">
         <b>{{ r.pa }} PA</b><span>{{ r.gg ? fmt(r.gg) + ' GG' : 'gratuit' }}</span>
-        <span v-if="resultats.length > 1" class="note">{{ i === 0 ? 'le plus rapide' : i === resultats.length - 1 ? 'le moins cher' : '' }}</span>
+        <span class="note">{{ resultats.length < 2 ? '' : i === 0 ? 'plus rapide' : i === resultats.length - 1 ? 'moins cher' : '' }}</span>
+        <span v-if="i === choisi" class="aide" tabindex="0" role="img" :aria-label="AIDE" @click.prevent="aide = true" @blur="aide = false"><v-icon :icon="mdiInformationOutline" size="16" /><v-tooltip v-model="aide" activator="parent" :open-on-hover="souris" open-on-focus max-width="300" :text="AIDE" /></span>
       </label>
       <ol class="etapes">
         <li v-for="(e, i) in resultats[choisi].etapes" :key="i">
@@ -26,10 +27,6 @@
           <span class="note"> {{ e.pa }} PA<template v-if="e.type === 'tgv'">, {{ e.gg ? fmt(e.gg) + ' GG' : 'gratuit' }}</template></span>
         </li>
       </ol>
-      <div class="note">
-        PA au minimum : une case occupée que la coterie ne voit pas coûte 1 PA de plus au départ. Trous, puits, geysers et pièges connus sont évités.
-        <template v-if="resultats.some((r) => r.gg)"> Les GG viennent des prix publics de MountyHall, sans les diplomaties de guilde, qui peuvent les changer.</template>
-      </div>
     </div>
   </div>
 </template>
@@ -37,7 +34,7 @@
 <script setup>
 // Calcul de trajet : le départ et l'arrivée sont des textes « X / Y / N », partagés avec l'adresse de la page.
 import { onBeforeUnmount, ref, watch } from 'vue'
-import { mdiClose, mdiSwapVertical } from '@mdi/js'
+import { mdiClose, mdiInformationOutline, mdiSwapVertical } from '@mdi/js'
 import { getCarteStations } from '../lib/api'
 import { notify } from '../lib/notify'
 import { trajets } from '../lib/trajet'
@@ -51,12 +48,15 @@ const depart = defineModel('depart', { type: String, required: true })
 const arrivee = defineModel('arrivee', { type: String, required: true })
 const emit = defineEmits(['trajet'])
 
+const AIDE = 'PA au minimum : une case occupée que la coterie ne voit pas coûte 1 PA de plus au départ. Trous, puits, geysers et pièges connus sont évités. Les GG viennent des prix publics de MountyHall, sans les diplomaties de guilde, qui peuvent les changer.'
 const QUOI = { arrivee: 'l\'arrivée', tgv: 'la station' }
 const opts = defineModel('opts', { type: Object, required: true }) // { de, tgv, budget }
 const resultats = ref(null)
 const choisi = ref(0)
 const calcul = ref(false)
 const avis = ref('')
+const aide = ref(false)
+const souris = matchMedia('(hover: hover)').matches // au toucher, la fausse sortie de souris refermerait l'aide aussitôt
 const fmt = (v) => v.toLocaleString('fr-FR')
 const texte = (p) => `${p.x} / ${p.y} / ${p.n}`
 
@@ -116,6 +116,8 @@ function efface () { depart.value = ''; arrivee.value = ''; resultats.value = nu
 .resultat { display: flex; align-items: center; gap: 8px; padding: 3px 6px; font-size: 0.82rem; border-radius: 7px; cursor: pointer; }
 .resultat.choisi { background: rgba(var(--v-theme-primary), 0.1); }
 .resultat .note { margin-left: auto; }
+.resultat > * { white-space: nowrap; }
+.aide { display: flex; cursor: help; }
 .etapes { margin: 6px 0; padding-left: 18px; font-size: 0.8rem; }
 .etapes li { padding: 2px 0; overflow-wrap: anywhere; }
 .note { font-size: 0.75rem; opacity: 0.7; }
