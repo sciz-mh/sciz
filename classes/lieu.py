@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 
 # IMPORTS
-from sqlalchemy import Column, Integer, Boolean, String, DateTime, ForeignKey, event, and_, select
+from sqlalchemy import Column, Integer, Boolean, String, DateTime, Float, ForeignKey, Index, event, and_, select
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
 import modules.globals as sg
@@ -35,12 +35,17 @@ class Lieu(sg.sqlalchemybase):
     last_seen_by = Column(Integer, ForeignKey('being_troll.id', ondelete='SET NULL'))
     # Last seen with ?
     last_seen_with = Column(String(50))
+    # Gare de T.G.V. ? Avec son prix et son facteur de distance, d'après la liste publique de MountyHall relue chaque nuit
+    tgv = Column(Boolean)
+    tgv_prix = Column(Integer)
+    tgv_facteur = Column(Float)
 
     # Associations
     owner = relationship('Troll', back_populates='owned_lieux', primaryjoin='Lieu.owner_id == Troll.id')
 
     # SQL Table Mapping
     __tablename__ = 'lieu'
+    __table_args__ = (Index('lieu_tgv', 'id', postgresql_where=tgv),)
     __mapper_args__ = {
         'polymorphic_identity': 'Lieu',
         'polymorphic_on': type,

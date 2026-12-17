@@ -21,7 +21,7 @@ from modules import diplomatie
 from modules.mob_lookup import mob_fiche
 from modules.troll_lookup import coterie_sharers, share_starts, troll_fiche
 from sqlalchemy import text
-import datetime, re, requests, time
+import datetime, re, time
 import modules.globals as sg
 
 JOURS = (1, 7, 30)
@@ -50,43 +50,25 @@ def genre_lieu(nom):
 
 
 def lieux():
-    """Lieux vus depuis 30 jours : {'noms': […], 'genres': […], 'lieux': [[id, nom, genre, x, y, n]], 'trous': [[x, y, fond]]}"""
+    """Lieux vus depuis 30 jours, et toutes les gares : {'noms': […], 'genres': […], 'lieux': [[id, nom, genre, x, y, n]], 'trous': [[x, y, fond]]}"""
     def calcul():
         noms, genres, out, trous = {}, {}, [], {}
-        toutes = gares()
-        for i, nom, x, y, n in sg.db.session.execute(text(
-                "select id, nom, pos_x, pos_y, pos_n from sciz.lieu where destroyed is not true and type <> 'Piège' and nom not like 'Piège%' "
-                "and last_seen_at > now() - interval '30 days' and abs(pos_x) <= :b and abs(pos_y) <= :b and pos_n is not null"), {'b': BORD}):
+        for i, nom, x, y, n, tgv in sg.db.session.execute(text(
+                "select id, nom, pos_x, pos_y, pos_n, tgv from sciz.lieu where destroyed is not true and type <> 'Piège' and nom not like 'Piège%' "
+                "and (tgv or last_seen_at > now() - interval '30 days') and abs(pos_x) <= :b and abs(pos_y) <= :b and pos_n is not null"), {'b': BORD}):
             if (nom or '').startswith('Trou de Météorite'):   # 28 000 lieux, mais 306 puits verticaux qui partent tous de la surface
                 trous[x, y] = min(n, trous.get((x, y), 0))
                 continue
             nom = (nom or 'Lieu').strip()
-            out.append((i, noms.setdefault(nom, len(noms)), genres.setdefault('transport' if i in toutes else genre_lieu(nom), len(genres)), x, y, n))
+            out.append((i, noms.setdefault(nom, len(noms)), genres.setdefault('transport' if tgv else genre_lieu(nom), len(genres)), x, y, n))
         return {'noms': list(noms), 'genres': list(genres), 'lieux': out, 'trous': [[x, y, n] for (x, y), n in trous.items()]}
     return _garde('lieux', 600, calcul)
 
 
 def stations():
-    """Stations de T.G.V. et leurs tarifs publics, rafraîchis chaque nuit par MountyHall : [[id, x, y, n, prix, facteur, nom]]"""
-    def calcul():
-        r = requests.get('https://ftp.mountyhall.com/Public_StationsTGV.txt', timeout=10)
-        r.raise_for_status()
-        out = []
-        for ligne in r.content.decode('utf-8-sig', 'replace').splitlines():
-            m = re.fullmatch(r'(\d+);(-?\d+);(-?\d+);(-?\d+);(\d+);(\d+(?:\.\d+)?);(.*)', ligne.strip())
-            if m:
-                out.append([int(v) for v in m.groups()[:5]] + [float(m.group(6)), m.group(7).strip() or 'Station'])
-        return out
-    return _garde('stations', 6 * 3600, calcul)
-
-
-def gares():
-    """{id du lieu: station}, vide si MountyHall ne répond pas : les gares restent alors dans les autres lieux"""
-    try:
-        return {g[0]: g for g in stations()}
-    except requests.RequestException as e:
-        sg.logger.warning('Stations TGV indisponibles : %s' % e)
-        return {}
+    """Gares de T.G.V. et leurs tarifs publics, relus chaque nuit (MhCaller.stations_ftp_call) : [[id, x, y, n, prix, facteur, nom]]"""
+    return _garde('stations', 600, lambda: [[*r[:6], (r[6] or 'Station').strip()] for r in sg.db.session.execute(text(
+        'select id, pos_x, pos_y, pos_n, tgv_prix, tgv_facteur, nom from sciz.lieu where tgv and destroyed is not true and pos_n is not null'))])
 
 
 def niveaux():
@@ -333,9 +315,8 @@ def fiche(coterie, genre, id_):
             if sien:
                 l = [('Destination', '%(xd)s / %(yd)s / %(nd)s' % sien), ('Créé le', _date(sien['creation'])), ('Créé par', sien['createur'])]
             l += [('Vient de', '%(x)s / %(y)s / %(n)s' % d) for d in siens if (d['xd'], d['yd'], d['nd']) == (p.pos_x, p.pos_y, p.pos_n)]
-        gare = gares().get(id_)
-        if gare:
-            l.append(('Gare T.G.V.', 'fermée au public' if gare[4] >= 20000 else 'prix public %s GG' % gare[4] if gare[4] else 'gratuite'))
+        if p.tgv:
+            l.append(('Gare T.G.V.', 'fermée au public' if p.tgv_prix >= 20000 else 'prix public %s GG' % p.tgv_prix if p.tgv_prix else 'gratuite'))
         return _fiche('%s (%s)' % ((p.nom or 'Lieu').strip(), id_), l + [('Vu le', _date(p.last_seen_at))])
     return None
 

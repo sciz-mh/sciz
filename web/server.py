@@ -530,11 +530,7 @@ def get_carte_lieux():
 @webapp.route('/api/carte/stations', endpoint='get_carte_stations', methods=('GET',))
 @user_jwt_check
 def get_carte_stations():
-    try:
-        return compresse(carte.stations())
-    except requests.RequestException as e:
-        sg.logger.warning('Stations TGV indisponibles : %s' % e)
-        return jsonify(message='MountyHall ne répond pas, réessayez plus tard.'), 503
+    return compresse(carte.stations())
 
 @webapp.route('/api/carte/communautaire', endpoint='get_carte_communautaire', methods=('GET',))
 @webapp.route('/api/carte/communautaire/<string:genre>/<int:id>', endpoint='get_carte_communautaire', methods=('GET',))
