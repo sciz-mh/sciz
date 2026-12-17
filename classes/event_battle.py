@@ -469,6 +469,14 @@ class battleEvent(Event):
         return ('Déclenché par ' + d.group(1) + '\n' if d else '') + zone.texte(self.cibles, self.capa_effet if 'Utiliser' in (self.mail_subject or '') else None)
 
     @property
+    def double_programmation(self):
+        """Parade, retraite, contre-attaque ou interposition réussie au niveau 2 : deux actions programmées.
+        « RATÉ au niveau 2, mais RÉUSSI à l'utiliser au niveau 1 » : une seule."""
+        b = self.mail_body or ''
+        return bool(re.match(r'(contre-attaque|retraite|parade|interposition)', self.type or '', re.I) and re.search(r'programmées?\s+avec\s+succès', b)
+                    and re.search(r"RÉUSSI\s+à\s+(?:l'utiliser|utiliser\s+cette\s+compétence)\s+au\s+niveau\s+2", b))
+
+    @property
     def type_texte(self):
         # « Lancer de potion (nom, propulsion réussie) » : le nom de la potion n'est que dans le texte du mail
         m = re.search(r'réussi\s+à\s+lancer\s+la\s+potion\s*:\s+(?:\[\d+\]\s+)?([^\n(]+?)\s*\(', self.mail_body or '') if (self.type or '').startswith('Lancer de potion') else None
@@ -485,6 +493,8 @@ class battleEvent(Event):
                 t = re.match(r'Insultes?(?:\s+\(\d\))?', t).group(0)
             if re.match(r'(contre-attaque|retraite|parade|interposition)\b', t, re.I) and 'programm' not in t and re.search(r'programmées?\s+avec\s+succès', b):
                 t = t.strip() + ' programmée'
+            if self.double_programmation:
+                t = 'Double ' + t[0].lower() + t[1:]
             return t
         base, _, detail = self.type.partition(' (')
         return '%s (%s%s)' % (base, m.group(1), ', ' + detail.rstrip(')') if detail else '')
@@ -1251,13 +1261,13 @@ def play(mapper, connection, target):
             if cout:
                 at.pa = max(0, int(at.pa) - int(cout.group(1)))
         if 'retraite programmée' in t:
-            at.nb_retraite_prog = 1
+            at.nb_retraite_prog = 2 if target.double_programmation else 1
             if target.capa_effet and target.capa_effet.startswith('vers'):
                 at.dir_retraite_prog = target.capa_effet[:50]
         if 'contre-attaque programmée' in t:
-            at.nb_ctr_att_prog = 1
+            at.nb_ctr_att_prog = 2 if target.double_programmation else 1
         if 'parade programmée' in t:
-            at.nb_parade_prog = 1
+            at.nb_parade_prog = 2 if target.double_programmation else 1
         # Update the event
         if 'hypnotisme' in t and at.base_esq_min is not None:
             dim = math.trunc(at.base_esq_min * 1.5) if not target.resist else math.trunc(at.base_esq_min / 3)
