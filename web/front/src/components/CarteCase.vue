@@ -4,6 +4,7 @@
     <div class="tete">
       <div class="d-flex align-center ga-1">
         <v-btn v-if="element" icon variant="text" size="x-small" aria-label="Retour à la case" @click="element = null"><v-icon :icon="mdiArrowLeft" /></v-btn>
+        <TrollAvatar v-if="element && fiche?.blason" :src="fiche.blason" :name="element.nom" :seed="element.id" :size="32" rounded="md" fit="contain" />
         <div class="titre flex-grow-1">{{ element ? fiche?.titre || element.nom : choix.cases ? `${els.length} éléments` : `Case ${choix.x} / ${choix.y}` }}</div>
         <v-btn icon variant="text" size="x-small" aria-label="Fermer" @click="$emit('fermer')"><v-icon :icon="mdiClose" /></v-btn>
       </div>
@@ -45,11 +46,9 @@
       <v-skeleton-loader v-if="chargement" type="text@4" class="bg-transparent" />
       <template v-else>
         <div v-if="erreur" class="sous">{{ erreur }}</div>
-        <div class="d-flex ga-2 align-start">
-          <TrollAvatar v-if="fiche?.blason" :src="fiche.blason" :name="element.nom" :seed="element.id" :size="40" rounded="lg" fit="contain" />
-          <dl v-if="fiche?.lignes.length" class="lignes"><template v-for="[k, v] in fiche.lignes" :key="k"><dt>{{ k }}</dt><dd>{{ v }}</dd></template></dl>
-          <div v-else-if="fiche" class="sous">La coterie n'en sait pas plus.</div>
-        </div>
+        <!-- Deux caractéristiques courtes par ligne, les longues sur toute la largeur -->
+        <dl v-if="fiche?.lignes.length" class="lignes"><div v-for="[k, v] in fiche.lignes" :key="k" :class="{ longue: k.length + v.length > 17 }"><dt>{{ k }}</dt><dd>{{ v }}</dd></div></dl>
+        <div v-else-if="fiche" class="sous">La coterie n'en sait pas plus.</div>
         <template v-if="events.length">
           <div class="section-title mt-2">Derniers événements</div>
           <div v-for="e in events" :key="e.id" class="evenement"><time class="sous">{{ formatDateTime(e.time).replace(/\/\d{4} (\d+:\d+):\d+/, ' $1') }}</time> {{ e.title }}</div>
@@ -134,8 +133,10 @@ watch(element, async (e) => {
 .danger { margin-bottom: 3px; font-weight: 600; color: rgb(var(--v-theme-error)); }
 .diplo { margin-bottom: 4px; padding: 2px 6px; border-left: 3px solid; border-radius: 3px; background: rgba(var(--v-theme-on-surface), 0.05); overflow-wrap: anywhere; }
 .min-w-0 { min-width: 0; }
-.lignes { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; font-size: 0.78rem; }
-.lignes dt { opacity: 0.65; }
-.lignes dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.lignes { margin: 0; display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: dense; column-gap: 14px; font-size: 0.78rem; }
+.lignes > div { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; border-bottom: thin solid rgba(var(--v-border-color), var(--v-border-opacity)); }
+.lignes .longue { grid-column: 1 / -1; }
+.lignes dt { flex: none; opacity: 0.65; }
+.lignes dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
 .evenement { padding: 2px 0; font-size: 0.76rem; border-top: thin solid rgba(var(--v-border-color), var(--v-border-opacity)); overflow-wrap: anywhere; }
 </style>

@@ -214,7 +214,10 @@ def fourchette(v, unite=''):
     lo, hi = v
     if lo is None and hi is None:
         return None
-    return str(lo) + unite if lo == hi else '%s à %s%s' % ('?' if lo is None else lo, '?' if hi is None else hi, unite)
+    if lo is None or hi is None:
+        return '%s%s %s' % (hi if lo is None else lo, unite, 'au plus' if lo is None else 'au moins')
+    lo, hi = sorted((lo, hi))   # deux CdM peuvent se contredire
+    return str(lo) + unite if lo == hi else '%s à %s%s' % (lo, hi, unite)
 
 
 def _date(d):
@@ -239,7 +242,7 @@ def fiche(coterie, genre, id_):
         if f['capa_desc']:
             l.append(('Capacité', f['capa_desc'] + (' : ' + f['capa_effet'].strip() if f['capa_effet'] else '') + (', %s tours' % f['capa_tour'] if f['capa_tour'] else '')))
         l += [(k, 'oui' if f[a] is True else 'non' if f[a] is False else str(f[a])) for k, a in MOB_DIVERS if f[a] not in (None, '')]
-        l.append(('Dernière CdM ou dernier combat', _date(f['maj'])))
+        l.append(('Dernières infos', _date(f['maj'])))
         blason = m.blason_uri if (m.blason_uri or '').startswith('http') else None
         return _fiche(m.nom_complet, l, m.link, blason)
     if genre == 'trolls':
@@ -292,7 +295,7 @@ def fiche(coterie, genre, id_):
 
 
 def _fiche(titre, lignes, lien=None, blason=None):
-    return {'titre': titre, 'lien': lien or None, 'blason': blason or None, 'lignes': [[k, str(v)] for k, v in lignes if v not in (None, '')]}
+    return {'titre': titre, 'lien': lien or None, 'blason': blason or None, 'lignes': [[k, str(v).strip()] for k, v in lignes if v not in (None, '')]}
 
 
 if __name__ == '__main__':   # python3 -m modules.carte
@@ -303,5 +306,5 @@ if __name__ == '__main__':   # python3 -m modules.carte
     r = dernieres(rows, {1: None, 3: t(7)})
     assert set(r) == {11, 20, 21} and r[11][1:] == (50, 1, -5, 2), r
     assert [genre_lieu(n) for n in ('Puits', 'Nid', 'Grande Tanière (9)', 'Geyser du Feu', 'Téléporteur', 'Portail Démoniaque', 'Portail de Téléportation', "Porte d'Outre-Monde")] == ['danger', 'repaire', 'lieu', 'danger', 'transport', 'repaire', 'transport', 'repaire']
-    assert SUIVANT.search('Gros Gowap Apprivoisé') and not SUIVANT.search('Gowap Sauvage') and fourchette((3, 3)) == '3' and fourchette((2, None), 'D6') == '2 à ?D6'
+    assert SUIVANT.search('Gros Gowap Apprivoisé') and not SUIVANT.search('Gowap Sauvage') and fourchette((3, 3)) == '3' and fourchette((2, None), 'D6') == '2D6 au moins' and fourchette((250, 230)) == '230 à 250'
     print('OK')

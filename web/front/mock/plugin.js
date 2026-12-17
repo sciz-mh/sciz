@@ -206,7 +206,8 @@ const routes = [
   ['GET', /^\/carte\/lieux$/, () => [200, CARTE.lieux]],
   ['GET', /^\/carte\/(\d+)$/, (req, res, [cid]) => (myPartage(cid) || (cid === '0' && currentUser.id === 104001) ? [200, CARTE.coterie] : [401, { message: 'Autorisation requise' }])],
   ['GET', /^\/carte\/(\d+)\/(\w+)\/(\d+)$/, (req, res, [, genre, id]) => (genre === 'champignons' ? [404, { message: 'La coterie ne sait rien de plus.' }]
-    : [200, { titre: `Exemple (${id})`, lien: genre === 'monstres' ? 'https://games.mountyhall.com' : null, blason: null, lignes: [['Niveau', '26 à 28'], ['PV', '90 à 110'], ['Capacité', 'Vampirisme : PV -8 pour 3T']] }])],
+    : [200, { titre: `Exemple (${id})`, lien: genre === 'monstres' ? 'https://games.mountyhall.com' : null, blason: genre === 'monstres' ? 'https://www.mountyhall.com/images/Monstres/VB_BoujDla.jpg' : null, lignes: genre === 'trolls' ? [['Race', 'Durakuir'], ['Niveau', '42'], ['Points de vie', '180 / 240'], ['Attaque', '12D6 +8 +2'], ['Esquive', '14D6 +3 -4'], ['Dégâts', '9D3 +12 +4'], ['Vue', '7 +2'], ['Profil du', '17/12/2026 à 10h33']]
+      : [['Famille', 'Monstre'], ['Blessure', '20%, vie 187 à 194'], ['Niveau', '24'], ['PV', '230 à 250'], ['ATT', '8 à 9D6'], ['ESQ', '1D6 au plus'], ['DEG', '12 à 13D3'], ['REG', '15 à 16D3'], ['ARM', '1D3 au plus'], ['ARMP', '16'], ['ARMM', '1 au plus'], ['VUE', '6 à 7'], ['MM', '100 au plus'], ['RM', '10600 à 12500'], ['Capacité', 'Spores : Esquive | Dégâts | Régénération | Vue, 2 tours'], ['Attaques par tour', '1'], ['Vitesse', 'Lente'], ['Voit le caché', 'non'], ['Attaque à distance', 'oui'], ['Attaque magique', 'non'], ['Dernières infos', '01/10/2026 à 10h33']] }])],
   ['GET', /^\/nbCDM$/, () => [200, 48213]],
   ['POST', /^\/bestiaire$/, (req, res, m, body) => [200, { bestiaire: bestiaire(body.name, body.age) }]],
 
