@@ -71,6 +71,7 @@ mh:
   comps_path: 'Public_Competences.txt'
   guildes_path: 'Public_Guildes.txt'
   maisonnees_path: 'Public_Maisonnees.json'
+  stations_path: 'Public_StationsTGV.txt'
   events_path: 'evenements/yyyy/yyyymmdd_Public_Events_MORT.txt' #yyyy et yyyymmdd are replaced by SCIZ , don't change it
   troll_link: 'https://games.mountyhall.com/mountyhall/View/PJView.php?ai_IDPJ='
   mob_link: 'http://games.mountyhall.com/mountyhall/View/MonsterView.php?ai_IDPJ='

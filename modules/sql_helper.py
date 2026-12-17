@@ -31,7 +31,9 @@ from classes.user_mh_call import MhCall
 from classes.user_partage import Partage
 from classes.coterie import Coterie
 from classes.coterie_hook import Hook
+from classes.coterie_diplomatie import Diplomatie
 from classes.stat_jour import StatJour
+from classes.stat_troll import StatTroll, StatTrollDetail
 import json
 from sqlalchemy import create_engine, orm, text
 from sqlalchemy_utils import database_exists, create_database

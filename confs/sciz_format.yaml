@@ -11,6 +11,15 @@ Réécritures:
   - ['(?i),?\s*\b(?:plus|vers)\s+(?:le|au)\s+mydikan\b', ' Y-']
   - ['(?i),?\s*\bvers\s+le\s+haut\b', ' N+']
   - ['(?i),?\s*\bvers\s+le\s+bas\b', ' N-']
+  # Baroufle : « Esquive -15 » → « ESQ -15 »
+  - ['\bAttaque (?=[-+]\d)', 'ATT ']
+  - ['\bEsquive (?=[-+]\d)', 'ESQ ']
+  - ['\bDégâts (?=[-+]\d)', 'DEG ']
+  - ['\bRégénération (?=[-+]\d)', 'REG ']
+  - ['\bVue (?=[-+]\d)', 'VUE ']
+  - ['\bArmure (?=[-+]\d)', 'ARM ']
+  - ['\bConcentration (?=[-+]\d)', 'CONC ']
+  - ['\bFatigue (?=[-+]\d)', 'FAT ']
   - ['(?<![\w.])([-+]?\d+)\s+D(\d+)\b', '\1D\2']   # « +3 D6 » → « +3D6 »
   - ['\b(ATT|ESQ|DEG|REG|VUE|ARM|PV|RM|MM|TOUR|PVMAX|FAT|CONC)\s*:\s*(?=[-+]?\d)', '\1 ']   # « ESQ : -1 » → « ESQ -1 »
   - ['\bDLA\s*:\s*([-+]\d+)\s+minutes?\.?', 'DLA \1 min']                   # « DLA : +75 minutes. » → « DLA +75 min »
@@ -30,9 +39,14 @@ Réécritures:
   - ['[ \t]+,', ',']
   - ['(?m)( : [^()\n]*\b(?:mais vise|ce sera) [^()\n]+?) (\d+)(?=,|\s*\(|$)', '\1 (\2)']   # insulte : numéro du trõll visé, entre parenthèses pour le lien
   - ['(\d)\s+%', '\1%']   # « CONC +4 % » → « CONC +4% »
+  # Bonus en % de dés, avec le dé de la caractéristique : « DEG +0\+2 Dé DEG +20% » → « DEG +0\+2 +20%D3 »
+  - ['\bDé (ATT|ESQ) ([-+]\d+(?:\\[-+]\d+)?%)', '\1 \2D6']
+  - ['\bDé (DEG) ([-+]\d+(?:\\[-+]\d+)?%)', '\1 \2D3']
+  - ['\b(ATT|ESQ|DEG)( [-+]\d+(?:\\[-+]\d+)?) \1 (?=[-+][\d\\+-]+%D)', '\1\2 ']
   - [' : VIE (\d+(?:/\d+)?) \(([^()]+)\)', ' : \2 (VIE \1)']   # l''effet d''abord, la vie restante ensuite
-  - ['(?m)(\((?!\d+\)|\d+ ;|e\)|projeté\b)[^()\n]*)\)\s*\((?!\d+\)|e\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # « (1 PA) (PX +0) » en fin de ligne → « (1 PA PX +0) » (pas les numéros)
-  - ['(?m)(\((?!\d+\)|\d+ ;|e\)|projeté\b)[^()\n]*)\)\s*\((?!\d+\)|e\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # 2e passe, pour 3 parenthèses ou plus
+  - ['(?m)(\((?!\d+\)|\d+ ;|e\)|projeté\b|suivant de )[^()\n]*)\)\s*\((?!\d+\)|e\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # « (1 PA) (PX +0) » en fin de ligne → « (1 PA PX +0) » (pas les numéros)
+  - ['(?m)(\((?!\d+\)|\d+ ;|e\)|projeté\b|suivant de )[^()\n]*)\)\s*\((?!\d+\)|e\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # 2e passe, pour 3 parenthèses ou plus
+  - ['(?m)^(\S+ \S+ AM .* : PV -\d+) \((VIE \S+ )?(DLA -\d+ min) ?', '\1 \3 (\2']   # Accélération du métabolisme : les deux effets avant les parenthèses
   - ['[ \t]{2,}', ' ']
   - ['\(\s+', '(']
   - ['\s+\)', ')']
@@ -555,7 +569,6 @@ battleEvent:
     Esquivé: '{Esquivé normalement} {Esquivé parfaitement}'
     Capacité spéciale: '({Capacité spéciale (description)}{Capacité spéciale (effet)}{Capacité spéciale (durée)}{Capacité spéciale (suite)})'
     Position: '({Position X} {Position Y} {Position N})'
-    Direction: '({Motif direction} {Direction X} {Direction Y} {Direction N})'
     Impact: ' : {PV} {Projectile} {Blessure} {Soin} {Vie} {Capacité spéciale}'
     Caractéristiques: '{Lancer} {ATT} {DESTAB} {ESQ} {STAB} {PAR} {REF} {DEG} {ARM} {RESI} {SR} {Fatigue} {MM} {RM} {PX} {PA dépensés}'
   Attributs:
@@ -619,7 +632,7 @@ battleEvent:
       Attribut: '{o.pv}'
       Suffixe: 'PV'
     Blessure:
-      Préfixe: 'blessure -'
+      Préfixe: 'PV -'
       Attribut: '{o.blessure}'
       Suffixe: ''
     Soin:
@@ -698,21 +711,9 @@ battleEvent:
       Préfixe: '| N = '
       Attribut: '{o.pos_n}'
       Suffixe: ''
-    Motif direction:
+    Direction:
       Préfixe: ''
-      Attribut: '{o.dir_for}'
-      Suffixe: ''
-    Direction X:
-      Préfixe: ''
-      Attribut: '{o.dir_x}'
-      Suffixe: ''
-    Direction Y:
-      Préfixe: ''
-      Attribut: '{o.dir_y}'
-      Suffixe: ''
-    Direction N:
-      Préfixe: ''
-      Attribut: '{o.dir_n}'
+      Attribut: '{o.direction_texte}'
       Suffixe: ''
 
 Lieu:
@@ -1323,7 +1324,7 @@ moveEvent:
   Attributs:
     Type de déplacement:
       Préfixe: ''
-      Attribut: '{o.type}'
+      Attribut: '{o.type_texte}'
       Suffixe: ''
     Portail:
       Préfixe: '('

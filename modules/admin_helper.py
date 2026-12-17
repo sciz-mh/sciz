@@ -127,6 +127,7 @@ class AdminHelper:
                     sg.mc.monstres_ftp_call()
                     sg.mc.tresors_ftp_call()
                     sg.mc.capas_ftp_call()
+                    sg.mc.stations_ftp_call()
                     sg.mc.events_ftp_call()
                     last_ftp_call = now
                 except Exception as e:
@@ -167,6 +168,7 @@ class AdminHelper:
                 last_mail_purge = now
                 try:
                     sg.logger.info('%d appels MountyHall anciens effacés' % stats.purge_mh_calls(sg.db.session))
+                    stats.remplir(sg.db.session)
                 except Exception as e:
                     sg.logger.exception(e)
                     sg.db.session.rollback()

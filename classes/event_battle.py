@@ -9,7 +9,7 @@ from classes.being_troll import Troll
 from classes.being_troll_private import TrollPrivate
 from classes.tresor import Tresor
 from classes.tresor_private import TresorPrivate
-from classes.event import Event, evenements, sortilege_texte, subir_evenements
+from classes.event import Event, evenements, sortilege_texte, subir_evenements, suivre_course
 from classes.lieu_piege import Piege
 from classes.capa_meta import MetaCapa
 from sqlalchemy import event, inspect, and_, Column, Integer, String, Boolean, ForeignKey
@@ -149,19 +149,44 @@ class battleEvent(Event):
         return self._percution and self.owner_id == self.att_id
 
     @property
+    def suivant_id(self):
+        """Numéro du suivant du destinataire du mail : nommé par le sujet, sinon le monstre visé quand le destinataire n'a pas pris part à l'action"""
+        sujet = self.mail_subject or ''
+        m = re.search(r'Suivant\s*:\s.*?\((\d+)\)\s*-', sujet)
+        if m:
+            return int(m.group(1))
+        if re.search(r'Attaquant\s*-\s*Suivant', sujet):
+            return self.att_id
+        if self.def_id is not None and Mob.is_mob(self.def_id) and self.owner_id not in (self.att_id, self.def_id, self.autre_id) \
+                and re.search(r'Sortilège\s+sur\s+(?:une?\s|Suivant)|Résultat\s+(?:de\s+la\s+Potion|du\s+Parchemin)', sujet):
+            return self.def_id
+
+    def nomme(self, b):
+        nom = b.nom_complet.replace(' %s (' % self.marque, ' (') if self.marque else b.nom_complet   # la marque est affichée à part
+        return nom + (' (suivant de %s)' % self.owner.nom if b.id == self.suivant_id and Mob.is_mob(b.id) and self.owner is not None else '')
+
+    @property
     def att_texte(self):
         b = (self.autre_being if self.lanceur_percution else self.def_being) if self._percution else self.att_being
         if b is None:
-            b = self.def_being if self.sur_soi else None
-        return None if b is None else ('par ' if re.search(r'programm', self.type_texte or '', re.I) else 'de ') + b.nom_complet
+            b = self.def_being if self.sur_soi or (self.type == 'Pistage' and self.def_id == self.owner_id) else None   # on peut se pister soi-même
+        return None if b is None else ('par ' if re.search(r'programm', self.type_texte or '', re.I) else 'de ') + self.nomme(b)
 
     @property
     def def_texte(self):
         if self._percution and not self.lanceur_percution:
-            return 'contre ' + self.autre_being.nom_complet
+            return 'contre ' + self.nomme(self.autre_being)
         if self.sur_soi:
             return 'sur soi-même'
-        return None if self.def_being is None else 'sur ' + self.def_being.nom_complet
+        return None if self.def_being is None else 'sur ' + self.nomme(self.def_being)
+
+    @property
+    def direction_texte(self):
+        dirs = ' '.join(d for d in (self.dir_x, self.dir_y, self.dir_n) if d)
+        if self.type == 'Pistage' and (dirs == 'sur zone' or (self.dir_for == 'juste à côté' and not dirs)):
+            return ': même case'
+        texte = ' '.join(d for d in (self.dir_for, dirs) if d)
+        return (': %s' if self.type == 'Pistage' else '(%s)') % texte if texte else None
 
     # Potion ou parchemin pris par le trõll lui-même : deux mails, « Résultat » (affiché) et « Utiliser » (masqué, il n'ajoute que les PA)
     @property
@@ -288,10 +313,18 @@ class battleEvent(Event):
         return (self.def_id, self.att_id, self.att_nom, source) if m.group(1) else (self.def_id, int(m.group(4)), m.group(3), source)
 
     @property
+    def marque(self):
+        """Texte écrit sur le monstre par un Marquage réussi"""
+        m = re.search(r"est\s+marqué\s+avec\s+'(.+)'", self.mail_body or '') if 'marquage' in (self.type or '').lower() else None
+        return m and m.group(1)
+
+    @property
     def effets_texte(self):
         """capa_effet pour l'affichage : (effets, durée, suite). La suite (zone, effet immédiat, nombre de cibles) vient après la durée, qui ne la concerne pas."""
         if self.insulte_texte:
             return self.insulte_texte, None, None
+        if self.marque:
+            return 'marque ' + self.marque, None, None
         type_ = (self.type or '').lower()
         effet, tours = self._effet_utilise() if type_.startswith('utilisation') or re.search(r'Résultat\s+(?:de\s+la\s+Potion|du\s+Parchemin)', self.mail_subject or '') else (self.nettoie_effet(self.capa_effet, self.dir_for == 'retraite'), self.capa_tour)
         parts = [re.sub(r'\s+%', '%', e.strip()) for e in (effet or '').split('|') if e.strip()]
@@ -436,6 +469,14 @@ class battleEvent(Event):
         return ('Déclenché par ' + d.group(1) + '\n' if d else '') + zone.texte(self.cibles, self.capa_effet if 'Utiliser' in (self.mail_subject or '') else None)
 
     @property
+    def double_programmation(self):
+        """Parade, retraite, contre-attaque ou interposition réussie au niveau 2 : deux actions programmées.
+        « RATÉ au niveau 2, mais RÉUSSI à l'utiliser au niveau 1 » : une seule."""
+        b = self.mail_body or ''
+        return bool(re.match(r'(contre-attaque|retraite|parade|interposition)', self.type or '', re.I) and re.search(r'programmées?\s+avec\s+succès', b)
+                    and re.search(r"RÉUSSI\s+à\s+(?:l'utiliser|utiliser\s+cette\s+compétence)\s+au\s+niveau\s+2", b))
+
+    @property
     def type_texte(self):
         # « Lancer de potion (nom, propulsion réussie) » : le nom de la potion n'est que dans le texte du mail
         m = re.search(r'réussi\s+à\s+lancer\s+la\s+potion\s*:\s+(?:\[\d+\]\s+)?([^\n(]+?)\s*\(', self.mail_body or '') if (self.type or '').startswith('Lancer de potion') else None
@@ -452,6 +493,8 @@ class battleEvent(Event):
                 t = re.match(r'Insultes?(?:\s+\(\d\))?', t).group(0)
             if re.match(r'(contre-attaque|retraite|parade|interposition)\b', t, re.I) and 'programm' not in t and re.search(r'programmées?\s+avec\s+succès', b):
                 t = t.strip() + ' programmée'
+            if self.double_programmation:
+                t = 'Double ' + t[0].lower() + t[1:]
             return t
         base, _, detail = self.type.partition(' (')
         return '%s (%s%s)' % (base, m.group(1), ', ' + detail.rstrip(')') if detail else '')
@@ -618,8 +661,6 @@ class battleEvent(Event):
                 self.capa_desc = 'Portail ' + ('d\'arrivée ' if 'arrivant' in self.capa_desc else 'de départ ') + self.capa_desc.split(' ')[0]
         # Fix Baroufle
         if self.type is not None and 'baroufle' in self.type.lower():
-            if self.capa_effet is not None and 'concentration' in self.capa_effet.lower() and self.capa_effet.count('\n-') == 0:
-                self.capa_tour = None
             for r,v in [(r'(E|e)ffet\s+(I|i)mm(é|e)diat\s*\:(.*?)(;|\n|$)', r'\4'),
                         (r'-.*?quelque\s+chose\s+de\s+magique.*?(;|\n|$)', ''),
                         (r'-.*?(donne\s+envie\s+de\s+danser|Vous\s+dansez).*?(;|\n|$)', ''),
@@ -909,6 +950,8 @@ class battleEvent(Event):
               ('Abordement', 'abordement.svg'), ('Bulle magique', 'bulle-magique.svg'), ('Bulle anti-magie', 'bulle-anti-magie.svg'), ('Lampe géniale', 'lampe-geniale.svg'), ('Invention extraordinaire', 'invention-extraordinaire.svg'))
 
     def icon(self):
+        if (self.mort and self.def_id == self.owner_id) or any(c['mort'] and c['id'] == self.owner_id for c in self.cibles):
+            return 'tombe.svg'   # le trõll du destinataire est mort
         if self.mort or any(c['mort'] for c in self.cibles):
             return 'skull.svg'
         if 'Accélération' in self.type:
@@ -1216,13 +1259,13 @@ def play(mapper, connection, target):
             if cout:
                 at.pa = max(0, int(at.pa) - int(cout.group(1)))
         if 'retraite programmée' in t:
-            at.nb_retraite_prog = 1
+            at.nb_retraite_prog = 2 if target.double_programmation else 1
             if target.capa_effet and target.capa_effet.startswith('vers'):
                 at.dir_retraite_prog = target.capa_effet[:50]
         if 'contre-attaque programmée' in t:
-            at.nb_ctr_att_prog = 1
+            at.nb_ctr_att_prog = 2 if target.double_programmation else 1
         if 'parade programmée' in t:
-            at.nb_parade_prog = 1
+            at.nb_parade_prog = 2 if target.double_programmation else 1
         # Update the event
         if 'hypnotisme' in t and at.base_esq_min is not None:
             dim = math.trunc(at.base_esq_min * 1.5) if not target.resist else math.trunc(at.base_esq_min / 3)
@@ -1250,6 +1293,8 @@ def play(mapper, connection, target):
             dt.pdv = max(0, int(dt.pdv) - int(target.pdv))
             dt.nb_att_sub = (dt.nb_att_sub if dt.nb_att_sub is not None else 0) + 1
             dt.course = False
+        if target.def_id == target.owner_id:   # « votre course s'interrompt » : parchemin, saisie… sans perte de PV lue
+            suivre_course(dt, target.mail_body)
         if target.vie is not None and int(target.vie) > 0 and (target.blessure is None or target.att_id is None or Being.is_mob(target.att_id)):
             dt.pdv = int(target.vie)
         if target.fatigue is not None and int(target.fatigue) > 0 and (target.att_id is None or Being.is_mob(target.att_id)):

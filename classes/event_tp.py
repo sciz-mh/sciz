@@ -4,7 +4,6 @@
 # IMPORTS
 from classes.being_troll_private import TrollPrivate
 from classes.event import Event
-from classes.lieu import Lieu
 from classes.lieu_portail import Portail
 from sqlalchemy import Column, Integer, ForeignKey, event
 from sqlalchemy.orm import relationship
@@ -69,8 +68,7 @@ def upsert_lieu_portail(mapper, connection, target):
                            ['pos_x', 'pos_y', 'pos_n', 'pos_x_dst', 'pos_y_dst', 'pos_n_dst', 'pos_x_disp',
                             'pos_y_disp', 'pos_n_disp'],
                            False)
-        # Upsert it
-        sg.db.upsert(portail)
+        portail.enregistrer(connection)
 
 
 @event.listens_for(tpEvent, 'after_insert')

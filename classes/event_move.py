@@ -3,7 +3,7 @@
 
 # IMPORTS
 from classes.being_troll_private import TrollPrivate
-from classes.event import Event, evenements, subir_evenements
+from classes.event import COURSE_RATEE, COURSE_REUSSIE, Event, evenements, subir_evenements
 from sqlalchemy import Column, Integer, String, ForeignKey, event
 import modules.globals as sg
 
@@ -61,6 +61,13 @@ class moveEvent(Event):
     def en_tete_caracs(self):
         """Événement aléatoire pendant le déplacement : « Chute : N -1 PV -41 »"""
         return ' ; '.join(texte for _, _, _, texte in evenements(self.mail_body)) or None
+
+    @property
+    def type_texte(self):
+        """« Déplacement Éclair (course réussie) » : lu dans le mail, car un DE à 0 PA peut aussi venir d'un point de triche"""
+        body = self.mail_body or ''
+        course = ' (course réussie)' if COURSE_REUSSIE.search(body) else ' (course ratée)' if COURSE_RATEE.search(body) else ''
+        return self.type + course if self.type else self.type
 
     def icon(self):
         return 'deplacement-eclair.svg' if self.type == 'Déplacement Éclair' else 'saut-de-portail.svg' if 'ortail' in (self.type or '') else 'deplacement.svg'

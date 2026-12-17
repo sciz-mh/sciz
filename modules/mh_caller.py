@@ -48,6 +48,7 @@ class MhCaller:
         self.ftpGuildes = sg.conf[sg.CONF_MH_SECTION][sg.CONF_FTP_GUILDES]
         self.ftpEvents = sg.conf[sg.CONF_MH_SECTION][sg.CONF_FTP_EVENTS]
         self.ftpMaisonnees = sg.conf[sg.CONF_MH_SECTION].get(sg.CONF_FTP_MAISONNEES, 'Public_Maisonnees.json')
+        self.ftpStations = sg.conf[sg.CONF_MH_SECTION].get(sg.CONF_FTP_STATIONS, 'Public_StationsTGV.txt')
         self.maisonnees, self.maisonnees_at = {}, None
 
     # Main MH caller (should never be a show-stopper, if MH is down for example)
@@ -596,6 +597,23 @@ class MhCaller:
             session.bulk_update_mappings(Mob, [sg.row2dictWithoutNone(mob) for mob in to_update])
             session.commit()
             session.close()
+
+    # Gares de T.G.V. (liste publique MH) : marque les lieux connus, ajoute les autres
+    def stations_ftp_call(self):
+        sg.logger.info('Calling Stations TGV MH FTP...')
+        # id;x;y;n;prix;facteur;nom
+        gares = [re.fullmatch(r'(\d+);(-?\d+);(-?\d+);(-?\d+);(\d+);(\d+(?:\.\d+)?);(.*)', line.strip().lstrip('\ufeff')) for line in self.ftp_lines(self.ftpStations)]
+        gares = [dict(zip(('id', 'pos_x', 'pos_y', 'pos_n', 'tgv_prix'), map(int, m.groups()[:5])), tgv_facteur=float(m[6]), nom=(m[7].strip() or 'Station')[:250], type='Lieu', tgv=True, destroyed=False) for m in gares if m]
+        gares = list({g['id']: g for g in gares}.values())   # la liste répète parfois une gare
+        if not gares:   # page d'erreur ou fichier vide : on garde les gares connues
+            sg.logger.warning('Liste des stations TGV vide ou illisible')
+            return
+        with sg.db.sessionMaker() as session:
+            session.query(Lieu).filter(Lieu.tgv.is_(True), Lieu.id.notin_([g['id'] for g in gares])).update({'tgv': False, 'tgv_prix': None, 'tgv_facteur': None}, synchronize_session=False)
+            ajout = insert(Lieu.__table__).values(gares)
+            # Le nom et le type d'un lieu déjà connu restent ceux des vues, plus précis
+            session.execute(ajout.on_conflict_do_update(index_elements=['id'], set_={c: ajout.excluded[c] for c in ('pos_x', 'pos_y', 'pos_n', 'tgv', 'tgv_prix', 'tgv_facteur', 'destroyed')}))
+            session.commit()
 
     # Maisonnées officielles (liste publique MH, refaite chaque nuit) : relue une fois par jour, ou après 10 minutes si elle a manqué
     def maisonnee_officielle(self, troll_id):

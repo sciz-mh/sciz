@@ -6,6 +6,7 @@ from modules.mail_parser import MailParser
 from modules.mail_helper import MailHelper
 from classes.event import Event
 from classes.user import User
+from modules import desktop
 from operator import itemgetter
 import email, mailbox, os, datetime, re
 import modules.globals as sg
@@ -106,6 +107,7 @@ class MailWalker:
             sorted_mails = sorted(parsed_mails_with_attrs, key=itemgetter(5, 6))
             sg.logger.info('%s mails parsed for user %s !' % (len(sorted_mails), sg.user.mail,))
             # Finally walk over the mails
+            recus = []   # événements enregistrés, pour les notifications desktop
             for file_path, subject, body, froms, headers, time, vie in sorted_mails:
                 archiveType = 'error'
                 try:
@@ -114,7 +116,7 @@ class MailWalker:
                         archiveType = 'unhandled'
                     elif objs is not None:
                         if not type(objs) is list: objs = [objs]
-                        saved = False
+                        saved, crees = False, []
                         with sg.db.sessionMaker() as session:
                             # Même mail reçu dans deux boîtes de la maisonnée : la seconde copie est archivée sans rien créer
                             ev = next((o for o in objs if isinstance(o, Event)), None)
@@ -132,6 +134,8 @@ class MailWalker:
                                     obj = sg.db.upsert(obj, session)
                                     sg.logger.info('apres db')
                                     saved = True
+                                    if isinstance(obj, Event):
+                                        crees.append(obj)
                             if hasattr(self, 'nocommit'):
                                 session.rollback()
                                 sg.logger.info('apres rollback')
@@ -142,6 +146,8 @@ class MailWalker:
                             # (archive/ est purgé selon la date d'origine du mail, donc aussitôt)
                             if saved: archiveType = 'archive'
                             elif archiveType == 'error': archiveType = 'empty'
+                            if not hasattr(self, 'nocommit'):
+                                recus += [o.id for o in crees]
                     else:
                         archiveType = 'unrecognized'
                 # If anything goes wrong parsing a mail, it will land here (hopefully)
@@ -155,6 +161,7 @@ class MailWalker:
             if sg.db.session is not None:
                 sg.db.session.close()
             sg.db.session, sg.user = sg.db.rebind(sg.user)
+            desktop.envoyer(recus)
             users = [sg.user]
             if sg.user.troll.maisonnee is not None:
                 users = [t.user for t in sg.user.troll.maisonnee.trolls]

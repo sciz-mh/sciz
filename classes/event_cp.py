@@ -85,8 +85,7 @@ def upsert_lieu_piege(mapper, connection, target):
                       last_seen_by=target.owner_id)
         # Update it from the cpEvent event
         sg.copy_properties(target, piege, ['pos_x', 'pos_y', 'pos_n', 'piege_type', 'piege_mm'], False)
-        # Upsert it
-        sg.db.upsert(piege)
+        piege.enregistrer(connection)
 
 
 @event.listens_for(cpEvent, 'after_insert')

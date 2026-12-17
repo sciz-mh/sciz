@@ -188,27 +188,28 @@ def upsert_troll_private(mapper, connection, target):
     # Activation ou dépassement de DLA plus ancien que la fiche (mail retraité) : rien ne change
     if troll_private.is_stale(target.time):
         return
-    troll_private.pa = target.pa
-    if 'depassée' in target.type.lower():
+    if target.type == 'DLA dépassée':
+        # Le nouveau tour n'est pas encore activé : seule la DLA passée est connue, le reste de la fiche est gardé
         troll_private.next_dla = target.time
-        if troll_private.estimate_dla is not None:
-            troll_private.next_dla = troll_private.estimate_dla
-    else:
-        troll_private.fatigue = target.fatigue
-        troll_private.pos_x = target.pos_x
-        troll_private.pos_y = target.pos_y
-        troll_private.pos_n = target.pos_n
-        if target.pos_x is not None:
-            troll_private.last_seen_at, troll_private.last_seen_by, troll_private.last_seen_with = target.time, target.owner_id, 'DLA'
-        # FIXME: several DLA of concentration
-        troll_private.base_concentration = target.concentration
-        troll_private.pdv = target.pdv
-        troll_private.next_dla = target.next_dla
-        troll_private.nb_att_sub = 0
-        # Le reste de l'état vient du mail d'activation (bonus/malus, total de PV, tour, états)
-        etat = dla_mail.parse(target.mail_body) if target.type == 'DLA activée' else None   # relu : dla_mail ne survit pas au merge
-        if etat:
-            dla_mail.apply(troll_private, etat)
+        sg.touch(troll_private, target.time, target.owner_id)
+        sg.db.upsert(troll_private)
+        return
+    troll_private.pa = target.pa
+    troll_private.fatigue = target.fatigue
+    troll_private.pos_x = target.pos_x
+    troll_private.pos_y = target.pos_y
+    troll_private.pos_n = target.pos_n
+    if target.pos_x is not None:
+        troll_private.last_seen_at, troll_private.last_seen_by, troll_private.last_seen_with = target.time, target.owner_id, 'DLA'
+    # FIXME: several DLA of concentration
+    troll_private.base_concentration = target.concentration
+    troll_private.pdv = target.pdv
+    troll_private.next_dla = target.next_dla
+    troll_private.nb_att_sub = 0
+    # Le reste de l'état vient du mail d'activation (bonus/malus, total de PV, tour, états)
+    etat = dla_mail.parse(target.mail_body) if target.type == 'DLA activée' else None   # relu : dla_mail ne survit pas au merge
+    if etat:
+        dla_mail.apply(troll_private, etat)
     sg.touch(troll_private, target.time, target.owner_id)
     # Upsert it
     sg.db.upsert(troll_private)

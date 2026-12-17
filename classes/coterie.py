@@ -11,14 +11,23 @@ from classes.event_battle import battleEvent
 from classes.user_partage import Partage
 from classes.coterie_hook import Hook
 from operator import itemgetter
+from types import SimpleNamespace
 from sqlalchemy import Column, Integer, Boolean, String, CheckConstraint, desc, text
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship, with_polymorphic
 from sqlalchemy.dialects.postgresql import JSONB
 import unicodedata
-import datetime
+import datetime, re
 import modules.globals as sg
 import sys
+
+
+# Recherche par numéro : toutes les colonnes (indexées) qui portent un identifiant
+# (trõll, monstre, suivant, lieu, piège, portail, trésor, champignon)
+NUMEROS = ' union all '.join('select id from sciz.%s where %s = :numero' % c for c in
+    [('event_battle', c) for c in ('att_id', 'def_id', 'autre_id', 'lieu_id', 'tresor_id', 'champi_id')] + [
+    ('event_cdm', 'mob_id'), ('event_aa', 'troll_id'), ('event_follower', 'follower_id'), ('event_tresor', 'tresor_id'),
+    ('event_champi', 'champi_id'), ('event_cp', 'piege_id'), ('event_tp', 'portail_id'), ('event_move', 'portail_id'), ('event', 'owner_id')])
 
 
 def _norm(s, casse, accents):
@@ -212,25 +221,65 @@ class Coterie(sg.sqlalchemybase):
         return sg.db.upsert(partage)
 
     # Get the events, version Python "UNION" because Postgresql is too bad
-    def get_events(self, limit, offset, last_time, revert=False, types=None, viewer_id=None):
-        if viewer_id is None:
+    def get_events(self, limit, offset, last_time, revert=False, types=None, viewer_id=None, numero=None):
+        if viewer_id is None and numero is None:
             return Coterie.render_events(self._events_ids(offset + limit, last_time, revert, types)[offset:])
-        # Des événements peuvent être masqués (filtres, cibles d'un même effet de zone) : on lit plus loin
-        # jusqu'à remplir la page, sinon une page courte passerait pour la fin de la liste.
         partages = {p.user_id: p for p in self.partages_actifs or []}
-        want, res, lus, n, groupes = offset + limit, [], 0, offset + limit, set()
+        voit = lambda r: viewer_id is None or not self.masque(_Ev(r['event']), r['repr'], 'voliere', viewer_id, partages)
+        if numero is not None:
+            owners = list(self.members_list_sharing(None, None, True))
+            return Coterie.chercher_numero(numero, offset + limit, last_time, revert, types, owners, voit)[offset:]
+        return Coterie._remplir(lambda n: self._events_ids(n, last_time, revert, types), voit, offset + limit)[offset:]
+
+    # Des événements peuvent être masqués (filtres, cibles d'un même effet de zone) : on lit plus loin
+    # jusqu'à remplir la page, sinon une page courte passerait pour la fin de la liste.
+    @staticmethod
+    def _remplir(lire, garde, want):
+        res, vus, n, groupes = [], set(), want, set()
         while True:
-            ids = self._events_ids(n, last_time, revert, types)
-            for r in Coterie.render_events(ids[lus:]) if ids[lus:] else []:
+            ids = lire(n)
+            nouveaux = [i for i in ids if i not in vus]
+            vus.update(nouveaux)
+            for r in Coterie.render_events(nouveaux) if nouveaux else []:
                 cle = (r['event']['owner_id'], r['repr']) if r['event'].get('groupe') else None   # vieux mails lus deux fois : un seul groupe
-                if cle in groupes or self.masque(_Ev(r['event']), r['repr'], 'voliere', viewer_id, partages):
+                if cle in groupes or not garde(r):
                     continue
                 if cle: groupes.add(cle)
                 res.append(r)
             # shortcut: au plus 1600 événements lus, une page plus masquée que cela reste courte
             if len(res) >= want or len(ids) < n or n >= 1600:
-                return res[offset:want]
-            lus, n = n, n * 2
+                return res[:want]
+            n *= 2
+
+    @staticmethod
+    def chercher_numero(numero, want, last_time=0, revert=True, types=None, owners=None, voit=lambda r: True):
+        """Événements où figure ce numéro (voir NUMEROS), les plus récents d'abord ; owners None : tous les trõlls"""
+        if not 0 < numero < 2 ** 31:
+            return []
+        entier = re.compile(r'(?<!\d)%d(?!\d)' % numero)
+        def garde(r):
+            e = r['event']
+            return not e.get('doublon') and (e['owner_id'] == numero or entier.search((r['repr'] or '') + ' ' + (e.get('mail_body') or ''))) and voit(r)
+        return Coterie._remplir(lambda n: Coterie._numero_ids(numero, n, last_time, revert, types, owners), garde, want)
+
+    @staticmethod
+    def _numero_ids(numero, n, last_time, revert, types, owners):
+        s, cond, params = sg.db.session, 'e.time is not null', {'numero': numero, 'n': n}
+        if owners is not None:
+            cond, params['owners'] = cond + ' and e.owner_id = any(:owners)', owners
+        if types:
+            cond, params['types'] = cond + ' and e.sciz_type = any(:types)', list(types)
+        if last_time:
+            cond, params['since'] = cond + ' and e.time %s :since' % ('<=' if revert else '>'), datetime.datetime.fromtimestamp(last_time / 1000.0)
+        s.execute(text('set local statement_timeout = 40000'))
+        # Beaucoup de résultats : jointure dans les index seuls, car lire la table event (12 Go) coûte 4 ms par ligne
+        if s.execute(text('select count(*) from (select 1 from (%s) t limit 301) c' % NUMEROS), params).scalar() > 300:
+            s.execute(text('set local enable_nestloop = off'))
+        ids = [r[0] for r in s.execute(text('select e.id, e.time from sciz.event e where e.id in (%s) and %s order by e.time desc, e.id desc limit :n' % (NUMEROS, cond)), params)]
+        s.execute(text('set local enable_nestloop = on'))
+        # Effet de zone : la cible cherchée est affichée dans l'événement principal du même mail
+        return [r[0] for r in s.execute(text('select distinct f.id, f.time from unnest(cast(:ids as int[])) i join sciz.event e on e.id = i '
+                                             'join sciz.event f on f.owner_id = e.owner_id and f.time = e.time order by f.time desc, f.id desc'), {'ids': ids})] if ids else []
 
     # Ids of the newest n events of the members, newest first
     def _events_ids(self, n, last_time, revert, types):
@@ -357,3 +406,30 @@ class Coterie(sg.sqlalchemybase):
                 poly = with_polymorphic(cls, '*')
                 kept.extend(sg.db.session.query(poly).filter(poly.id.in_(ids)).all())
         return kept
+
+
+class ToutesCoteries:
+    """Sélection de l'administrateur : tout ce que SCIZ sait, partagé ou non. Se lit comme une coterie (carte, fiches, Volière).
+    À ne construire qu'après is_admin."""
+    id = 0
+
+    def __init__(self):
+        oui = dict(start=None, sharingProfile=True, sharingEvents=True, sharingView=True, hookPropagation=True)
+        self.partages_actifs = [SimpleNamespace(user_id=r[0], **oui) for r in sg.db.session.execute(text('select id from sciz."user"'))]
+
+    members_list_sharing = Coterie.members_list_sharing
+
+    def has_partage(self, user_id, admin=False):
+        return not admin   # rien à modifier : pas de diplomatie commune
+
+    def get_events(self, limit, offset, last_time, revert=False, types=None, viewer_id=None, numero=None):
+        if numero is not None:
+            return Coterie.chercher_numero(numero, offset + limit, last_time, revert, types)[offset:]
+        cond, params = '', {}
+        if last_time:
+            cond, params['since'] = ' and time %s :since' % ('<=' if revert else '>'), datetime.datetime.fromtimestamp(last_time / 1000.0)
+        if types:
+            cond, params['types'] = cond + ' and sciz_type = any(:types)', list(types)
+        sg.db.session.execute(text('set local statement_timeout = 20000'))   # un type rare oblige à parcourir loin
+        lire = lambda n: [r[0] for r in sg.db.session.execute(text('select id from sciz.event where time is not null %s order by time desc, id desc limit :n' % cond), {**params, 'n': n})]
+        return Coterie._remplir(lire, lambda r: not r['event'].get('doublon'), offset + limit)[offset:]
