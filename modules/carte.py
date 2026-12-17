@@ -15,6 +15,7 @@ from classes.lieu_piege import Piege
 from classes.lieu_portail import Portail
 from classes.tresor import Tresor
 from classes.tresor_private import TresorPrivate
+from modules import diplomatie
 from modules.mob_lookup import mob_fiche
 from modules.troll_lookup import coterie_sharers, share_starts, troll_fiche
 from sqlalchemy import text
@@ -121,8 +122,8 @@ def carte(coterie, user_id, jours=7):
             out['moi'] = {'x': x, 'y': y, 'n': n}
         if i in profil | vue and (i not in trolls or t >= trolls[i][0]) and (starts.get(i) is None or t >= starts[i]):
             trolls[i] = (t, x, y, n, i)
-    d = _details('select b.id, b.nom, t.race, t.niv, g.nom from sciz.being b join sciz.being_troll t on t.id = b.id left join sciz.guilde g on g.id = t.guilde_id where b.id = any(:i)', trolls)
-    out['trolls'] = [{'id': i, 'nom': d[i][0] or 'Trõll %s' % i, 'race': d[i][1], 'niv': d[i][2], 'guilde': d[i][3], 'membre': i in membres,
+    d = _details('select b.id, b.nom, t.race, t.niv, g.nom, t.guilde_id from sciz.being b join sciz.being_troll t on t.id = b.id left join sciz.guilde g on g.id = t.guilde_id where b.id = any(:i)', trolls)
+    out['trolls'] = [{'id': i, 'nom': d[i][0] or 'Trõll %s' % i, 'race': d[i][1], 'niv': d[i][2], 'guilde': d[i][3], 'guilde_id': d[i][4], 'membre': i in membres,
                       'x': x, 'y': y, 'n': n, 'vu': min_(t)} for i, (t, x, y, n, _) in trolls.items() if i in d]
 
     mobs = _vus('monstres', vue, starts, jours)
@@ -154,6 +155,7 @@ def carte(coterie, user_id, jours=7):
     out['champignons'] = [{'id': i, 'nom': 'Champignon', 'x': x, 'y': y, 'n': n, 'vu': min_(t)} for i, (t, x, y, n, _) in champis.items() if i in d]
 
     out['pieges'] = [{'id': p.id, 'nom': 'Piège' + (' à ' + p.piege_type if p.piege_type else ''), 'x': p.pos_x, 'y': p.pos_y, 'n': p.pos_n} for p in _pieges(coterie)]
+    out['diplomatie'], out['admin'] = diplomatie.liste(coterie.id), coterie.has_partage(user_id, True)
     return out
 
 

@@ -13,7 +13,7 @@
       <button v-for="e in tries" :key="e.genre + e.id" type="button" class="element" @click="element = e">
         <span class="pastille" :style="{ background: CAT[e.cat].color }" />
         <span class="min-w-0 flex-grow-1">
-          <span class="nom">{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template><template v-if="e.tag"> {{ e.tag }}</template></span>
+          <span class="nom">{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template><template v-if="e.tag"> {{ e.tag }}</template><span v-if="diplo(e)" class="statut" :style="{ color: STATUTS[diplo(e).statut].color }"> {{ STATUTS[diplo(e).statut].label }}</span></span>
           <span class="sous">{{ sous(e) }}</span>
         </span>
         <span class="n">N {{ e.n }}</span>
@@ -23,6 +23,9 @@
     <!-- Fiche d'un élément -->
     <template v-else>
       <div class="text-body-small text-medium-emphasis mb-3">{{ element.x }} / {{ element.y }} / {{ element.n }}<template v-if="element.genre !== 'lieux' && element.genre !== 'pieges'">, vu {{ anciennete(element.vu) }}</template></div>
+      <div v-if="diplo(element)" class="diplo mb-3" :style="{ borderColor: STATUTS[diplo(element).statut].color }">
+        <b>{{ STATUTS[diplo(element).statut].label }}</b><template v-if="diplo(element).genre === 'guilde' || diplo(element).genre === 'espece'"> ({{ diplo(element).nom }})</template><template v-if="diplo(element).note"> : {{ diplo(element).note }}</template>
+      </div>
       <v-skeleton-loader v-if="chargement" type="list-item-two-line@3" class="bg-transparent" />
       <template v-else>
         <div v-if="erreur" class="text-body-medium text-medium-emphasis mb-3">{{ erreur }}</div>
@@ -35,6 +38,7 @@
         </template>
         <div class="d-flex flex-wrap ga-2 mt-4">
           <v-btn v-if="events.length" size="small" variant="tonal" :to="{ path: '/voliere', query: { numero: element.id } }">Tous ses événements</v-btn>
+          <v-btn v-for="m in marquables" :key="m.genre" size="small" variant="tonal" @click="$emit('marquer', m)">{{ m.label }}</v-btn>
           <v-btn v-if="fiche?.lien" size="small" variant="tonal" :href="fiche.lien" target="_blank" rel="noopener">MountyHall</v-btn>
         </div>
       </template>
@@ -46,7 +50,7 @@
 import { computed, ref, watch } from 'vue'
 import { mdiAlert, mdiArrowLeft, mdiClose } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
-import { CAT, anciennete, resume } from '../lib/carte'
+import { CAT, STATUTS, anciennete, resume } from '../lib/carte'
 import { getCarteFiche, getEvents } from '../lib/api'
 import { normalizeEvent } from '../lib/events'
 import { formatDateTime } from '../lib/time'
@@ -56,8 +60,10 @@ const props = defineProps({
   choix: { type: Object, required: true },
   els: { type: Array, required: true },
   trous: { type: Array, default: null },
+  diplo: { type: Function, required: true }, // élément -> ligne de diplomatie ou null
+  admin: Boolean,
 })
-defineEmits(['fermer'])
+defineEmits(['fermer', 'marquer'])
 
 const element = ref(null)
 const fiche = ref(null)
@@ -66,6 +72,14 @@ const chargement = ref(false)
 const erreur = ref('')
 watch(() => props.choix, (c) => { element.value = c.element || null }, { immediate: true })
 
+// Ce qu'un admin peut inscrire dans la diplomatie depuis cette fiche
+const marquables = computed(() => {
+  const e = element.value
+  if (!props.admin || !e) return []
+  if (e.genre === 'trolls') return [{ genre: 'troll', cible: e.id, nom: e.nom, label: 'Marquer ce trõll' }, ...(e.guilde_id ? [{ genre: 'guilde', cible: e.guilde_id, nom: e.guilde, label: 'Marquer sa guilde' }] : [])]
+  if (e.genre === 'monstres') return [{ genre: 'monstre', cible: e.id, nom: e.nom, label: 'Marquer ce monstre' }, { genre: 'espece', cible: e.nom, nom: e.nom + ' (tous les âges)', label: 'Marquer ce type' }]
+  return []
+})
 const tries = computed(() => [...props.els].sort((a, b) => b.n - a.n || CAT[a.cat].rang - CAT[b.cat].rang))
 const dangers = computed(() => [resume(props.els.filter((e) => CAT[e.cat].danger)), props.trous && `trou de météorite (N ${props.trous.join(', ')})`].filter(Boolean).join(', '))
 const niveau = (e) => (e.niv == null ? '' : 'niveau ' + (Array.isArray(e.niv) ? (e.niv[0] === e.niv[1] ? e.niv[0] : `${e.niv[0]} à ${e.niv[1]}`) : e.niv))
@@ -91,6 +105,8 @@ watch(element, async (e) => {
 .pastille { flex: 0 0 10px; height: 10px; border-radius: 99px; }
 .nom { display: block; font-weight: 600; font-size: 0.9rem; overflow-wrap: anywhere; }
 .sous { display: block; font-size: 0.76rem; opacity: 0.7; }
+.statut { font-size: 0.76rem; font-weight: 700; }
+.diplo { padding: 6px 10px; font-size: 0.86rem; border-left: 4px solid; border-radius: 4px; background: rgba(var(--v-theme-on-surface), 0.05); overflow-wrap: anywhere; }
 .n { font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
 .min-w-0 { min-width: 0; }
 .lignes { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 0.86rem; }

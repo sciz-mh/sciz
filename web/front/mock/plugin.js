@@ -19,8 +19,8 @@ const CARTE = (() => {
   const suite = (nb, f) => Array.from({ length: nb }, (_, i) => f(i))
   return {
     coterie: {
-      heure: '2026-12-17T11:30:00', jours: 7, partagent: 6, moi: { x: 12, y: -8, n: -30 },
-      trolls: [{ id: 104001, nom: 'Grümf le Vaillant', race: 'Durakuir', niv: 42, guilde: 'Les Essais', membre: true, x: 12, y: -8, n: -30, vu: 5 }, ...suite(120, (i) => ({ id: 105000 + i, nom: 'Trõll ' + i, race: 'Skrim', niv: r(1, 60), guilde: i % 3 ? null : 'Les Essais', membre: i < 6, ...pt() }))],
+      diplomatie: [{ id: 1, genre: 'guilde', cible: '77', nom: 'Les Essais', statut: 'ennemi', note: 'Attaquent en groupe', auteur: 'Grümf le Vaillant' }, { id: 2, genre: 'espece', cible: 'Daemonite', nom: 'Daemonite', statut: 'surveille', note: null, auteur: null }, { id: 3, genre: 'troll', cible: '104001', nom: 'Grümf le Vaillant', statut: 'ami', note: null, auteur: null }], admin: true, heure: '2026-12-17T11:30:00', jours: 7, partagent: 6, moi: { x: 12, y: -8, n: -30 },
+      trolls: [{ id: 104001, nom: 'Grümf le Vaillant', race: 'Durakuir', niv: 42, guilde: 'Les Essais', guilde_id: 77, membre: true, x: 12, y: -8, n: -30, vu: 5 }, ...suite(120, (i) => ({ id: 105000 + i, nom: 'Trõll ' + i, race: 'Skrim', niv: r(1, 60), guilde: i % 3 ? null : 'Les Essais', guilde_id: i % 3 ? null : 77, membre: i < 6, ...pt() }))],
       monstres: [{ id: 8000001, nom: 'Daemonite', age: 'Novice', tag: null, niv: [26, 28], famille: 'Démon', suivant: false, x: 12, y: -8, n: -31, vu: 5 }, ...suite(3000, (i) => { const m = noms[r(0, 3)]; return { id: 8100000 + i, nom: i % 9 ? m[0] : 'Gowap Apprivoisé', age: 'Novice', tag: null, niv: i % 11 ? [m[2], m[2] + 2] : null, famille: m[1], suivant: i % 9 === 0, ...pt() } })],
       tresors: suite(900, (i) => ({ id: 17000000 + i, nom: 'Potion', type: 'Potion', ...pt() })), champignons: suite(200, (i) => ({ id: 9000000 + i, nom: 'Champignon', ...pt() })),
       pieges: [{ id: 4000001, nom: 'Piège à Feu', x: 13, y: -8, n: -30 }],
@@ -196,6 +196,9 @@ const routes = [
     const q = (body.search || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
     return [200, MOB_LIST.filter((x) => x.nom.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').includes(q))]
   }],
+  ['GET', /^\/diplomatie\/cherche$/, (req) => { const p = new URL(req.url, 'http://x').searchParams; return [200, p.get('genre') === 'guilde' ? [{ cible: '77', nom: 'Les Essais' }] : [{ cible: '105010', nom: 'Trõll 10' }]] }],
+  ['POST', /^\/diplomatie\/(\d+)$/, (req, res, p, body) => { const d = CARTE.coterie.diplomatie; const i = d.findIndex((l) => l.genre === body.genre && l.cible === body.cible); const l = { id: i < 0 ? 90 + d.length : d[i].id, nom: body.cible, auteur: 'Grümf le Vaillant', ...body }; i < 0 ? d.push(l) : d.splice(i, 1, l); return [200, d] }],
+  ['DELETE', /^\/diplomatie\/(\d+)\/(\d+)$/, (req, res, [, id]) => { CARTE.coterie.diplomatie = CARTE.coterie.diplomatie.filter((l) => l.id !== Number(id)); return [200, CARTE.coterie.diplomatie] }],
   ['GET', /^\/carte\/lieux$/, () => [200, CARTE.lieux]],
   ['GET', /^\/carte\/(\d+)$/, (req, res, [cid]) => (myPartage(cid) ? [200, CARTE.coterie] : [401, { message: 'Autorisation requise' }])],
   ['GET', /^\/carte\/(\d+)\/(\w+)\/(\d+)$/, (req, res, [, genre, id]) => (genre === 'champignons' ? [404, { message: 'La coterie ne sait rien de plus.' }]

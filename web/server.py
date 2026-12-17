@@ -22,7 +22,7 @@ from classes.event import Event
 from classes.event_cdm import cdmEvent
 from modules.mh_caller import MhCaller
 from modules.sql_helper import unaccent
-from modules import carte, stats
+from modules import carte, diplomatie, stats
 from functools import wraps
 from flask import Flask, render_template, jsonify, request, make_response, redirect, session
 from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt_identity, get_jwt
@@ -532,6 +532,29 @@ def get_carte(coterie_id, genre=None, id=None):
         return (jsonify(fiche), 200) if fiche else (jsonify(message='La coterie ne sait rien de plus.'), 404)
     jours = request.args.get('jours', 7, type=int)
     return compresse(carte.carte(coterie, get_jwt_identity(), jours if jours in carte.JOURS else 7))
+
+@webapp.route('/api/diplomatie/<int:coterie_id>', endpoint='set_diplomatie', methods=('POST',))
+@webapp.route('/api/diplomatie/<int:coterie_id>/<int:id>', endpoint='set_diplomatie', methods=('DELETE',))
+@user_jwt_check
+def set_diplomatie(coterie_id, id=None):
+    """Ajoute, remplace ou retire une ligne (admins de la coterie) ; renvoie la liste à jour"""
+    coterie = sg.db.session.get(Coterie, coterie_id)
+    if coterie is None or not coterie.has_partage(get_jwt_identity(), True):
+        return jsonify(message='Réservé aux administrateurs de la coterie'), 401
+    if id is not None:
+        diplomatie.retire(coterie_id, id)
+    else:
+        try:
+            diplomatie.note(coterie_id, get_jwt_identity(), request.get_json())
+        except ValueError as e:
+            sg.db.session.rollback()
+            return jsonify(message=str(e)), 400
+    return jsonify(diplomatie.liste(coterie_id)), 200
+
+@webapp.route('/api/diplomatie/cherche', endpoint='search_diplomatie', methods=('GET',))
+@user_jwt_check
+def search_diplomatie():
+    return jsonify(diplomatie.cherche(request.args.get('genre'), request.args.get('q'))), 200
 
 # STATISTIQUES
 @webapp.route('/api/stats', endpoint='get_stats', methods=('GET',))

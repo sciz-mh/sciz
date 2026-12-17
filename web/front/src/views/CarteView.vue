@@ -27,6 +27,18 @@
             </button>
           </div>
 
+          <div class="d-flex align-center mt-4">
+            <div class="section-title flex-grow-1">Diplomatie</div>
+            <v-btn size="x-small" variant="text" :disabled="!donnees" @click="ouvreDiplo(null)">{{ donnees?.admin ? 'Modifier' : 'Voir la liste' }}</v-btn>
+          </div>
+          <div v-if="donnees && !surveilles.length" class="text-body-small text-medium-emphasis">{{ donnees.diplomatie.length ? 'Personne de la liste n\'est en vue.' : 'Aucun ennemi, ami ou monstre à surveiller n\'est inscrit.' }}</div>
+          <div v-else-if="surveilles.length" class="trouves mt-1">
+            <button v-for="{ e, l } in surveilles.slice(0, 50)" :key="e.genre + e.id" type="button" class="trouve" @click="montre(e)">
+              <span class="marque" :style="{ borderColor: STATUTS[l.statut].color }" :class="l.statut" :title="STATUTS[l.statut].label" /><span class="text-truncate flex-grow-1">{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template></span><span class="pos">{{ e.x }}/{{ e.y }}/{{ e.n }}</span>
+            </button>
+            <div v-if="surveilles.length > 50" class="text-body-small text-medium-emphasis">et {{ fmt(surveilles.length - 50) }} autres sur la carte</div>
+          </div>
+
           <div class="section-title mt-4">Niveau des monstres</div>
           <div class="d-flex ga-2 mt-1">
             <v-text-field v-model="nivMin" type="number" min="0" label="De" hide-details density="compact" />
@@ -74,8 +86,8 @@
           <v-btn icon size="small" variant="text" aria-label="Copier l'image de la carte" @click="copieImage"><v-icon :icon="mdiImageOutline" /><v-tooltip activator="parent">Copier l'image</v-tooltip></v-btn>
         </div>
         <div class="toile">
-          <CarteCanvas ref="canvas" v-model:vue="vue" :cases="cases" :trous="cats.includes('trous') ? trous.cases : VIDE" :moi="donnees?.moi || null" :choix="choix" class="fill-height" @choisir="choisir" />
-          <v-card v-if="choix && desktop" class="card-outlined detail pa-4"><CarteCase v-bind="detail" @fermer="choix = null" /></v-card>
+          <CarteCanvas ref="canvas" v-model:vue="vue" :cases="cases" :trous="cats.includes('trous') ? trous.cases : VIDE" :moi="donnees?.moi || null" :marques="marques" :choix="choix" class="fill-height" @choisir="choisir" />
+          <v-card v-if="choix && desktop" class="card-outlined detail pa-4"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" /></v-card>
         </div>
         <div class="text-body-small text-medium-emphasis mt-2">
           <template v-if="donnees && !donnees.partagent">Aucun membre ne partage sa vue dans cette coterie : seuls les lieux sont affichés.</template>
@@ -86,8 +98,9 @@
     </div>
 
     <v-bottom-sheet v-if="!desktop" :model-value="!!choix" scrollable @update:model-value="choix = null">
-      <v-card v-if="choix" class="pa-4 detail-mobile"><CarteCase v-bind="detail" @fermer="choix = null" /></v-card>
+      <v-card v-if="choix" class="pa-4 detail-mobile"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" /></v-card>
     </v-bottom-sheet>
+    <DiplomatieDialog v-if="donnees" v-model="diploOuverte" :coterie-id="coterieId" :lignes="donnees.diplomatie" :admin="donnees.admin" :depart="diploDepart" @change="(l) => { donnees = { ...donnees, diplomatie: l } }" />
   </div>
 </template>
 
@@ -100,10 +113,11 @@ import { VBottomSheet } from 'vuetify/components'
 import { mdiCrosshairsGps, mdiImageOutline, mdiLinkVariant, mdiMagnify, mdiMapMarkerOffOutline, mdiRefresh, mdiTune } from '@mdi/js'
 import CarteCanvas from '../components/CarteCanvas.vue'
 import CarteCase from '../components/CarteCase.vue'
+import DiplomatieDialog from '../components/DiplomatieDialog.vue'
 import CoterieSelect from '../components/CoterieSelect.vue'
 import VoliereTabs from '../components/VoliereTabs.vue'
 import { getCarte, getCarteLieux } from '../lib/api'
-import { CAT, CATEGORIES, N_MIN, TRANCHE_TROUS, VUE_MAX, cle, elementsCoterie, elementsLieux, filtre, parCase, trousDe } from '../lib/carte'
+import { CAT, CATEGORIES, N_MIN, STATUTS, TRANCHE_TROUS, VUE_MAX, cle, diplomate, elementsCoterie, elementsLieux, filtre, parCase, trousDe } from '../lib/carte'
 import { allMemberCoteries, loadGroups } from '../lib/coteries'
 import { copyText, notify } from '../lib/notify'
 import { prefs } from '../lib/prefs'
@@ -188,21 +202,49 @@ const toutesFamilles = computed(() => [...new Set(elements.value.map((e) => e.fa
 const trouves = computed(() => {
   const c = criteres.value
   if (!c.recherche.trim() && c.nivMin === null && c.nivMax === null && !c.familles.length) return null
-  const o = donnees.value?.moi || { ...vue.value, n: 0 }
-  const loin = (e) => Math.max(Math.abs(e.x - o.x), Math.abs(e.y - o.y)) + (donnees.value?.moi ? Math.abs(e.n - o.n) : 0)
+  const loin = distance()
   const l = c.recherche.trim() ? filtres.value : filtres.value.filter((e) => e.cat === 'monstres')
   return [...l].sort((a, b) => loin(a) - loin(b))
 })
+
+// Distance depuis son propre trõll, sinon depuis le centre de la carte
+function distance () {
+  const moi = donnees.value?.moi
+  const o = moi || vue.value
+  return (e) => Math.max(Math.abs(e.x - o.x), Math.abs(e.y - o.y)) + (moi ? Math.abs(e.n - moi.n) : 0)
+}
+
+// --- Diplomatie --- la liste montre tous ceux en vue, quels que soient les filtres ; la carte, ceux qui les passent
+const diplo = computed(() => diplomate(donnees.value?.diplomatie || []))
+const surveilles = computed(() => {
+  if (!donnees.value?.diplomatie.length) return []
+  const loin = distance()
+  return elements.value.map((e) => ({ e, l: diplo.value(e) })).filter((s) => s.l).sort((a, b) => STATUTS[a.l.statut].rang - STATUTS[b.l.statut].rang || loin(a.e) - loin(b.e))
+})
+const marques = computed(() => {
+  const out = new Map()
+  if (!surveilles.value.length) return out
+  const visibles = new Set(filtres.value)
+  for (const { e, l } of surveilles.value) if (visibles.has(e) && !out.has(cle(e.x, e.y))) out.set(cle(e.x, e.y), l.statut) // le plus urgent de la case
+  return out
+})
+const diploOuverte = ref(false)
+const diploDepart = ref(null)
+function ouvreDiplo (depart) { diploDepart.value = depart; diploOuverte.value = true }
 
 // --- Case choisie ---
 const choix = ref(null)
 const choisir = (c) => { choix.value = c }
 const detail = computed(() => {
   const k = cle(choix.value.x, choix.value.y)
-  return { coterieId: coterieId.value, choix: choix.value, els: cases.value.get(k)?.els || [], trous: (cats.value.includes('trous') && trous.value.cases.get(k)) || null }
+  return { diplo: diplo.value, admin: !!donnees.value?.admin, coterieId: coterieId.value, choix: choix.value, els: cases.value.get(k)?.els || [], trous: (cats.value.includes('trous') && trous.value.cases.get(k)) || null }
 })
 function montre (e) {
   tiroir.value = false
+  if (!filtres.value.includes(e)) { // caché par les filtres : on les enlève pour le montrer
+    recherche.value = ''; nivMin.value = ''; nivMax.value = ''; familles.value = []; n.value = [N_MIN, 0]
+    if (!cats.value.includes(e.cat)) cats.value = [...cats.value, e.cat]
+  }
   vue.value = { x: e.x, y: e.y, z: Math.min(vue.value.z, 40) }
   choix.value = { x: e.x, y: e.y, element: e }
 }
@@ -274,6 +316,9 @@ onBeforeUnmount(() => { clearTimeout(attente); tour++ })
 .trouves { max-height: 190px; overflow-y: auto; }
 .trouve { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px; font-size: 0.82rem; text-align: left; border: 0; border-radius: 6px; background: none; color: inherit; }
 .trouve:hover, .trouve:focus-visible { background: rgba(var(--v-theme-on-surface), 0.06); }
+.marque { flex: 0 0 11px; height: 11px; border: 2.5px solid; border-radius: 99px; }
+.marque.surveille { border-style: dashed; }
+.marque.ennemi { border-radius: 0; transform: rotate(45deg); }
 .trouve .pos { font-size: 0.74rem; opacity: 0.7; white-space: nowrap; }
 @media (max-width: 959px) {
   .head-select { flex: 1 1 auto; max-width: none; }

@@ -21,7 +21,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useTheme } from 'vuetify'
 import { mdiMinus, mdiPlus } from '@mdi/js'
-import { CAT, CATEGORIES, VUE_MAX, cle, groupes, resume } from '../lib/carte'
+import { CAT, CATEGORIES, STATUTS, VUE_MAX, cle, groupes, resume } from '../lib/carte'
 import { image } from '../lib/images'
 
 const vue = defineModel('vue', { type: Object, required: true })
@@ -29,6 +29,7 @@ const props = defineProps({
   cases: { type: Map, required: true },
   trous: { type: Map, required: true },
   moi: { type: Object, default: null },
+  marques: { type: Map, required: true }, // clé de case -> statut de diplomatie
   choix: { type: Object, default: null }, // case sélectionnée { x, y }
 })
 const emit = defineEmits(['choisir'])
@@ -126,7 +127,7 @@ function clavier (e) {
 // --- Dessin ---
 let prevu = 0
 function dessine () { prevu ||= requestAnimationFrame(() => { prevu = 0; peint() }) }
-watch([() => props.cases, () => props.trous, () => props.choix, () => props.moi, vue, taille, couleurs], dessine)
+watch([() => props.cases, () => props.trous, () => props.choix, () => props.moi, () => props.marques, vue, taille, couleurs], dessine)
 
 const opacite = (vu) => (vu < 1440 ? 1 : vu < 10080 ? 0.6 : 0.4)
 
@@ -211,6 +212,19 @@ function peint () {
     })
   }
   g.globalAlpha = 1
+
+  // Diplomatie : losange pour un ennemi, cercle sinon (pointillé pour « à surveiller »), avec un liseré pour ressortir partout
+  for (const [k, statut] of props.marques) {
+    const x = Math.round(k / 10000); const y = k - x * 10000
+    if (!dedans(x, y)) continue
+    const cx = X(x) + t / 2; const cy = Y(y) + t / 2
+    const r = Math.max(7, t * 0.56) * (statut === 'ennemi' ? 1.25 : 1)
+    g.beginPath()
+    if (statut === 'ennemi') { g.moveTo(cx, cy - r); g.lineTo(cx + r, cy); g.lineTo(cx, cy + r); g.lineTo(cx - r, cy); g.closePath() } else g.arc(cx, cy, r, 0, 7)
+    g.strokeStyle = coul.surface; g.lineWidth = 5; g.stroke()
+    g.setLineDash(statut === 'surveille' ? [5, 3] : [])
+    g.strokeStyle = STATUTS[statut].color; g.lineWidth = 2.5; g.stroke(); g.setLineDash([])
+  }
 
   if (props.moi && dedans(props.moi.x, props.moi.y)) {
     g.strokeStyle = coul.primary; g.lineWidth = 3

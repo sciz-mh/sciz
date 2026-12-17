@@ -21,6 +21,22 @@ export const CATEGORIES = [
 export const CAT = Object.fromEntries(CATEGORIES.map((c, i) => [c.key, { ...c, rang: i }]))
 const CAT_LIEU = { lieu: 'lieux', taniere: 'tanieres', portail: 'portails', nid: 'nids', danger: 'danger' }
 
+// Diplomatie de la coterie : du plus au moins urgent à voir
+export const STATUTS = {
+  ennemi: { label: 'Ennemi', color: '#e00022', rang: 0 },
+  surveille: { label: 'À surveiller', color: '#f08c00', rang: 1 },
+  ami: { label: 'Ami', color: '#1f9d55', rang: 2 },
+}
+
+/** Ligne de diplomatie d'un élément : lui-même d'abord, puis son espèce avec son âge, son espèce, ou sa guilde */
+export function diplomate (lignes) {
+  const index = new Map(lignes.map((l) => [l.genre + ':' + plat(l.cible), l]))
+  const cherche = (genre, c) => index.get(genre + ':' + plat(c))
+  return (e) => (e.genre === 'trolls' ? cherche('troll', e.id) || (e.guilde_id && cherche('guilde', e.guilde_id))
+    : e.genre === 'monstres' ? cherche('monstre', e.id) || cherche('espece', `${e.nom} [${e.age}]`) || cherche('espece', e.nom)
+      : null) || null
+}
+
 export const plat = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 export const cle = (x, y) => x * 10000 + y
 
