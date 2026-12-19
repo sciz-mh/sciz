@@ -7,7 +7,9 @@
           <v-btn-toggle v-model="f.statut" mandatory density="compact" variant="outlined" divided class="statuts">
             <v-btn v-for="(s, k) in STATUTS" :key="k" :value="k" size="small"><span class="rond" :style="{ background: s.color }" />{{ s.label }}</v-btn>
           </v-btn-toggle>
-          <v-select v-model="f.genre" :items="GENRES" label="Quoi" density="compact" hide-details @update:model-value="vide" />
+          <v-btn-toggle v-model="f.genre" mandatory density="compact" variant="outlined" divided class="statuts genres" @update:model-value="vide">
+            <v-btn v-for="g in GENRES" :key="g.value" :value="g.value" size="small">{{ g.title }}</v-btn>
+          </v-btn-toggle>
           <v-text-field v-if="f.genre === 'monstre'" v-model="f.cible" label="Numéro du monstre, ou plusieurs" density="compact" :hint="indice" persistent-hint :hide-details="!indice" />
           <v-combobox
             v-else v-model="choisi" v-model:search="q" :items="propositions" item-title="nom" item-value="cible" return-object no-filter clearable :loading="cherche"
@@ -68,7 +70,7 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'change'])
 
 const GENRE = { troll: 'trõll', guilde: 'guilde', monstre: 'monstre', espece: 'type de monstre' }
-const GENRES = [{ value: 'troll', title: 'Un trõll' }, { value: 'guilde', title: 'Une guilde' }, { value: 'espece', title: 'Un type de monstre' }, { value: 'monstre', title: 'Un monstre précis' }]
+const GENRES = [{ value: 'troll', title: 'Trõll' }, { value: 'guilde', title: 'Guilde' }, { value: 'monstre', title: 'Monstre' }, { value: 'espece', title: 'Type de monstre' }]
 const f = reactive({ genre: 'troll', cible: '', statut: 'ennemi', note: '' })
 const choisi = ref(null)
 const q = ref('')
@@ -159,6 +161,7 @@ async function retire (l) {
 <style scoped>
 .formulaire { display: grid; gap: 12px; margin-bottom: 14px; }
 .statuts { justify-self: start; max-width: 100%; }
+.genres .v-btn { padding: 0 5px; min-width: 0; letter-spacing: 0; }
 .rond { display: inline-block; flex: 0 0 10px; width: 10px; height: 10px; margin-right: 6px; border-radius: 99px; }
 .lot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 0; }
 .ligne { display: flex; align-items: center; gap: 6px; padding: 8px 0; border-top: thin solid rgba(var(--v-border-color), var(--v-border-opacity)); }
