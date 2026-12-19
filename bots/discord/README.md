@@ -43,12 +43,15 @@ elles peuvent mettre jusqu'à une heure à apparaître sur tous les serveurs) :
     foi, même face à une AA plus récente ;
   - sinon, la dernière AA faite sur lui par un membre qui partage ses événements ;
   - position : la plus récente vue par un membre qui partage sa vue, depuis le début de son partage.
-- `/sciz coterie` : une ligne par membre qui partage son profil : PA, DLA et suivante estimée,
-  PV (pastille verte, jaune, orange sous 50 %, rouge sous 30 %), fatigue, concentration,
-  état (à terre, lévite, camouflé…), BM en cours et à venir de son dernier mail d'activation de
-  DLA, et BM reçus depuis (sorts, potions, pouvoirs vus par les membres qui partagent leurs
-  événements, décumul appliqué). Ordre : ceux qui peuvent jouer maintenant, puis par prochaine
-  DLA ; les profils trop anciens pour le savoir sont listés à part.
+- `/sciz dla` : qui peut jouer. Une ligne par membre qui partage son profil : PA jouables
+  (« 4+6 PA » si la DLA est passée : PA restants plus les 6 de l'activation), DLA et suivante estimée.
+  Du plus grand nombre de PA jouables au plus petit, puis par DLA. Les DLA dépassées depuis plus
+  d'un tour et les profils trop anciens sont seulement nommés en bas.
+- `/sciz pv` : PV actuels et total, régénération (« REG 10D3 +5 » : dés, plus les bonus de
+  l'équipement et des BM), perte de PV due aux BM, et PV estimés à la réactivation (pire et meilleur
+  cas). Seuls comptent les BM qui ont encore au moins 1 tour. Pastille verte, jaune, orange sous
+  50 %, rouge sous 25 %, noire si le pire cas tue. Les membres au maximum, qui le restent après la
+  réactivation, sont regroupés sous « Full ».
 - `/sciz ping` : test.
 
 Le lien d'invitation doit inclure le scope `applications.commands` :

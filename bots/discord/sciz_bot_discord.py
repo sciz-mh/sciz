@@ -997,48 +997,60 @@ def _pv_mark(pdv, pdv_max):
         return '🟠'
     return '🔴'
 
-def coterie_line(r, now):
-    parts = [_pv_mark(r['pdv'], r['pdv_max']) + ' ' + r['nom'] + ' (' + str(r['id']) + ')']
-    parts.append(str(r['pa'] if r['pa'] is not None else '?') + ' PA')
-    hm = lambda d: d.strftime('%Hh%M')
-    if not r['dla_passed']:
-        parts.append(hm(r['dla']) + (' → ~' + hm(r['dla_next']) if r['dla_next'] else ''))
-    elif r['dla_next'] and r['dla_next'] > now:
-        parts.append('Activable → ~' + hm(r['dla_next']))
-    else:
-        parts.append('Report')
-    if r['pdv'] is not None:
-        parts.append(str(r['pdv']) + '/' + (str(r['pdv_max']) if r['pdv_max'] else '?'))
-    if r['fatigue']:
-        parts.append('Fat. ' + str(r['fatigue']))
-    if r['concentration']:
-        parts.append('Conc. ' + str(r['concentration']) + ' %')
-    if r['states']:
-        parts.append(', '.join(r['states']))
-    line = ' | '.join(parts)
-    cur, nxt = troll_lookup.bm_totals(r, malus_only=True)
-    fmt = lambda items: ', '.join(label + ' ' + value for label, value in items)
-    if cur or nxt:
-        malus = fmt(cur) or 'aucun'
-        if nxt != cur:
-            malus += ' ; prochain tour : ' + (fmt(nxt) or 'aucun')
-        line += ' (' + malus + ')'
-    return line
+def _hm(d, now):
+    """« 14h12 », ou « 20/12 01h06 » si ce n'est pas aujourd'hui"""
+    return d.strftime('%Hh%M') if d.date() == now.date() else d.strftime('%d/%m %Hh%M')
 
 REPORT_MAX = datetime.timedelta(days=2)   # au-delà, profil trop ancien : membre seulement nommé en bas
 
-def coterie_embeds(nom, rows, hidden):
-    """Encarts de l'état de la coterie (découpés pour rester dans les limites de Discord)."""
-    now = datetime.datetime.now()
-    # Ceux qui peuvent jouer, puis les DLA reportées, puis les prochaines DLA. Profil trop ancien
-    # (DLA inconnue, ou reportée depuis plus de REPORT_MAX) : seulement nommé en bas
+def _recents(rows, now):
+    """(membres à afficher, profils trop anciens : DLA inconnue, ou reportée depuis plus de REPORT_MAX)"""
     recent = lambda r: r['dla'] is not None and (not r['stale'] or now - r['dla'] <= REPORT_MAX)
-    shown = [r for r in rows if recent(r)]
-    old = [r for r in rows if not recent(r)]
-    order = lambda r: 0 if r['can_play'] else 1 if r['stale'] else 2
-    lines = [coterie_line(r, now) for r in sorted(shown, key=order)]
+    return [r for r in rows if recent(r)], [r for r in rows if not recent(r)]
+
+def dla_lines(rows, now):
+    """/sciz dla : du plus grand nombre de PA jouables au plus petit (DLA passée : PA restants + 6 à l'activation),
+    puis par DLA. Renvoie (lignes, notes de bas d'encart)."""
+    shown, old = _recents(rows, now)
+    live = [r for r in shown if not r['stale']]
+    jouables = lambda r: (r['pa'] or 0) + (6 if r['dla_passed'] else 0)
+    lines = []
+    for r in sorted(live, key=lambda r: (-jouables(r), r['dla'])):
+        pa = '%d+6 PA' % (r['pa'] or 0) if r['dla_passed'] else '%s PA' % (r['pa'] if r['pa'] is not None else '?')
+        lines.append(pa + ' | ' + r['nom'] + ' (' + str(r['id']) + ') | DLA ' + _hm(r['dla'], now)
+                     + (' → ~' + _hm(r['dla_next'], now) if r['dla_next'] else ''))
+    return lines, [("DLA dépassée depuis plus d'un tour", [r for r in shown if r['stale']]), ('Sans DLA récente', old)]
+
+def pv_lines(rows, now):
+    """/sciz pv : PV, régénération et PV à la réactivation, du plus menacé au moins blessé ; pastille noire si le pire cas
+    tue. « Full » : au maximum, et encore au maximum après la réactivation dans le pire cas. Renvoie (lignes, notes)."""
+    shown, old = _recents(rows, now)
+    out, full = [], []
+    for r in shown:
+        nxt = troll_lookup.bm_totals(r)[1]
+        reg, pv = (r['reg_bonus'] or 0) + troll_lookup.bm_valeur(nxt, 'REG'), troll_lookup.bm_valeur(nxt, 'PV')
+        p, m = r['pdv'], r['pdv_max']
+        lo, hi = troll_lookup.pv_reactivation(p, m, r['reg_de'], reg, pv)
+        if p is not None and m and p >= m and (lo >= m if lo is not None else pv >= 0 and reg >= 0):
+            full.append(r)
+            continue
+        mort = lo is not None and lo <= 0
+        quand = 'Réactivation' + ('' if r['dla_passed'] else ' ' + _hm(r['dla'], now))
+        est = '?' if lo is None else str(max(lo, 0)) if lo == hi else '%d à %d' % (max(lo, 0), max(hi, 0))
+        line = (('⚫' if mort else _pv_mark(p, m)) + ' ' + r['nom'] + ' (' + str(r['id']) + ') | '
+                + (str(p) if p is not None else '?') + '/' + (str(m) if m else '?') + ' PV | REG '
+                + (str(r['reg_de']) if r['reg_de'] is not None else '?') + 'D3' + (' %+d' % reg if reg else '')
+                + (' | PV %+d' % pv if pv else '') + ' | ' + quand + ' => ' + est + ' PV')
+        out.append(((not mort, p / m if p is not None and m else 0), line))
+    lines = [l for _, l in sorted(out, key=lambda x: x[0])]
+    return lines, [('Full', full), ('Sans DLA récente', old)]
+
+def etat_embeds(nom, rows, hidden, build):
+    """Encarts de /sciz dla ou /sciz pv (découpés pour rester dans les limites de Discord)."""
+    now = datetime.datetime.now()
+    lines, notes = build(rows, now)
     if not lines:
-        lines.append('Aucun profil récent dans cette coterie.' if rows else 'Aucun membre ne partage son profil dans cette coterie.')
+        lines.append('Rien à signaler.' if rows else 'Aucun membre ne partage son profil dans cette coterie.')
     chunks, cur = [], ''
     for l in lines:
         if cur and len(cur) + len(l) + 1 > 3900:
@@ -1046,12 +1058,9 @@ def coterie_embeds(nom, rows, hidden):
             cur = ''
         cur += l[:3900] + '\n'
     chunks.append(cur)
-    embeds = []
-    for i, c in enumerate(chunks):
-        e = discord.Embed(title=nom + (' (suite)' if i else ''), description=c.strip(), color=0x8b5a2b)
-        embeds.append(e)
-    notes = [label + ' : ' + ', '.join(m['nom'] for m in l)
-             for label, l in (('Sans DLA récente', old), ('Profil non partagé ou vide', hidden)) if l]
+    embeds = [discord.Embed(title=nom + (' (suite)' if i else ''), description=c.strip(), color=0x8b5a2b) for i, c in enumerate(chunks)]
+    notes = [label + ' : ' + ', '.join(m['nom'] for m in sorted(l, key=lambda m: m['nom'].lower()))
+             for label, l in notes + [('Profil non partagé ou vide', hidden)] if l]
     if notes:
         embeds[-1].set_footer(text='\n'.join(notes)[:2048])
     return embeds
@@ -1070,23 +1079,30 @@ def group_embeds(embeds, limit=5800):
         msgs.append(cur)
     return msgs
 
-@sciz_group.command(name='coterie', description='Qui peut jouer et quand : PA, DLA, PV et état des membres de la coterie')
-async def slash_coterie(interaction: discord.Interaction):
+async def send_etat(interaction, commande, build):
     await interaction.response.defer(thinking=True)
     try:
         res = await run_db(db_coterie_status, interaction.channel_id)
     except Exception:
-        log('exception dans /sciz coterie', err=True)
+        log('exception dans /sciz ' + commande, err=True)
         traceback.print_exc()
         await interaction.followup.send('Erreur à la lecture de la coterie.', ephemeral=True)
         return
     if res is False:
         await interaction.followup.send('Ce salon n\'est associé à aucune coterie : utilisez d\'abord /sciz register.', ephemeral=True)
         return
-    embeds = [e for nom, rows, hidden in res for e in coterie_embeds(nom, rows, hidden)]
-    log('command PROCESSED from discord /sciz coterie')
+    embeds = [e for nom, rows, hidden in res for e in etat_embeds(nom, rows, hidden, build)]
+    log('command PROCESSED from discord /sciz ' + commande)
     for group in group_embeds(embeds):
         await interaction.followup.send(embeds=group)
+
+@sciz_group.command(name='dla', description='Qui peut jouer : PA jouables et DLA des membres de la coterie')
+async def slash_dla(interaction: discord.Interaction):
+    await send_etat(interaction, 'dla', dla_lines)
+
+@sciz_group.command(name='pv', description='PV des membres de la coterie, et estimation à la prochaine réactivation')
+async def slash_pv(interaction: discord.Interaction):
+    await send_etat(interaction, 'pv', pv_lines)
 
 @sciz_group.command(name='ping', description='Vérifier que SCIZ répond')
 async def slash_ping(interaction: discord.Interaction):

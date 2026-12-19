@@ -195,11 +195,11 @@ def troll_fiche(coterie, troll_id):
 
 
 def coterie_status(coterie, now=None):
-    """État des membres de la coterie, pour savoir qui peut jouer et quand (/sciz coterie).
+    """État des membres de la coterie, pour savoir qui peut jouer et quand (/sciz dla, /sciz pv).
     Profil (SP4) seulement pour les membres qui le partagent dans la coterie ; les autres sont
     listés à part, sans données. Renvoie (lignes triées, membres sans profil partagé), où chaque
     ligne est un dict : id, nom, pa, dla, dla_next, dla_passed, can_play, pdv, pdv_max, fatigue,
-    concentration, bm_tour (minutes), states, sp4."""
+    concentration, bm_tour (minutes), states, sp4, reg_de (D3 de régénération), reg_bonus."""
     now = now or datetime.datetime.now()
     session = sg.db.session
     profile, events, view = coterie_sharers(coterie)
@@ -243,9 +243,6 @@ def coterie_status(coterie, now=None):
         if own.course: states.append('En course')
         # Données trop anciennes : DLA inconnue, ou dépassée depuis plus d'un tour (profil non rafraîchi)
         stale = dla is None or (dla_passed and (dla_next is None or dla_next <= now))
-        # Total de PV incohérent avec les PV actuels (profil ancien) : on ne l'affiche pas
-        if pdv_max is not None and own.pdv is not None and own.pdv > pdv_max:
-            pdv_max = None
         rows.append({
             'id': tid, 'nom': nom, 'pa': own.pa, 'dla': dla, 'dla_next': dla_next, 'dla_passed': dla_passed,
             'stale': stale, 'can_play': not stale and (dla_passed or (own.pa or 0) > 0),
@@ -253,6 +250,7 @@ def coterie_status(coterie, now=None):
             'bm_tour': (own.bonus_tour_phy or 0) + (own.bonus_tour_mag or 0)
                        if own.bonus_tour_phy is not None or own.bonus_tour_mag is not None else None,
             'states': states, 'sp4': own.last_sp4_update_at, 'bms': None,
+            'reg_de': own.base_reg_min, 'reg_bonus': (own.bonus_reg_phy or 0) + (own.bonus_reg_mag or 0),
         })
     # BM en cours et à venir : ceux du dernier mail d'activation de DLA de chaque membre
     if rows:
@@ -407,7 +405,7 @@ def bm_sum(bms, malus_only=False):
 
 
 def bm_totals(row, malus_only=False):
-    """(totaux actuels, totaux à la prochaine activation) des BM d'un membre de /sciz coterie :
+    """(totaux actuels, totaux à la prochaine activation) des BM d'un membre de la coterie :
     BM en cours de son dernier mail de DLA, plus ceux reçus depuis (décumul appliqué) ; à la
     prochaine activation, les BM à 0 tour tombent et les BM non encore actifs commencent."""
     bms = row.get('bms') or {}
@@ -416,3 +414,30 @@ def bm_totals(row, malus_only=False):
     nxt = bm_sum([b for b in en_cours if (b.get('tours') or 0) >= 1] + a_venir
                  + [b for b in recus if (b.get('tours') or 0) >= 2], malus_only)
     return now, nxt
+
+
+def bm_valeur(totaux, label):
+    """Valeur chiffrée d'un total de bm_sum : « REG +0\\-2 » -> -2 ; 0 s'il n'y en a pas (ou s'il est en dés)"""
+    return sum(sum(int(x) for x in re.findall(r'[+-]\d+', v)) for l, v in totaux
+               if l == label and re.fullmatch(r'[+-]\d+(?:\\[+-]\d+)?', v))
+
+
+def pv_reactivation(pdv, pdv_max, de, reg, pv):
+    """PV à la prochaine activation, (pire cas, meilleur cas) : régénération de « de » D3 plus « reg », plus « pv » (pertes
+    dues aux BM qui ont encore au moins 1 tour : vérifié sur les mails de DLA successifs). Plafond : le maximum, ou les PV
+    actuels s'ils le dépassent (soin au-delà du maximum ; hypothèse : la régénération ne les augmente pas)."""
+    if pdv is None or de is None:
+        return None, None
+    plafond = None if pdv_max is None else max(pdv_max, pdv)
+    pv_a = lambda d: pdv + d + reg + pv if plafond is None else min(pdv + d + reg + pv, plafond)
+    return pv_a(de), pv_a(3 * de)
+
+
+if __name__ == '__main__':   # python3 -m modules.troll_lookup
+    assert pv_reactivation(371, 431, 12, 7, 0) == (390, 414)
+    assert pv_reactivation(246, 235, 10, 5, -102) == (159, 179)          # au-dessus du maximum : pas de régénération en plus
+    assert pv_reactivation(285, 285, 28, 7, -30) == (285, 285)
+    assert pv_reactivation(20, 200, 2, 0, -40) == (-18, -14)              # mort au pire cas
+    assert pv_reactivation(None, 200, 2, 0, 0) == (None, None) and pv_reactivation(50, None, 1, 0, 0) == (51, 53)
+    assert bm_valeur([('REG', '+0\\-2'), ('PV', '-36'), ('DEG', '+2 +20%D3')], 'REG') == -2 and bm_valeur([('PV', '-4 D3')], 'PV') == 0
+    print('OK')
