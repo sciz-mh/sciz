@@ -38,7 +38,8 @@ GABARIT_APRES = re.compile(r"""(?:\s+(?:Coriace|Cogneu(?:r|se)|Ronfleu(?:r|se)|C
     |Fanatique|Médicastre|Implacable|Morticole|Invocat(?:eur|rice)|Soldat|Planquée?|Ethérée?|Mentat|Lobotomisat(?:eur|rice)|Nécromante?|Vorace|Enragée?|Ouvri(?:er|ère)|Attentionnée?
     |Spectrale?|Stridente?|Affamée?|Enflammée?|Réacti(?:f|ve)|Blindée?|Brutale?|Traff?iquée?|de\ \w+\ Cercle|des\ Abysses))+$""", re.X)
 # Repaires : les lieux où la moitié au moins des monstres présents sont des nouveau-nés (10 à 20 % ailleurs), mesuré sur 28 000 monstres
-GENRES_LIEUX = (('danger', re.compile(r'^(Puits|Geyser|Gouffre|Fissure|Fosse)\b')),
+# Un Gouffre n'est pas dangereux, malgré son nom
+GENRES_LIEUX = (('danger', re.compile(r'^(Puits|Geyser|Fissure|Fosse)\b')),
                 ('repaire', re.compile(r"^(Nid|Couvoir|Cocon|Terrier)\b|^(Portail Démoniaque|Porte d'Outre-Monde|Nexus |Pentacle d'Invocation)")),
                 ('transport', re.compile(r'^(Portail|Sortie de Portail|Téléporteur)\b')))
 
