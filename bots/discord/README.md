@@ -43,12 +43,20 @@ elles peuvent mettre jusqu'à une heure à apparaître sur tous les serveurs) :
     foi, même face à une AA plus récente ;
   - sinon, la dernière AA faite sur lui par un membre qui partage ses événements ;
   - position : la plus récente vue par un membre qui partage sa vue, depuis le début de son partage.
-- `/sciz coterie` : une ligne par membre qui partage son profil : PA, DLA et suivante estimée,
-  PV (pastille verte, jaune, orange sous 50 %, rouge sous 30 %), fatigue, concentration,
-  état (à terre, lévite, camouflé…), BM en cours et à venir de son dernier mail d'activation de
-  DLA, et BM reçus depuis (sorts, potions, pouvoirs vus par les membres qui partagent leurs
-  événements, décumul appliqué). Ordre : ceux qui peuvent jouer maintenant, puis par prochaine
-  DLA ; les profils trop anciens pour le savoir sont listés à part.
+- `/sciz coterie dla|pv|status` : état des membres qui partagent leur profil. Les DLA dépassées
+  depuis plus d'un tour et les profils trop anciens sont seulement nommés en bas.
+  - `dla` : qui peut jouer. PA jouables (« PA 4+6 » si la DLA est passée : PA restants plus les 6
+    de l'activation), DLA et suivante estimée ; du plus grand nombre de PA jouables au plus petit,
+    puis par DLA.
+  - `pv` : PV actuels et total, régénération (« REG 10D3 +5 » : dés, plus les bonus de l'équipement
+    et des BM), perte de PV due aux BM, et PV estimés à la réactivation (pire et meilleur cas). Seuls
+    comptent les BM qui ont encore au moins 1 tour. Les PV au-delà du maximum (soin) amortissent les
+    pertes, puis sont ramenés au maximum. Pastille verte, jaune, orange sous 50 %, rouge sous 25 %,
+    noire si le pire cas tue. Les membres au maximum, qui le restent après la réactivation, sont
+    regroupés sous « Full ».
+  - `status` : état (invisible, en course…), concentration, fatigue, puis malus nets : bonus et malus
+    de l'équipement et des BM compensés, caractéristique par caractéristique (RM et MM : BM seuls),
+    malus en dés compris ; « → » ceux du prochain tour, s'il en reste et qu'ils changent.
 - `/sciz ping` : test.
 
 Le lien d'invitation doit inclure le scope `applications.commands` :
