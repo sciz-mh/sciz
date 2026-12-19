@@ -424,18 +424,18 @@ def bm_valeur(totaux, label):
 
 def pv_reactivation(pdv, pdv_max, de, reg, pv):
     """PV à la prochaine activation, (pire cas, meilleur cas) : régénération de « de » D3 plus « reg », plus « pv » (pertes
-    dues aux BM qui ont encore au moins 1 tour : vérifié sur les mails de DLA successifs). Plafond : le maximum, ou les PV
-    actuels s'ils le dépassent (soin au-delà du maximum ; hypothèse : la régénération ne les augmente pas)."""
+    dues aux BM qui ont encore au moins 1 tour : vérifié sur les mails de DLA successifs). Le tout s'applique aux PV actuels,
+    même au-delà du maximum (soin), puis le résultat est ramené au maximum."""
     if pdv is None or de is None:
         return None, None
-    plafond = None if pdv_max is None else max(pdv_max, pdv)
-    pv_a = lambda d: pdv + d + reg + pv if plafond is None else min(pdv + d + reg + pv, plafond)
+    pv_a = lambda d: pdv + d + reg + pv if pdv_max is None else min(pdv + d + reg + pv, pdv_max)
     return pv_a(de), pv_a(3 * de)
 
 
 if __name__ == '__main__':   # python3 -m modules.troll_lookup
     assert pv_reactivation(371, 431, 12, 7, 0) == (390, 414)
-    assert pv_reactivation(246, 235, 10, 5, -102) == (159, 179)          # au-dessus du maximum : pas de régénération en plus
+    assert pv_reactivation(246, 235, 10, 5, -102) == (159, 179)          # PV au-dessus du maximum : ils amortissent la perte
+    assert pv_reactivation(260, 235, 2, 0, -20) == (235, 235)            # puis ramenés au maximum
     assert pv_reactivation(285, 285, 28, 7, -30) == (285, 285)
     assert pv_reactivation(20, 200, 2, 0, -40) == (-18, -14)              # mort au pire cas
     assert pv_reactivation(None, 200, 2, 0, 0) == (None, None) and pv_reactivation(50, None, 1, 0, 0) == (51, 53)
