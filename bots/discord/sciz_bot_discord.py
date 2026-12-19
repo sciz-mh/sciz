@@ -1022,8 +1022,8 @@ def dla_lines(rows, now):
     return lines, [("DLA dépassée depuis plus d'un tour", [r for r in shown if r['stale']]), ('Sans DLA récente', old)]
 
 def pv_lines(rows, now):
-    """/sciz coterie pv : PV, régénération et PV à la réactivation, du plus menacé au moins blessé ; pastille noire si le pire cas
-    tue. « Full » : au maximum, et encore au maximum après la réactivation dans le pire cas. Renvoie (lignes, notes)."""
+    """/sciz coterie pv : PV, régénération et PV à la réactivation. Pastille et ordre : le plus bas des PV actuels et du pire cas à
+    la réactivation, du plus menacé au moins blessé ; pastille noire si le pire cas tue. « Full » : au maximum, et encore au maximum après la réactivation dans le pire cas. Renvoie (lignes, notes)."""
     shown, old = _recents(rows, now)
     out, full = [], []
     for r in shown:
@@ -1035,13 +1035,14 @@ def pv_lines(rows, now):
             full.append(r)
             continue
         mort = lo is not None and lo <= 0
+        bas = min(p, lo) if p is not None and lo is not None else p
         quand = 'Réactivation' + ('' if r['dla_passed'] else ' ' + _hm(r['dla'], now))
         est = '?' if lo is None else str(max(lo, 0)) if lo == hi else '%d à %d' % (max(lo, 0), max(hi, 0))
-        line = (('⚫' if mort else _pv_mark(p, m)) + ' ' + r['nom'] + ' (' + str(r['id']) + ') | '
+        line = (('⚫' if mort else _pv_mark(bas, m)) + ' ' + r['nom'] + ' (' + str(r['id']) + ') | '
                 + (str(p) if p is not None else '?') + '/' + (str(m) if m else '?') + ' PV | REG '
                 + (str(r['reg_de']) if r['reg_de'] is not None else '?') + 'D3' + (' %+d' % reg if reg else '')
                 + (' | PV %+d' % pv if pv else '') + ' | ' + quand + ' => ' + est + ' PV')
-        out.append(((not mort, p / m if p is not None and m else 0), line))
+        out.append(((not mort, bas / m if bas is not None and m else 0), line))
     lines = [l for _, l in sorted(out, key=lambda x: x[0])]
     return lines, [('Full', full), ('Sans DLA récente', old)]
 
