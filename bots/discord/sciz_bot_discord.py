@@ -1009,7 +1009,7 @@ def _recents(rows, now):
     return [r for r in rows if recent(r)], [r for r in rows if not recent(r)]
 
 def dla_lines(rows, now):
-    """/sciz dla : du plus grand nombre de PA jouables au plus petit (DLA passée : PA restants + 6 à l'activation),
+    """/sciz coterie dla : du plus grand nombre de PA jouables au plus petit (DLA passée : PA restants + 6 à l'activation),
     puis par DLA. Renvoie (lignes, notes de bas d'encart)."""
     shown, old = _recents(rows, now)
     live = [r for r in shown if not r['stale']]
@@ -1022,7 +1022,7 @@ def dla_lines(rows, now):
     return lines, [("DLA dépassée depuis plus d'un tour", [r for r in shown if r['stale']]), ('Sans DLA récente', old)]
 
 def pv_lines(rows, now):
-    """/sciz pv : PV, régénération et PV à la réactivation, du plus menacé au moins blessé ; pastille noire si le pire cas
+    """/sciz coterie pv : PV, régénération et PV à la réactivation, du plus menacé au moins blessé ; pastille noire si le pire cas
     tue. « Full » : au maximum, et encore au maximum après la réactivation dans le pire cas. Renvoie (lignes, notes)."""
     shown, old = _recents(rows, now)
     out, full = [], []
@@ -1045,8 +1045,28 @@ def pv_lines(rows, now):
     lines = [l for _, l in sorted(out, key=lambda x: x[0])]
     return lines, [('Full', full), ('Sans DLA récente', old)]
 
+def status_lines(rows, now):
+    """/sciz coterie status : état, concentration, fatigue, puis malus nets (BM et équipement compensés), et ceux du
+    prochain tour s'il en reste et qu'ils changent. Ordre alphabétique. Renvoie (lignes, notes)."""
+    shown, old = _recents(rows, now)
+    lines, rien = [], []
+    for r in sorted(shown, key=lambda r: r['nom'].lower()):
+        parts = list(r['states'])
+        if r['concentration']:
+            parts.append('CONC %+d%%' % r['concentration'])
+        if r['fatigue']:
+            parts.append('FAT %s' % r['fatigue'])
+        cur, nxt = troll_lookup.malus_status(r)
+        malus = ' → '.join(x for x in (cur, nxt if nxt != cur else '') if x)
+        parts += ['→ ' + malus if not cur and malus else malus] if malus else []
+        if parts:
+            lines.append(r['nom'] + ' (' + str(r['id']) + ') : ' + ' | '.join(parts))
+        else:
+            rien.append(r)
+    return lines, [('Rien à signaler', rien), ('Sans DLA récente', old)]
+
 def etat_embeds(nom, rows, hidden, build):
-    """Encarts de /sciz dla ou /sciz pv (découpés pour rester dans les limites de Discord)."""
+    """Encarts de /sciz coterie (découpés pour rester dans les limites de Discord)."""
     now = datetime.datetime.now()
     lines, notes = build(rows, now)
     if not lines:
@@ -1096,13 +1116,11 @@ async def send_etat(interaction, commande, build):
     for group in group_embeds(embeds):
         await interaction.followup.send(embeds=group)
 
-@sciz_group.command(name='dla', description='Qui peut jouer : PA jouables et DLA des membres de la coterie')
-async def slash_dla(interaction: discord.Interaction):
-    await send_etat(interaction, 'dla', dla_lines)
-
-@sciz_group.command(name='pv', description='PV des membres de la coterie, et estimation à la prochaine réactivation')
-async def slash_pv(interaction: discord.Interaction):
-    await send_etat(interaction, 'pv', pv_lines)
+@sciz_group.command(name='coterie', description='État de la coterie : dla (qui peut jouer), pv (PV à la réactivation), status (état et malus)')
+@app_commands.describe(vue='dla : PA jouables et DLA ; pv : PV et estimation à la réactivation ; status : état, concentration, fatigue et malus')
+@app_commands.choices(vue=[app_commands.Choice(name=n, value=n) for n in ('dla', 'pv', 'status')])
+async def slash_coterie(interaction: discord.Interaction, vue: app_commands.Choice[str]):
+    await send_etat(interaction, 'coterie ' + vue.value, {'dla': dla_lines, 'pv': pv_lines, 'status': status_lines}[vue.value])
 
 @sciz_group.command(name='ping', description='Vérifier que SCIZ répond')
 async def slash_ping(interaction: discord.Interaction):
