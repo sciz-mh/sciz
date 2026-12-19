@@ -1017,8 +1017,8 @@ def dla_lines(rows, now):
     lines = []
     for r in sorted(live, key=lambda r: (-jouables(r), r['dla'])):
         pa = '**PA** ' + ('%d+6' % (r['pa'] or 0) if r['dla_passed'] else str(r['pa'] if r['pa'] is not None else '?'))
-        lines.append(pa + ' | ' + r['nom'] + ' (' + str(r['id']) + ') | **DLA** ' + _hm(r['dla'], now)
-                     + (' → ~' + _hm(r['dla_next'], now) if r['dla_next'] else ''))
+        lines.append(pa + ' | ' + r['nom'] + ' (' + str(r['id']) + ') | **DLA** ' + r['dla'].strftime('%Hh%M')
+                     + (' → ~' + r['dla_next'].strftime('%Hh%M') if r['dla_next'] else ''))   # heure seule : le jour se devine
     return lines, [("DLA dépassée depuis plus d'un tour", [r for r in shown if r['stale']]), ('Sans DLA récente', old)]
 
 def pv_lines(rows, now):
