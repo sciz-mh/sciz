@@ -73,7 +73,7 @@ const replies = reactive(new Set())
 import { computed, ref, watch } from 'vue'
 import { mdiAlert, mdiArrowLeft, mdiClose } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
-import { CAT, STATUTS, anciennete, couleurDe, resume } from '../lib/carte'
+import { CAT, STATUTS, anciennete, couleurDe, niveau, resume } from '../lib/carte'
 import { getCarteFiche, getEvents } from '../lib/api'
 import { COMMUNE } from '../lib/coteries'
 import { normalizeEvent } from '../lib/events'
@@ -114,7 +114,6 @@ const tries = computed(() => props.choix.cases
   : [...props.els].sort((a, b) => b.n - a.n || CAT[a.cat].rang - CAT[b.cat].rang))
 const sections = computed(() => SECTIONS.map(([key, label]) => ({ key, label, els: tries.value.filter((e) => (e.genre === 'pieges' ? 'lieux' : e.genre) === key) })).filter((sec) => sec.els.length))
 const dangers = computed(() => [resume(props.els.filter((e) => CAT[e.cat].danger)), props.trous && `trou de météorite (jusqu'à N ${props.trous})`].filter(Boolean).join(', '))
-const niveau = (e) => (e.niv == null ? '' : 'niv. ' + (Array.isArray(e.niv) ? (e.niv[0] === e.niv[1] ? e.niv[0] : `${e.niv[0]} à ${e.niv[1]}`) : e.niv))
 const sous = (e) => [e.genre === 'trolls' ? (e.membre ? 'membre de la coterie' : 'trõll') : '', e.race, niveau(e), e.guilde, e.vu || (commune.value && e.genre === 'monstres') ? depuis(e) : ''].filter(Boolean).join(', ')
 
 watch(element, async (e) => {

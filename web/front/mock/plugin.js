@@ -206,7 +206,20 @@ const routes = [
     return [200, MOB_LIST.filter((x) => x.nom.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').includes(q))]
   }],
   ['GET', /^\/diplomatie\/cherche$/, (req) => { const p = new URL(req.url, 'http://x').searchParams; return [200, p.get('genre') === 'guilde' ? [{ cible: '77', nom: 'Les Essais' }] : [{ cible: '105010', nom: 'Trõll 10' }]] }],
-  ['POST', /^\/diplomatie\/(\d+)$/, (req, res, p, body) => { const d = CARTE.coterie.diplomatie; const i = d.findIndex((l) => l.genre === body.genre && l.cible === body.cible); const l = { id: i < 0 ? 90 + d.length : d[i].id, nom: body.cible, auteur: 'Grümf le Vaillant', ...body }; i < 0 ? d.push(l) : d.splice(i, 1, l); return [200, d] }],
+  ['POST', /^\/diplomatie\/(\d+)$/, (req, res, p, body) => {
+    const d = CARTE.coterie.diplomatie
+    for (const cible of body.genre === 'espece' ? [body.cible] : [...new Set(String(body.cible).match(/\d+/g) || [])].map((c) => String(Number(c)))) {
+      const i = d.findIndex((l) => l.genre === body.genre && l.cible === cible)
+      const l = { id: i < 0 ? 90 + d.length : d[i].id, auteur: 'Grümf le Vaillant', ...body, cible, nom: body.genre === 'espece' ? cible : cible === '105010' ? 'Trõll 10' : 'n° ' + cible }
+      i < 0 ? d.push(l) : d.splice(i, 1, l)
+    }
+    return [200, d]
+  }],
+  ['POST', /^\/diplomatie\/(\d+)\/lot$/, (req, res, p, body) => {
+    const d = CARTE.coterie.diplomatie
+    CARTE.coterie.diplomatie = body.retire ? d.filter((l) => !body.ids.includes(l.id)) : d.map((l) => (body.ids.includes(l.id) ? { ...l, statut: body.statut } : l))
+    return [200, CARTE.coterie.diplomatie]
+  }],
   ['DELETE', /^\/diplomatie\/(\d+)\/(\d+)$/, (req, res, [, id]) => { CARTE.coterie.diplomatie = CARTE.coterie.diplomatie.filter((l) => l.id !== Number(id)); return [200, CARTE.coterie.diplomatie] }],
   ['GET', /^\/carte\/stations$/, () => [200, CARTE.stations]],
   ['GET', /^\/carte\/lieux$/, () => [200, CARTE.lieux]],

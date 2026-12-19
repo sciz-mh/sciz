@@ -154,6 +154,7 @@ export function amas (cases, t, echelle = 1) {
   })
 }
 
+export const niveau = (e) => (e.niv == null ? '' : 'niv. ' + (Array.isArray(e.niv) ? (e.niv[0] === e.niv[1] ? e.niv[0] : `${e.niv[0]} à ${e.niv[1]}`) : e.niv))
 export const resume = (els) => groupes(els).map(([k, l]) => `${l.length} ${l.length > 1 ? CAT[k].des : CAT[k].un}`).join(', ')
 
 export function anciennete (min) {

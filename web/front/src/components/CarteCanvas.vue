@@ -6,8 +6,13 @@
       @pointerdown="appuie" @pointermove="bouge" @pointerup="relache" @pointercancel="annule" @pointerleave="survol = null"
       @wheel.prevent="roule" @keydown="clavier"
     />
-    <div v-if="survol" class="bulle" :style="{ left: survol.px + 'px', top: survol.py + 'px' }">
-      <b>{{ survol.titre }}</b><template v-if="survol.texte"> : {{ survol.texte }}</template>
+    <div v-if="survol" class="bulle" :style="{ left: survol.px + 'px', top: survol.py + 'px', transform: survol.haut ? 'translateY(-100%)' : undefined }">
+      <b>{{ survol.titre }}</b><div v-if="survol.trous">Trou de météorite (jusqu'à N {{ survol.trous }})</div>
+      <template v-for="[k, l] in survol.groupes" :key="k">
+        <div class="cat"><span class="rond" :style="{ background: CAT[k].color }" />{{ CAT[k].des[0].toUpperCase() + CAT[k].des.slice(1) }}</div>
+        <div v-for="e in l" :key="e.genre + e.id" class="el">{{ ligne(e) }}, <span class="pos">{{ survol.tas ? `${e.x} / ${e.y} / ${e.n}` : `N ${e.n}` }}</span></div>
+      </template>
+      <div v-if="survol.reste" class="cat">et {{ survol.reste }} de plus</div>
     </div>
     <div class="zoom">
       <v-btn icon size="small" elevation="2" aria-label="Zoomer" @click="zoome(1.5)"><v-icon :icon="mdiPlus" /></v-btn>
@@ -21,7 +26,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useTheme } from 'vuetify'
 import { mdiMinus, mdiPlus } from '@mdi/js'
-import { CAT, CATEGORIES, STATUTS, VUE_MAX, amas, cle, groupes, resume } from '../lib/carte'
+import { CAT, CATEGORIES, STATUTS, VUE_MAX, amas, cle, groupes, niveau } from '../lib/carte'
 import { image } from '../lib/images'
 
 const vue = defineModel('vue', { type: Object, required: true })
@@ -138,12 +143,16 @@ function cible (p) {
   if (!a) return { x: Math.round(p.x), y: Math.round(p.y) }
   return a.cases.length === 1 ? { x: a.cases[0].x, y: a.cases[0].y } : { x: a.x, y: a.y, cases: a.cases.map((c) => cle(c.x, c.y)), els: a.els }
 }
+// Bulle : chaque élément (nom, numéro, niveau, N ; la case aussi pour un tas), par catégorie, au plus BULLE_MAX
+const BULLE_MAX = 14
+const ligne = (e) => [`${e.nom}${e.age ? ` [${e.age}]` : ''} (${e.id})`, niveau(e)].filter(Boolean).join(', ')
 function survole (p) {
   const c = cible(ici(...p))
   const els = c.els || props.cases.get(cle(c.x, c.y))?.els || []
-  const trous = !c.els && props.trous.get(cle(c.x, c.y))
-  survol.value = { titre: c.els ? `${c.els.length} éléments` : `${c.x} / ${c.y}`, px: borne(p[0] + 14, 0, Math.max(0, taille.value.w - 230)), py: p[1] + 18 > taille.value.h - 60 ? p[1] - 46 : p[1] + 18,
-    texte: [resume(els), trous && `trou de météorite (jusqu'à N ${trous})`].filter(Boolean).join(', ') }
+  let place = BULLE_MAX
+  const gr = groupes(els).map(([k, l]) => { const v = [...l].sort((a, b) => b.n - a.n).slice(0, Math.max(place, 0)); place -= v.length; return [k, v] }).filter(([, l]) => l.length)
+  survol.value = { titre: c.els ? `${c.els.length} éléments` : `${c.x} / ${c.y}`, tas: !!c.els, groupes: gr, reste: Math.max(els.length - BULLE_MAX, 0), trous: !c.els && props.trous.get(cle(c.x, c.y)),
+    px: borne(p[0] + 14, 0, Math.max(0, taille.value.w - 320)), py: p[1] > taille.value.h / 2 ? p[1] - 8 : p[1] + 18, haut: p[1] > taille.value.h / 2 }
 }
 const roule = (e) => zoome(Math.exp(-borne(e.deltaY * (e.deltaMode ? 30 : 1), -300, 300) / 400), ...pos(e))
 function clavier (e) {
@@ -372,6 +381,10 @@ onBeforeUnmount(() => { clearTimeout(premier?.minuteur); observe?.disconnect(); 
 canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 canvas:active { cursor: grabbing; }
 canvas:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: -2px; }
-.bulle { position: absolute; pointer-events: none; z-index: 2; max-width: 230px; padding: 4px 9px; border-radius: 8px; font-size: 0.78rem; line-height: 1.35; background: rgb(var(--v-theme-surface-variant)); color: rgb(var(--v-theme-on-surface-variant)); }
+.bulle .cat { margin-top: 3px; font-weight: 600; opacity: 0.8; }
+.bulle .rond { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 99px; }
+.bulle .el { padding-left: 13px; overflow-wrap: anywhere; }
+.bulle .pos { white-space: nowrap; }
+.bulle { position: absolute; pointer-events: none; z-index: 2; max-width: 320px; padding: 4px 9px; border-radius: 8px; font-size: 0.78rem; line-height: 1.35; background: rgb(var(--v-theme-surface-variant)); color: rgb(var(--v-theme-on-surface-variant)); }
 .zoom { position: absolute; right: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 6px; }
 </style>

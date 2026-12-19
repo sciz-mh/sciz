@@ -195,11 +195,11 @@ def troll_fiche(coterie, troll_id):
 
 
 def coterie_status(coterie, now=None):
-    """État des membres de la coterie, pour savoir qui peut jouer et quand (/sciz coterie).
+    """État des membres de la coterie, pour savoir qui peut jouer et quand (/sciz dla, /sciz pv).
     Profil (SP4) seulement pour les membres qui le partagent dans la coterie ; les autres sont
     listés à part, sans données. Renvoie (lignes triées, membres sans profil partagé), où chaque
     ligne est un dict : id, nom, pa, dla, dla_next, dla_passed, can_play, pdv, pdv_max, fatigue,
-    concentration, bm_tour (minutes), states, sp4."""
+    concentration, bm_tour (minutes), states, sp4, reg_de (D3 de régénération), reg_bonus."""
     now = now or datetime.datetime.now()
     session = sg.db.session
     profile, events, view = coterie_sharers(coterie)
@@ -243,9 +243,6 @@ def coterie_status(coterie, now=None):
         if own.course: states.append('En course')
         # Données trop anciennes : DLA inconnue, ou dépassée depuis plus d'un tour (profil non rafraîchi)
         stale = dla is None or (dla_passed and (dla_next is None or dla_next <= now))
-        # Total de PV incohérent avec les PV actuels (profil ancien) : on ne l'affiche pas
-        if pdv_max is not None and own.pdv is not None and own.pdv > pdv_max:
-            pdv_max = None
         rows.append({
             'id': tid, 'nom': nom, 'pa': own.pa, 'dla': dla, 'dla_next': dla_next, 'dla_passed': dla_passed,
             'stale': stale, 'can_play': not stale and (dla_passed or (own.pa or 0) > 0),
@@ -253,6 +250,10 @@ def coterie_status(coterie, now=None):
             'bm_tour': (own.bonus_tour_phy or 0) + (own.bonus_tour_mag or 0)
                        if own.bonus_tour_phy is not None or own.bonus_tour_mag is not None else None,
             'states': states, 'sp4': own.last_sp4_update_at, 'bms': None,
+            'reg_de': own.base_reg_min, 'reg_bonus': (own.bonus_reg_phy or 0) + (own.bonus_reg_mag or 0),
+            # Total des bonus et malus du profil (équipement et BM actifs à sa mise à jour), voir malus_status
+            'bonus': dict({l: (getattr(own, 'bonus_%s_phy' % c) or 0) + (getattr(own, 'bonus_%s_mag' % c) or 0) for l, c in EQUIP_COLS.items()},
+                          TOUR=own.bonus_tour_phy or 0),
         })
     # BM en cours et à venir : ceux du dernier mail d'activation de DLA de chaque membre
     if rows:
@@ -407,7 +408,7 @@ def bm_sum(bms, malus_only=False):
 
 
 def bm_totals(row, malus_only=False):
-    """(totaux actuels, totaux à la prochaine activation) des BM d'un membre de /sciz coterie :
+    """(totaux actuels, totaux à la prochaine activation) des BM d'un membre de la coterie :
     BM en cours de son dernier mail de DLA, plus ceux reçus depuis (décumul appliqué) ; à la
     prochaine activation, les BM à 0 tour tombent et les BM non encore actifs commencent."""
     bms = row.get('bms') or {}
@@ -416,3 +417,91 @@ def bm_totals(row, malus_only=False):
     nxt = bm_sum([b for b in en_cours if (b.get('tours') or 0) >= 1] + a_venir
                  + [b for b in recus if (b.get('tours') or 0) >= 2], malus_only)
     return now, nxt
+
+
+def bm_valeur(totaux, label):
+    """Valeur chiffrée d'un total de bm_sum : « REG +0\\-2 » -> -2 ; 0 s'il n'y en a pas (ou s'il est en dés)"""
+    return sum(sum(int(x) for x in re.findall(r'[+-]\d+', v)) for l, v in totaux
+               if l == label and re.fullmatch(r'[+-]\d+(?:\\[+-]\d+)?', v))
+
+
+# /sciz coterie status : malus nets, bonus et malus de l'équipement et des BM compensés
+STATUS_CACHE = ('Fatigue', 'Concentration', 'PV', 'REG', 'PVMAX')   # déjà affichés (FAT, CONC) ou dans /sciz coterie pv
+EQUIP_COLS = {'ATT': 'att', 'ESQ': 'esq', 'DEG': 'deg', 'VUE': 'vue', 'ARM': 'arm'}   # RM, MM : en points dans le profil, en % dans les BM
+
+
+def bm_nets(totaux):
+    """{libellé: [valeur, unité, {dé: %}]} d'un total de bm_sum, physique, magique et sans distinction additionnés"""
+    d = {}
+    for l, v in totaux:
+        if l in STATUS_CACHE:
+            continue
+        x = d.setdefault(l, [0, '', {}])
+        for m in re.finditer(r'([+-]\d+)%(D[36])', v):
+            x[2][m.group(2)] = x[2].get(m.group(2), 0) + int(m.group(1))
+        v = re.sub(r'\s*[+-]\d+%D[36]', '', v)
+        h = re.fullmatch(r'([+-])(\d+)h(\d\d)', v)
+        if h:
+            x[0] += (1 if h.group(1) == '+' else -1) * (int(h.group(2)) * 60 + int(h.group(3)))
+            x[1] = ' min'
+        else:
+            x[0] += sum(int(y) for y in re.findall(r'[+-]\d+', v))
+            x[1] = '%' if '%' in v else x[1]
+    return d
+
+
+def malus_texte(d):
+    """« ATT -12 ESQ -3 DEG -20%D3 » : seulement ce qui reste défavorable (pour TOUR, une hausse)"""
+    res = []
+    for l in BM_ORDER:
+        if l not in d:
+            continue
+        n, unit, des = d[l]
+        t = ['%+d%s' % (n, unit)] if (n > 0 if l in BM_HAUSSE_MALUS else n < 0) else []
+        t += ['%+d%%%s' % (v, k) for k, v in des.items() if v < 0]
+        if t:
+            res.append(l + ' ' + ' '.join(t))
+    return ' '.join(res)
+
+
+def malus_status(row):
+    """(malus nets actuels, au prochain tour) d'un membre. Équipement = total du profil moins les BM actifs à sa mise à jour
+    (mail d'activation de DLA ou script public) ; vérifié : le total retrouve « l'ensemble de vos Bonus-Malus » du mail."""
+    bms = row.get('bms') or {}
+    maj = max([t for t in (row.get('activation'), row.get('sp4')) if t] or [datetime.datetime.now()])
+    actifs = bm_nets(bm_sum((bms.get('en_cours') or []) + [b for b in row.get('recus') or [] if b['time'] <= maj]))
+    equip = {l: v - (actifs[l][0] if l in actifs else 0) for l, v in (row.get('bonus') or {}).items()}
+
+    def total(totaux):
+        d = {l: [v, ' min' if l == 'TOUR' else '', {}] for l, v in equip.items()}
+        for l, (n, unit, des) in bm_nets(totaux).items():
+            x = d.setdefault(l, [0, unit, {}])
+            x[0], x[2] = x[0] + n, des
+        return malus_texte(d)
+    now, nxt = bm_totals(row)
+    return total(now), total(nxt)
+
+
+def pv_reactivation(pdv, pdv_max, de, reg, pv):
+    """PV à la prochaine activation, (pire cas, meilleur cas) : régénération de « de » D3 plus « reg », plus « pv » (pertes
+    dues aux BM qui ont encore au moins 1 tour : vérifié sur les mails de DLA successifs). Le tout s'applique aux PV actuels,
+    même au-delà du maximum (soin), puis le résultat est ramené au maximum."""
+    if pdv is None or de is None:
+        return None, None
+    pv_a = lambda d: pdv + d + reg + pv if pdv_max is None else min(pdv + d + reg + pv, pdv_max)
+    return pv_a(de), pv_a(3 * de)
+
+
+if __name__ == '__main__':   # python3 -m modules.troll_lookup
+    assert pv_reactivation(371, 431, 12, 7, 0) == (390, 414)
+    assert pv_reactivation(246, 235, 10, 5, -102) == (159, 179)          # PV au-dessus du maximum : ils amortissent la perte
+    assert pv_reactivation(260, 235, 2, 0, -20) == (235, 235)            # puis ramenés au maximum
+    assert pv_reactivation(285, 285, 28, 7, -30) == (285, 285)
+    assert pv_reactivation(20, 200, 2, 0, -40) == (-18, -14)              # mort au pire cas
+    assert pv_reactivation(None, 200, 2, 0, 0) == (None, None) and pv_reactivation(50, None, 1, 0, 0) == (51, 53)
+    d = bm_nets([('ATT', '+0\\-70'), ('DEG', '+0\\+4 -20%D3'), ('ESQ', '+0\\-16 -8'), ('RM', '-16 %'), ('TOUR', '+1h30'), ('Fatigue', '+15')])
+    assert d == {'ATT': [-70, '', {}], 'DEG': [4, '', {'D3': -20}], 'ESQ': [-24, '', {}], 'RM': [-16, '%', {}], 'TOUR': [90, ' min', {}]}, d
+    assert malus_texte(d) == 'ATT -70 ESQ -24 DEG -20%D3 RM -16% TOUR +90 min', malus_texte(d)
+    assert malus_texte({'ATT': [12, '', {}], 'TOUR': [-30, ' min', {}]}) == ''   # bonus seuls : rien
+    assert bm_valeur([('REG', '+0\\-2'), ('PV', '-36'), ('DEG', '+2 +20%D3')], 'REG') == -2 and bm_valeur([('PV', '-4 D3')], 'PV') == 0
+    print('OK')

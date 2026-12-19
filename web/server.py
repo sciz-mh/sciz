@@ -559,9 +559,10 @@ def get_carte(coterie_id, genre=None, id=None):
 
 @webapp.route('/api/diplomatie/<int:coterie_id>', endpoint='set_diplomatie', methods=('POST',))
 @webapp.route('/api/diplomatie/<int:coterie_id>/<int:id>', endpoint='set_diplomatie', methods=('DELETE',))
+@webapp.route('/api/diplomatie/<int:coterie_id>/lot', endpoint='set_diplomatie', methods=('POST',), defaults={'lot': True})
 @user_jwt_check
-def set_diplomatie(coterie_id, id=None):
-    """Ajoute, remplace ou retire une ligne (admins de la coterie) ; renvoie la liste à jour"""
+def set_diplomatie(coterie_id, id=None, lot=False):
+    """Ajoute, remplace ou retire une ligne, ou plusieurs (lot) (admins de la coterie) ; renvoie la liste à jour"""
     coterie = sg.db.session.get(Coterie, coterie_id)
     if coterie is None or not coterie.has_partage(get_jwt_identity(), True):
         return jsonify(message='Réservé aux administrateurs de la coterie'), 401
@@ -569,7 +570,7 @@ def set_diplomatie(coterie_id, id=None):
         diplomatie.retire(coterie_id, id)
     else:
         try:
-            diplomatie.note(coterie_id, get_jwt_identity(), request.get_json())
+            (diplomatie.lot if lot else diplomatie.note)(coterie_id, get_jwt_identity(), request.get_json())
         except ValueError as e:
             sg.db.session.rollback()
             return jsonify(message=str(e)), 400
