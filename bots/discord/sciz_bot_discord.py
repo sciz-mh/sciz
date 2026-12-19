@@ -1016,8 +1016,8 @@ def dla_lines(rows, now):
     jouables = lambda r: (r['pa'] or 0) + (6 if r['dla_passed'] else 0)
     lines = []
     for r in sorted(live, key=lambda r: (-jouables(r), r['dla'])):
-        pa = '%d+6 PA' % (r['pa'] or 0) if r['dla_passed'] else '%s PA' % (r['pa'] if r['pa'] is not None else '?')
-        lines.append(pa + ' | ' + r['nom'] + ' (' + str(r['id']) + ') | DLA ' + _hm(r['dla'], now)
+        pa = '**PA** ' + ('%d+6' % (r['pa'] or 0) if r['dla_passed'] else str(r['pa'] if r['pa'] is not None else '?'))
+        lines.append(pa + ' | ' + r['nom'] + ' (' + str(r['id']) + ') | **DLA** ' + _hm(r['dla'], now)
                      + (' → ~' + _hm(r['dla_next'], now) if r['dla_next'] else ''))
     return lines, [("DLA dépassée depuis plus d'un tour", [r for r in shown if r['stale']]), ('Sans DLA récente', old)]
 
@@ -1036,12 +1036,12 @@ def pv_lines(rows, now):
             continue
         mort = lo is not None and lo <= 0
         bas = min(p, lo) if p is not None and lo is not None else p
-        quand = 'Activable' if r['dla_passed'] else 'DLA ' + _hm(r['dla'], now)
+        quand = 'Activable' if r['dla_passed'] else '**DLA** ' + _hm(r['dla'], now)
         est = '?' if lo is None else str(max(lo, 0)) if lo == hi else '%d à %d' % (max(lo, 0), max(hi, 0))
-        line = (('⚫' if mort else _pv_mark(bas, m)) + ' ' + r['nom'] + ' (' + str(r['id']) + ') | '
-                + (str(p) if p is not None else '?') + '/' + (str(m) if m else '?') + ' PV | REG '
+        line = (('⚫' if mort else _pv_mark(bas, m)) + ' ' + r['nom'] + ' (' + str(r['id']) + ') | **PV** '
+                + (str(p) if p is not None else '?') + '/' + (str(m) if m else '?') + ' | **REG** '
                 + (str(r['reg_de']) if r['reg_de'] is not None else '?') + 'D3' + (' %+d' % reg if reg else '')
-                + (' PV %+d' % pv if pv else '') + ' | ' + quand + ' => ' + est + ' PV')
+                + (' **PV** %+d' % pv if pv else '') + ' | ' + quand + ' => ' + est + ' PV')
         out.append(((not mort, bas / m if bas is not None and m else 0), line))
     lines = [l for _, l in sorted(out, key=lambda x: x[0])]
     return lines, [('Full', full), ('Sans DLA récente', old)]
@@ -1054,10 +1054,10 @@ def status_lines(rows, now):
     for r in sorted(shown, key=lambda r: r['nom'].lower()):
         parts = list(r['states'])
         if r['concentration']:
-            parts.append('CONC %+d%%' % r['concentration'])
+            parts.append('**CONC** %+d%%' % r['concentration'])
         if r['fatigue']:
-            parts.append('FAT %s' % r['fatigue'])
-        cur, nxt = troll_lookup.malus_status(r)
+            parts.append('**FAT** %s' % r['fatigue'])
+        cur, nxt = (re.sub(r'\b(ATT|ESQ|DEG|ARM|VUE|RM|MM|TOUR)\b', r'**\1**', t) for t in troll_lookup.malus_status(r))
         malus = ' → '.join(x for x in (cur, nxt if nxt != cur else '') if x)
         parts += ['→ ' + malus if not cur and malus else malus] if malus else []
         if parts:

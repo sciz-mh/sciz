@@ -45,7 +45,7 @@ elles peuvent mettre jusqu'à une heure à apparaître sur tous les serveurs) :
   - position : la plus récente vue par un membre qui partage sa vue, depuis le début de son partage.
 - `/sciz coterie dla|pv|status` : état des membres qui partagent leur profil. Les DLA dépassées
   depuis plus d'un tour et les profils trop anciens sont seulement nommés en bas.
-  - `dla` : qui peut jouer. PA jouables (« 4+6 PA » si la DLA est passée : PA restants plus les 6
+  - `dla` : qui peut jouer. PA jouables (« PA 4+6 » si la DLA est passée : PA restants plus les 6
     de l'activation), DLA et suivante estimée ; du plus grand nombre de PA jouables au plus petit,
     puis par DLA.
   - `pv` : PV actuels et total, régénération (« REG 10D3 +5 » : dés, plus les bonus de l'équipement
