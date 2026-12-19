@@ -1036,12 +1036,12 @@ def pv_lines(rows, now):
             continue
         mort = lo is not None and lo <= 0
         bas = min(p, lo) if p is not None and lo is not None else p
-        quand = 'Réactivation' + ('' if r['dla_passed'] else ' ' + _hm(r['dla'], now))
+        quand = 'Activable' if r['dla_passed'] else 'DLA ' + _hm(r['dla'], now)
         est = '?' if lo is None else str(max(lo, 0)) if lo == hi else '%d à %d' % (max(lo, 0), max(hi, 0))
         line = (('⚫' if mort else _pv_mark(bas, m)) + ' ' + r['nom'] + ' (' + str(r['id']) + ') | '
                 + (str(p) if p is not None else '?') + '/' + (str(m) if m else '?') + ' PV | REG '
                 + (str(r['reg_de']) if r['reg_de'] is not None else '?') + 'D3' + (' %+d' % reg if reg else '')
-                + (' | PV %+d' % pv if pv else '') + ' | ' + quand + ' => ' + est + ' PV')
+                + (' PV %+d' % pv if pv else '') + ' | ' + quand + ' => ' + est + ' PV')
         out.append(((not mort, bas / m if bas is not None and m else 0), line))
     lines = [l for _, l in sorted(out, key=lambda x: x[0])]
     return lines, [('Full', full), ('Sans DLA récente', old)]
