@@ -3,7 +3,7 @@
     <canvas
       ref="toile" tabindex="0" role="application"
       :aria-label="`Carte du Hall, centrée sur ${Math.round(vue.x)} / ${Math.round(vue.y)}. Flèches pour se déplacer, plus et moins pour zoomer.`"
-      @pointerdown="appuie" @pointermove="bouge" @pointerup="relache" @pointercancel="annule" @pointerleave="survol = null"
+      @pointerdown="appuie" @pointermove="bouge" @pointerup="relache" @pointercancel="annule" @pointerleave="survol = null" @contextmenu.prevent
       @wheel.prevent="roule" @keydown="clavier"
     />
     <div v-if="survol" class="bulle" :style="{ left: survol.px + 'px', top: survol.py + 'px', transform: survol.haut ? 'translateY(-100%)' : undefined }">
@@ -14,6 +14,13 @@
       </template>
       <div v-if="survol.reste" class="cat">et {{ survol.reste }} de plus</div>
     </div>
+    <!-- Texte d'une zone (clic droit glissé pour tracer, clic droit sur une zone pour la reprendre) -->
+    <form v-if="edition" class="note-zone" :style="{ left: edition.px + 'px', top: edition.py + 'px' }" @submit.prevent="valideZone" @keydown.esc.prevent="fermeZone(true)">
+      <input ref="saisieZone" v-model="edition.texte" maxlength="200" placeholder="Texte de la zone (facultatif)" aria-label="Texte de la zone">
+      <v-btn type="submit" size="x-small" variant="flat" color="primary">OK</v-btn>
+      <v-btn size="x-small" variant="text" color="error" @click="retireZone">Retirer</v-btn>
+    </form>
+    <div class="astuce" aria-hidden="true">Clic droit : annoter la carte | double clic droit : couleur</div>
     <div class="zoom">
       <v-btn icon size="small" elevation="2" aria-label="Zoomer" @click="zoome(1.5)"><v-icon :icon="mdiPlus" /></v-btn>
       <v-btn icon size="small" elevation="2" aria-label="Dézoomer" @click="zoome(1 / 1.5)"><v-icon :icon="mdiMinus" /></v-btn>
@@ -23,7 +30,7 @@
 
 <script setup>
 // Dessin de la carte. La vue : { x, y } au centre, { z } cases visibles dans la plus petite dimension.
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useTheme } from 'vuetify'
 import { mdiMinus, mdiPlus } from '@mdi/js'
 import { CAT, CATEGORIES, STATUTS, VUE_MAX, amas, cle, groupes, niveau } from '../lib/carte'
@@ -39,6 +46,17 @@ const props = defineProps({
   choix: { type: Object, default: null }, // case { x, y } ou tas { x, y, cases } sélectionné
 })
 const emit = defineEmits(['choisir', 'double'])
+// Zones annotées : [{ x0, y0, x1, y1, texte, couleur? }], cases incluses
+const zones = defineModel('zones', { type: Array, default: () => [] })
+const ZONE = '#7b3fe4'
+const TEINTES = [ZONE, '#e4572e', '#1b998b', '#2e86de', '#d89a00', '#c2185b', '#5c8001', '#8d6e63', '#00838f', '#f06292']
+/** Une autre teinte, prise au hasard parmi celles qu'aucune zone n'utilise (toutes prises : n'importe quelle autre) */
+function autreTeinte (actuelle) {
+  const prises = new Set(zones.value.map((z) => z.couleur || ZONE))
+  const libres = TEINTES.filter((c) => !prises.has(c))
+  const choix = libres.length ? libres : TEINTES.filter((c) => c !== actuelle)
+  return choix[Math.floor(Math.random() * choix.length)]
+}
 
 const REGLE = 22
 const TRAJET = '#1565d8'
@@ -93,7 +111,52 @@ const doigts = new Map()
 let depart = null
 let premier = null // premier clic d'un éventuel double clic
 const pos = (e) => { const r = toile.value.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] }
+// --- Zones : clic droit glissé pour tracer, clic droit sur une zone pour changer son texte ou la retirer ---
+let trace = null // { id, a, b } en cases, pendant le tracé
+let droitPremier = null // premier clic droit sur une zone : un second, vite, change sa couleur
+let redim = null // { id, i, z, cotes } : bord de la zone ouverte tiré à la souris
+const edition = ref(null) // { i, texte, nouvelle, px, py }
+const saisieZone = ref(null)
+const caseSous = (p) => { const { x, y } = ici(...p); return { x: Math.round(x), y: Math.round(y) } }
+const zoneDe = (a, b) => ({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) })
+const pixelsDe = (z) => [(z.x0 - vue.value.x - 0.5) * pas() + taille.value.w / 2, (vue.value.y - z.y1 - 0.5) * pas() + taille.value.h / 2]
+// La zone est passée telle quelle : un modèle du parent ne se met à jour qu'au rendu suivant
+function ouvreZone (i, nouvelle, zone = zones.value[i]) {
+  if (!zone) { edition.value = null; return }
+  const [px, py] = pixelsDe(zone)
+  edition.value = { i, texte: edition.value?.i === i ? edition.value.texte : zone.texte || '', nouvelle, px: borne(px, 4, taille.value.w - 300), py: borne(py - 36, 4, taille.value.h - 40) }
+  nextTick(() => saisieZone.value?.focus())
+}
+function valideZone () {
+  const { i, texte } = edition.value
+  zones.value = zones.value.map((z, j) => (j === i ? { ...z, texte: texte.trim() } : z))
+  edition.value = null
+}
+function fermeZone (annule) { if (annule && edition.value?.nouvelle) retireZone(); else edition.value = null }
+function retireZone () { const { i } = edition.value; zones.value = zones.value.filter((_, j) => j !== i); edition.value = null }
+// Bords de la zone ouverte sous ce point (à 7 pixels près) : { g, d, h, b }, ou null
+function bordsSous (p) {
+  const z = edition.value && zones.value[edition.value.i]
+  if (!z) return null
+  const [gx, hy] = pixelsDe(z); const dx = gx + (z.x1 - z.x0 + 1) * pas(); const by = hy + (z.y1 - z.y0 + 1) * pas()
+  if (p[0] < gx - 7 || p[0] > dx + 7 || p[1] < hy - 7 || p[1] > by + 7) return null
+  const c = { g: Math.abs(p[0] - gx) <= 7, d: Math.abs(p[0] - dx) <= 7, h: Math.abs(p[1] - hy) <= 7, b: Math.abs(p[1] - by) <= 7 }
+  return c.g || c.d || c.h || c.b ? c : null
+}
+const CURSEURS = { g: 'ew-resize', d: 'ew-resize', h: 'ns-resize', b: 'ns-resize', gh: 'nwse-resize', db: 'nwse-resize', dh: 'nesw-resize', gb: 'nesw-resize' }
+const curseurDe = (c) => (c ? CURSEURS[(c.g ? 'g' : c.d ? 'd' : '') + (c.h ? 'h' : c.b ? 'b' : '')] : '')
 function appuie (e) {
+  const cotes = e.button === 0 && bordsSous(pos(e))
+  if (cotes) {
+    toile.value.setPointerCapture(e.pointerId)
+    redim = { id: e.pointerId, i: edition.value.i, z: { ...zones.value[edition.value.i] }, cotes }
+    return
+  }
+  if (e.button === 2) {
+    toile.value.setPointerCapture(e.pointerId)
+    trace = { id: e.pointerId, p: pos(e), a: caseSous(pos(e)), b: caseSous(pos(e)), glisse: false }
+    return
+  }
   if (e.button > 0) return
   toile.value.setPointerCapture(e.pointerId)
   doigts.set(e.pointerId, pos(e))
@@ -101,6 +164,22 @@ function appuie (e) {
 }
 function bouge (e) {
   const p = pos(e)
+  if (trace?.id === e.pointerId) {
+    trace.glisse ||= Math.hypot(p[0] - trace.p[0], p[1] - trace.p[1]) > 6
+    trace.b = caseSous(p); dessine(); return
+  }
+  if (redim?.id === e.pointerId) {
+    const { x, y } = caseSous(p); const z = { ...redim.z }; const c = redim.cotes
+    if (c.g) z.x0 = Math.min(x, z.x1)
+    if (c.d) z.x1 = Math.max(x, z.x0)
+    if (c.h) z.y1 = Math.max(y, z.y0)
+    if (c.b) z.y0 = Math.min(y, z.y1)
+    redim.z = z
+    zones.value = zones.value.map((v, j) => (j === redim.i ? z : v))
+    ouvreZone(redim.i, edition.value?.nouvelle, z)
+    return
+  }
+  if (e.pointerType === 'mouse' && !doigts.size) toile.value.style.cursor = curseurDe(bordsSous(p))
   const avant = doigts.get(e.pointerId)
   if (!avant) return e.pointerType === 'mouse' ? survole(p) : undefined
   if (doigts.size === 2) {
@@ -117,6 +196,27 @@ function bouge (e) {
   doigts.set(e.pointerId, p)
 }
 function relache (e) {
+  if (redim?.id === e.pointerId) { redim = null; return nextTick(() => saisieZone.value?.focus()) }
+  if (trace?.id === e.pointerId) {
+    const t = trace; trace = null
+    // Clic droit sans glisser sur une zone : simple, l'ouvrir (texte, retrait, redimensionnement) ; double, changer sa couleur.
+    // Ailleurs, ou en glissant : nouvelle zone (une seule case si on n'a pas glissé)
+    const sur = t.glisse ? -1 : zones.value.findLastIndex((z) => t.a.x >= z.x0 && t.a.x <= z.x1 && t.a.y >= z.y0 && t.a.y <= z.y1)
+    if (sur >= 0) {
+      if (droitPremier?.i === sur) {
+        clearTimeout(droitPremier.minuteur); droitPremier = null
+        zones.value = zones.value.map((z, j) => (j === sur ? { ...z, couleur: autreTeinte(z.couleur || ZONE) } : z))
+        return edition.value && nextTick(() => saisieZone.value?.focus())
+      }
+      clearTimeout(droitPremier?.minuteur)
+      droitPremier = { i: sur, minuteur: setTimeout(() => { droitPremier = null; ouvreZone(sur, false) }, DOUBLE) }
+      return
+    }
+    const z = { ...zoneDe(t.a, t.b), texte: '', couleur: autreTeinte() }
+    const i = zones.value.length
+    zones.value = [...zones.value, z]
+    return ouvreZone(i, true, z)
+  }
   const clic = doigts.has(e.pointerId) && depart && !depart.glisse
   annule(e)
   if (!clic) return
@@ -134,6 +234,8 @@ function relache (e) {
   }
 }
 function annule (e) {
+  if (trace?.id === e.pointerId) { trace = null; dessine() }
+  if (redim?.id === e.pointerId) redim = null
   doigts.delete(e.pointerId)
   if (!doigts.size) depart = null
 }
@@ -165,7 +267,8 @@ function clavier (e) {
 // --- Dessin ---
 let prevu = 0
 function dessine () { prevu ||= requestAnimationFrame(() => { prevu = 0; peint() }) }
-watch([() => props.cases, () => props.trous, () => props.choix, () => props.moi, () => props.marques, () => props.trajet, vue, taille, couleurs], dessine)
+watch([() => props.cases, () => props.trous, () => props.choix, () => props.moi, () => props.marques, () => props.trajet, zones, edition, vue, taille, couleurs], dessine)
+watch(vue, () => { if (edition.value) ouvreZone(edition.value.i, edition.value.nouvelle) }) // la saisie suit sa zone (texte tapé gardé)
 
 const opacite = (vu) => (vu < 1440 ? 1 : vu < 10080 ? 0.6 : 0.4)
 
@@ -331,6 +434,21 @@ function peint () {
     })
   }
 
+  // Zones annotées, et celle en cours de tracé
+  g.save(); g.textAlign = 'left'; g.textBaseline = 'top'; g.font = "700 12px 'Inter Variable', sans-serif"; g.lineJoin = 'round'
+  for (const z of [...zones.value, ...(trace ? [zoneDe(trace.a, trace.b)] : [])]) {
+    const zx = X(z.x0); const zy = Y(z.y1); const zw = (z.x1 - z.x0 + 1) * t; const zh = (z.y1 - z.y0 + 1) * t
+    const teinte = z.couleur || ZONE
+    g.globalAlpha = 0.12; g.fillStyle = teinte; g.fillRect(zx, zy, zw, zh)
+    g.globalAlpha = 1; g.strokeStyle = teinte; g.lineWidth = 2; g.setLineDash(z.texte === undefined ? [6, 4] : []); g.strokeRect(zx, zy, zw, zh); g.setLineDash([])
+    if (z.texte) { g.strokeStyle = coul.surface; g.lineWidth = 4; g.strokeText(z.texte, zx + 5, zy + 5); g.fillStyle = teinte; g.fillText(z.texte, zx + 5, zy + 5) }
+    if (edition.value && z === zones.value[edition.value.i]) { // poignées : les bords se tirent
+      g.fillStyle = coul.surface; g.strokeStyle = teinte; g.lineWidth = 2
+      for (const [hx, hy] of [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [1, 0.5], [0, 1], [0.5, 1], [1, 1]]) { g.fillRect(zx + hx * zw - 4, zy + hy * zh - 4, 8, 8); g.strokeRect(zx + hx * zw - 4, zy + hy * zh - 4, 8, 8) }
+    }
+  }
+  g.restore()
+
   // Sur un tas, on entoure le tas entier
   if (props.moi && dedans(props.moi.x, props.moi.y)) {
     const a = tasDe.value.get(cle(props.moi.x, props.moi.y))
@@ -386,5 +504,9 @@ canvas:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-o
 .bulle .el { padding-left: 13px; overflow-wrap: anywhere; }
 .bulle .pos { white-space: nowrap; }
 .bulle { position: absolute; pointer-events: none; z-index: 2; max-width: 320px; padding: 4px 9px; border-radius: 8px; font-size: 0.78rem; line-height: 1.35; background: rgb(var(--v-theme-surface-variant)); color: rgb(var(--v-theme-on-surface-variant)); }
+.note-zone { position: absolute; z-index: 3; display: flex; align-items: center; gap: 4px; width: 296px; padding: 4px; border-radius: 8px; background: rgb(var(--v-theme-surface)); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); }
+.note-zone input { flex: 1; min-width: 0; height: 26px; padding: 0 6px; font-size: 0.82rem; color: inherit; border: thin solid rgba(var(--v-border-color), 0.4); border-radius: 6px; }
+.astuce { position: absolute; left: 42px; bottom: 6px; z-index: 1; pointer-events: none; font-size: 0.7rem; opacity: 0.55; }
+@media (pointer: coarse) { .astuce { display: none; } }
 .zoom { position: absolute; right: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 6px; }
 </style>

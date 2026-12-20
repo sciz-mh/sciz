@@ -106,7 +106,7 @@
           <v-btn icon size="small" variant="text" aria-label="Copier l'image de la carte" @click="copieImage"><v-icon :icon="mdiImageOutline" /><v-tooltip activator="parent">Copier l'image</v-tooltip></v-btn>
         </div>
         <div ref="toile" class="toile">
-          <CarteCanvas ref="canvas" v-model:vue="vue" :cases="cases" :trous="cats.includes('danger') ? trous : VIDE" :moi="donnees?.moi || null" :marques="marques" :trajet="trajet" :choix="choix" class="fill-height" @choisir="choisir" @double="doubleClic" />
+          <CarteCanvas ref="canvas" v-model:vue="vue" v-model:zones="zones" :cases="cases" :trous="cats.includes('danger') ? trous : VIDE" :moi="donnees?.moi || null" :marques="marques" :trajet="trajet" :choix="choix" class="fill-height" @choisir="choisir" @double="doubleClic" />
           <v-card v-if="choix && desktop" class="card-outlined detail" :style="place" @pointerdown="saisit"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" @zoom="approche" /></v-card>
         </div>
         <div class="text-body-small text-medium-emphasis mt-2">
@@ -361,6 +361,8 @@ function ouvreDiplo (depart) { diploDepart.value = depart; diploOuverte.value = 
 
 // --- Trajet ---
 const trajetDe = ref(q.de || '')
+// Zones annotées (clic droit sur la carte) : venues d'un lien partagé, sinon aucune
+const zones = ref((() => { try { return JSON.parse(q.zn || '[]').filter((z) => z.length >= 5 && z.slice(0, 4).every(Number.isInteger)).map(([x0, y0, x1, y1, texte, couleur]) => ({ x0, y0, x1, y1, texte: String(texte || '').slice(0, 200), ...(/^#[0-9a-f]{6}$/i.test(couleur) ? { couleur } : {}) })) } catch { return [] } })())
 const trajetVers = ref(q.vers || '')
 const trajet = shallowRef(null)
 const blocTrajet = ref(null)
@@ -498,12 +500,14 @@ function adresse () {
   if (nivMax.value !== '' && nivMax.value !== null) o.niv1 = nivMax.value
   return { path: route.path, query: o }
 }
-const lien = () => location.origin + router.resolve(adresse()).href
+// Les zones ne vont pas dans l'adresse affichée (un rechargement les efface), seulement dans le lien copié
+const lien = () => { const a = adresse(); if (zones.value.length) a.query.zn = JSON.stringify(zones.value.map((z) => [z.x0, z.y0, z.x1, z.y1, z.texte, ...(z.couleur ? [z.couleur] : [])])); return location.origin + router.resolve(a).href }
 let attente = null
 watch([vue, n, liste, figees, jours, nivMin, nivMax, familles, cats, trajetOpts, trajetDe, trajetVers], () => {
   clearTimeout(attente)
   attente = setTimeout(() => router.replace(adresse()), 400)
 }, { deep: true })
+if (q.zn) router.replace(adresse()) // zones d'un lien partagé : affichées, mais retirées de l'adresse (un rechargement les efface)
 onBeforeRouteLeave(() => clearTimeout(attente)) // sinon la mise à jour de l'adresse annulerait le départ vers une autre page
 onBeforeUnmount(() => { clearTimeout(attente); clearTimeout(saisieEnCours); tour++ })
 </script>
