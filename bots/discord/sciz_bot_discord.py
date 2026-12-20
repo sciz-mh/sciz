@@ -294,10 +294,11 @@ def db_troll_fiche(channel_id, troll_id):
     return None
 
 LAST_EVENTS_DAYS = 90
+FILTRE_LOT, FILTRE_MAX = 300, 3000   # /sciz event avec un filtre de texte : candidats lus par paquet, et en tout
 
-def db_last_events(channel_id, being_id, n):
+def db_last_events(channel_id, being_id, n, filtre=None):
     """Les n derniers événements (Markdown, du plus récent au plus ancien) où figure ce trõll ou ce monstre,
-    sur LAST_EVENTS_DAYS jours. Mêmes règles que les notifications : membres qui diffusent vers les
+    sur LAST_EVENTS_DAYS jours ; avec un filtre, seulement ceux dont le texte contient chacun de ses mots. Mêmes règles que les notifications : membres qui diffusent vers les
     intégrations, filtres de partage appliqués."""
     s = sg.db.session
     since = datetime.datetime.now() - datetime.timedelta(days=LAST_EVENTS_DAYS)
@@ -310,7 +311,8 @@ def db_last_events(channel_id, being_id, n):
     if not mob:
         query += ' union select id, time from m where owner_id = :b'
     query = ('with m as materialized (select id, time, owner_id from event where owner_id = any(:o) and time >= :t) '
-             'select id, time from (' + query + ') q order by time desc limit :n')
+             'select id, time from (' + query + ') q order by time desc limit :n offset :d')
+    mots = [w for w in (sg.flatten(p) for p in re.split(r'\W+', filtre or '')) if w]
     found = {}
     hooks = s.query(Hook).filter(Hook.channel_id == str(channel_id), Hook.type == HOOK_TYPE).order_by(Hook.id).all()
     for hook in hooks:
@@ -318,19 +320,28 @@ def db_last_events(channel_id, being_id, n):
         members = coterie.members_list_sharing(None, None, True, True) if coterie is not None else []
         if not members:
             continue
-        # Marge : des événements peuvent être masqués par les filtres
-        ids = [r[0] for r in s.execute(sql.text(query), {'b': being_id, 'o': members, 't': since, 'n': 3 * n})]
         partages = {p.user_id: p for p in coterie.partages_actifs or []}
-        for event in s.query(Event).filter(Event.id.in_(ids)).all() if ids else []:
-            # La cible d'un effet de zone : sa ligne à elle, pas la liste de toutes les cibles
-            text = sg.no.stringify(event, sg.no.format_for(HOOK_TYPE), regroupe=not event.ligne_seule(being_id))
-            if text and text.strip() and not coterie.masque(event, text, hook.id, partages=partages, being_id=being_id):
-                # CdM et AA : la première ligne suffit ici, la fiche est déjà au-dessus
-                line = text.strip().split('\n', 1)[0] if isinstance(event, (cdmEvent, aaEvent)) or getattr(event, 'cibles', None) else ' '.join(text.split())
-                found[event.id] = (event.time, event.id, notif_markdown(event, line))
+        # Marge : des événements peuvent être masqués par les filtres. Avec un filtre de texte, par paquets
+        # jusqu'à en avoir n qui le contiennent (shortcut: FILTRE_MAX candidats au plus, environ 10 s).
+        lot, debut, trouves = (FILTRE_LOT if mots else 3 * n), 0, 0
+        while True:
+            ids = [r[0] for r in s.execute(sql.text(query), {'b': being_id, 'o': members, 't': since, 'n': lot, 'd': debut})]
+            for event in s.query(Event).filter(Event.id.in_(ids)).all() if ids else []:
+                # La cible d'un effet de zone : sa ligne à elle, pas la liste de toutes les cibles
+                text = sg.no.stringify(event, sg.no.format_for(HOOK_TYPE), regroupe=not event.ligne_seule(being_id))
+                if text and text.strip() and not coterie.masque(event, text, hook.id, partages=partages, being_id=being_id):
+                    # CdM et AA : la première ligne suffit ici, la fiche est déjà au-dessus
+                    line = text.strip().split('\n', 1)[0] if isinstance(event, (cdmEvent, aaEvent)) or getattr(event, 'cibles', None) else ' '.join(text.split())
+                    if mots and not all(w in sg.flatten(line) for w in mots):
+                        continue
+                    found[event.id] = (event.time, event.id, notif_markdown(event, line))
+                    trouves += 1
+            debut += lot
+            if not mots or trouves >= n or len(ids) < lot or debut >= FILTRE_MAX:
+                break
     return [md for _, _, md in sorted(found.values(), reverse=True)[:n]]
 
-def last_events_embed(lines):
+def last_events_embed(lines, titre='Derniers événements', vide=None):
     """Derniers événements sous la fiche. Liste trop longue : sans les liens d'abord, puis les plus
     anciens sont laissés de côté."""
     if sum(len(l) + 3 for l in lines) > 3500:
@@ -342,7 +353,7 @@ def last_events_embed(lines):
             break
         out.append(line)
         size += len(line) + 1
-    return discord.Embed(title='Derniers événements', description='\n'.join(out) or 'Aucun sur les %d derniers jours.' % LAST_EVENTS_DAYS, colour=COLOR_AUTRE)
+    return discord.Embed(title=titre, description='\n'.join(out) or vide or 'Aucun sur les %d derniers jours.' % LAST_EVENTS_DAYS, colour=COLOR_AUTRE)
 
 async def send_fiche(interaction, embed, being_id, n):
     """Envoie la fiche, suivie des n derniers événements. Leur échec n'empêche pas la fiche."""
@@ -354,6 +365,35 @@ async def send_fiche(interaction, embed, being_id, n):
             log('exception dans les derniers événements de ' + str(being_id), err=True)
             traceback.print_exc()
     await interaction.followup.send(embeds=embeds)
+
+def db_event_choices(channel_id, text):
+    """Propositions pour /sciz event : trõlls et monstres des derniers événements de la coterie, du plus récent au
+    plus ancien, filtrés par le texte tapé ; puis les autres trõlls (et un monstre au numéro complet) qui correspondent."""
+    seen, out = set(), []
+    def ajoute(rows):
+        for r in rows:
+            if r[0] not in seen:
+                seen.add(r[0]); out.append(r[:3] if Being.is_mob(r[0]) else (r[0], r[1], None))
+    words = [w for w in (sg.flatten(p) for p in re.split(r'\W+', text or '')) if w]
+    for c in db_channel_coteries(channel_id):
+        rows = mob_lookup.recent_beings(c, 1000 if text else AUTOCOMPLETE_MAX)
+        if text.isdigit():
+            rows = [r for r in rows if str(r[0]).startswith(text)]
+        elif words:
+            rows = [r for r in rows if all(w in sg.flatten((r[1] or '') + ' ' + (r[2] or '')) for w in words)]
+        ajoute(rows)
+        if text:
+            ajoute(mob_lookup.search_mobs(c, text, AUTOCOMPLETE_MAX))
+    if text and len(out) < AUTOCOMPLETE_MAX:
+        ajoute(troll_lookup.search_trolls(text, AUTOCOMPLETE_MAX))
+    return out[:AUTOCOMPLETE_MAX]
+
+def db_events(channel_id, being_id, n, filtre):
+    """(nom, lignes) pour /sciz event, False si le salon n'est associé à aucune coterie"""
+    if not db_channel_coteries(channel_id):
+        return False
+    being = sg.db.session.get(Being, being_id)
+    return (being.nom if being is not None and being.nom else 'n° %d' % being_id), db_last_events(channel_id, being_id, n, filtre)
 
 def db_mob_choices(channel_id, text):
     """Propositions pour /sciz monstre : derniers monstres de la coterie si rien n'est tapé, sinon recherche."""
@@ -1009,7 +1049,7 @@ def _recents(rows, now):
     return [r for r in rows if recent(r)], [r for r in rows if not recent(r)]
 
 def dla_lines(rows, now):
-    """/sciz coterie dla : du plus grand nombre de PA jouables au plus petit (DLA passée : PA restants + 6 à l'activation),
+    """/sciz dla : du plus grand nombre de PA jouables au plus petit (DLA passée : PA restants + 6 à l'activation),
     puis par DLA. Renvoie (lignes, notes de bas d'encart)."""
     shown, old = _recents(rows, now)
     live = [r for r in shown if not r['stale']]
@@ -1021,17 +1061,29 @@ def dla_lines(rows, now):
                      + (' → ~' + r['dla_next'].strftime('%Hh%M') if r['dla_next'] else ''))   # heure seule : le jour se devine
     return lines, [("DLA dépassée depuis plus d'un tour", [r for r in shown if r['stale']]), ('Sans DLA récente', old)]
 
+PV_TOURS = 5   # /sciz pv : activations à venir regardées
+
 def pv_lines(rows, now):
-    """/sciz coterie pv : PV, régénération et PV à la réactivation. Pastille et ordre : le plus bas des PV actuels et du pire cas à
-    la réactivation, du plus menacé au moins blessé ; pastille noire si le pire cas tue. « Full » : au maximum, et encore au maximum après la réactivation dans le pire cas. Renvoie (lignes, notes)."""
+    """/sciz pv : PV, régénération et PV à la réactivation. Pastille et ordre : le plus bas des PV actuels et du pire cas à
+    la réactivation, du plus menacé au moins blessé ; pastille noire si le pire cas tue. Puis REG et PV des PV_TOURS
+    activations suivantes, à chaque changement (« T+2 PV -58 »), s'il y a une perte de PV ou un malus de REG. « Full » : au maximum, encore au maximum après la
+    réactivation dans le pire cas, et sans perte de PV aux suivantes. Renvoie (lignes, notes)."""
     shown, old = _recents(rows, now)
     out, full = [], []
     for r in shown:
-        nxt = troll_lookup.bm_totals(r)[1]
-        reg, pv = (r['reg_bonus'] or 0) + troll_lookup.bm_valeur(nxt, 'REG'), troll_lookup.bm_valeur(nxt, 'PV')
+        tours = troll_lookup.reg_pv_tours(r, PV_TOURS)
+        reg, pv = tours[0][:2]
+        # Tours suivants (décumul recalculé à chacun), écrits seulement s'ils font perdre des PV ou si la régénération
+        # estimée (2 PV par D3 en moyenne, plus les bonus) y serait négative ; seul ce qui est en cause est écrit
+        de = r['reg_de'] if r['reg_de'] is not None else 0
+        suite = []
+        for i, (g, x, _, _) in enumerate(tours[1:], 2):
+            t = (' **REG** %sD3 %+d' % (r['reg_de'] if r['reg_de'] is not None else '?', g) if 2 * de + g < 0 else '') + (' **PV** %+d' % x if x < 0 else '')
+            if t:
+                suite.append('T+%d' % i + t)
         p, m = r['pdv'], r['pdv_max']
         lo, hi = troll_lookup.pv_reactivation(p, m, r['reg_de'], reg, pv)
-        if p is not None and m and p >= m and (lo >= m if lo is not None else pv >= 0 and reg >= 0):
+        if p is not None and m and p >= m and (lo >= m if lo is not None else pv >= 0 and reg >= 0) and all(x[1] >= 0 for x in tours[1:]):
             full.append(r)
             continue
         mort = lo is not None and lo <= 0
@@ -1041,13 +1093,13 @@ def pv_lines(rows, now):
         line = (('⚫' if mort else _pv_mark(bas, m)) + ' ' + r['nom'] + ' (' + str(r['id']) + ') | **PV** '
                 + (str(p) if p is not None else '?') + '/' + (str(m) if m else '?') + ' | **REG** '
                 + (str(r['reg_de']) if r['reg_de'] is not None else '?') + 'D3' + (' %+d' % reg if reg else '')
-                + (' **PV** %+d' % pv if pv else '') + ' | ' + quand + ' => ' + est + ' PV')
+                + (' **PV** %+d' % pv if pv else '') + ' | ' + quand + ' => ' + est + ' PV' + ''.join(' | ' + x for x in suite))
         out.append(((not mort, bas / m if bas is not None and m else 0), line))
     lines = [l for _, l in sorted(out, key=lambda x: x[0])]
     return lines, [('Full', full), ('Sans DLA récente', old)]
 
 def status_lines(rows, now):
-    """/sciz coterie status : état, concentration, fatigue, puis malus nets (BM et équipement compensés), et ceux du
+    """/sciz status : état, concentration, fatigue, puis malus nets (BM et équipement compensés), et ceux du
     prochain tour s'il en reste et qu'ils changent. Ordre alphabétique. Renvoie (lignes, notes)."""
     shown, old = _recents(rows, now)
     lines, rien = [], []
@@ -1067,7 +1119,7 @@ def status_lines(rows, now):
     return lines, [('Rien à signaler', rien), ('Sans DLA récente', old)]
 
 def etat_embeds(nom, rows, hidden, build):
-    """Encarts de /sciz coterie (découpés pour rester dans les limites de Discord)."""
+    """Encarts de /sciz dla, pv ou status (découpés pour rester dans les limites de Discord)."""
     now = datetime.datetime.now()
     lines, notes = build(rows, now)
     if not lines:
@@ -1117,11 +1169,57 @@ async def send_etat(interaction, commande, build):
     for group in group_embeds(embeds):
         await interaction.followup.send(embeds=group)
 
-@sciz_group.command(name='coterie', description='État de la coterie : dla (qui peut jouer), pv (PV à la réactivation), status (état et malus)')
-@app_commands.describe(vue='dla : PA jouables et DLA ; pv : PV et estimation à la réactivation ; status : état, concentration, fatigue et malus')
-@app_commands.choices(vue=[app_commands.Choice(name=n, value=n) for n in ('dla', 'pv', 'status')])
-async def slash_coterie(interaction: discord.Interaction, vue: app_commands.Choice[str]):
-    await send_etat(interaction, 'coterie ' + vue.value, {'dla': dla_lines, 'pv': pv_lines, 'status': status_lines}[vue.value])
+@sciz_group.command(name='dla', description='Qui peut jouer : PA jouables et DLA des membres de la coterie')
+async def slash_dla(interaction: discord.Interaction):
+    await send_etat(interaction, 'dla', dla_lines)
+
+@sciz_group.command(name='pv', description='PV des membres de la coterie et estimation à la réactivation')
+async def slash_pv(interaction: discord.Interaction):
+    await send_etat(interaction, 'pv', pv_lines)
+
+@sciz_group.command(name='status', description='État, concentration, fatigue et malus des membres de la coterie')
+async def slash_status(interaction: discord.Interaction):
+    await send_etat(interaction, 'status', status_lines)
+
+async def autocomplete_event(interaction: discord.Interaction, current: str):
+    try:
+        rows = await run_ac(db_event_choices, interaction.channel_id, current.strip())
+    except Exception:
+        log('exception dans l\'auto-complétion de /sciz event', err=True)
+        traceback.print_exc()
+        return []
+    return [app_commands.Choice(name=('%s [%s] (%s)' % (nom, age, i) if age else '%s (%s)' % (nom, i))[:100], value=str(i)) for i, nom, age in rows]
+
+@sciz_group.command(name='event', description='Derniers événements d\'un trõll ou d\'un monstre, vus par la coterie de ce salon')
+@app_commands.describe(qui='Trõlls et monstres des derniers événements de la coterie, ou tapez un nom ou un numéro',
+                       filtre='Seulement les événements qui contiennent ce texte (chaque mot), par exemple : CdM, Insulte, Baroufle',
+                       nombre='Nombre d\'événements (5 par défaut, 15 au plus)')
+@app_commands.autocomplete(qui=autocomplete_event)
+async def slash_event(interaction: discord.Interaction, qui: str, filtre: str = None, nombre: app_commands.Range[int, 1, 15] = 5):
+    await interaction.response.defer(thinking=True)
+    qui = qui.strip()
+    if not qui.isdigit():
+        rows = await run_db(db_event_choices, interaction.channel_id, qui)
+        if len(rows) != 1:
+            await interaction.followup.send('Introuvable : commencez à taper un nom ou un numéro et choisissez dans la liste.'
+                                            if not rows else 'Plusieurs correspondent : choisissez dans la liste.', ephemeral=True)
+            return
+        qui = str(rows[0][0])
+    try:
+        res = await run_db(db_events, interaction.channel_id, int(qui), nombre, filtre)
+    except Exception:
+        log('exception dans /sciz event ' + qui, err=True)
+        traceback.print_exc()
+        await interaction.followup.send('Erreur à la lecture des événements.', ephemeral=True)
+        return
+    if res is False:
+        await interaction.followup.send('Ce salon n\'est associé à aucune coterie : utilisez d\'abord /sciz register.', ephemeral=True)
+        return
+    nom, lines = res
+    titre = 'Derniers événements de %s (%s)' % (nom, qui) + (' : « %s »' % filtre.strip() if filtre and filtre.strip() else '')
+    log('command PROCESSED from discord /sciz event ' + qui)
+    vide = 'Aucun événement contenant « %s » parmi les derniers de la coterie.' % filtre.strip() if filtre and filtre.strip() else None
+    await interaction.followup.send(embed=last_events_embed(lines, titre[:256], vide))
 
 @sciz_group.command(name='ping', description='Vérifier que SCIZ répond')
 async def slash_ping(interaction: discord.Interaction):

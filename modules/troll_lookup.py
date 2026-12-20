@@ -275,14 +275,16 @@ def coterie_status(coterie, now=None):
 
 
 # BM REÇUS DEPUIS LA DERNIÈRE ACTIVATION DE DLA -------------------------------------------------------
-# Décumul (https://mountypedia.mountyhall.com/Mountyhall/Decumul) : sortilèges, potions et parchemins
-# de même nom reçus par un trõll (pas les pouvoirs de monstres) ; réduction selon le rang, arrondie à
-# l'inférieur, minimum 1.
-DECUMUL = {2: 0.33, 3: 0.60, 4: 0.75, 5: 0.85}
+# Décumul (https://mountypedia.mountyhall.com/Mountyhall/Decumul) : effets de même nom actifs en même temps,
+# pouvoirs de monstres compris. Le n-ième garde KEEP[n] % de son effet, arrondi à l'inférieur, au moins 1.
+# À chaque activation, le jeu recalcule les rangs parmi les effets encore actifs, dans l'ordre de réception :
+# quand le premier expire, les suivants remontent. Vérifié sur 295 mails de DLA (« Des effets vous font perdre
+# N PV ») : 232 exacts, les autres à quelques PV (effet d'origine retrouvé à l'arrondi près).
+DECUMUL_KEEP = {2: 67, 3: 40, 4: 25, 5: 15}
+DECUMUL_KEEP_MIN = 10
 RECUS_DAYS = 3
 # Caractéristique avec une valeur seule, sans « \\ » : dans un sort ou une potion, c'est un bonus magique
 _MAGIQUE = re.compile(r'\b((?:ATT|ESQ|DEG|REG|ARM|Armure|VUE)\s*:\s*)([+-]\d+)(?![\d\\%])')
-DECUMUL_MAX = 0.90
 _NUM = re.compile(r'([+-])(\d+)')
 
 
@@ -291,24 +293,44 @@ def _bm_key(nom):
     return re.sub(r'[^a-z0-9]', '', sg.flatten(nom or '').lower())
 
 
-def decumul(effet, rang):
-    """Effet réduit par le décumul au rang donné (1 = plein effet)."""
+def decumul(effet, rang, inverse=False):
+    """Effet réduit par le décumul au rang donné (1 = plein effet) ; inverse : effet d'origine d'un effet réduit
+    (le plus petit possible, l'arrondi a perdu le reste)."""
     if rang <= 1:
         return effet
-    r = DECUMUL.get(rang, DECUMUL_MAX)
+    k = DECUMUL_KEEP.get(rang, DECUMUL_KEEP_MIN)
 
-    def reduce(m):
+    def calcul(m):
         v = int(m.group(2))
         if v == 0:
             return m.group(0)
-        return m.group(1) + str(max(0, v - max(1, int(v * r))))
-    return _NUM.sub(reduce, effet)
+        return m.group(1) + str(-(-v * 100 // k) if inverse else max(1, v * k // 100))
+    return _NUM.sub(calcul, effet)
+
+
+def actifs_reactivation(en_cours, a_venir, recus, tour=1):
+    """BM actifs à la tour-ième activation à venir (1 = la prochaine), décumul recalculé : ceux du mail de DLA qui ont
+    encore au moins `tour` tours (effet d'origine retrouvé depuis leur rang dans ce mail), ceux à venir, puis ceux reçus depuis."""
+    rangs, actifs = {}, []
+    for b in en_cours:
+        k = _bm_key(b.get('nom'))
+        rangs[k] = rangs.get(k, 0) + 1
+        if (b.get('tours') or 0) >= tour:
+            actifs.append((b, decumul(b.get('effets') or '', rangs[k], inverse=True)))
+    actifs += [(b, b.get('effets') or '') for b in a_venir if b.get('tours') is None or b['tours'] >= tour]
+    actifs += [(b, b.get('brut') or b.get('effets') or '') for b in recus if (b.get('tours') or 0) >= tour]
+    rangs, out = {}, []
+    for b, brut in actifs:
+        k = _bm_key(b.get('nom'))
+        rangs[k] = rangs.get(k, 0) + 1
+        out.append(dict(b, effets=decumul(brut, rangs[k])))
+    return out
 
 
 def _add_received_bms(session, rows, owners):
     """Ajoute à chaque ligne 'recus' : effets (avec une durée) des combats, sorts et potions dont le
     trõll est la cible, vus par les membres qui partagent leurs événements, depuis sa dernière
-    activation de DLA ; décumul appliqué aux effets venant d'un trõll (sorts, potions, parchemins)."""
+    activation de DLA ; décumul appliqué selon leur rang à la réception ('brut' : l'effet d'origine)."""
     for r in rows:
         r['recus'] = []
     # Seulement les membres dont la dernière activation est récente (un trõll inactif n'a rien reçu d'utile)
@@ -335,13 +357,12 @@ def _add_received_bms(session, rows, owners):
         seen.add(key)
         nom = (f.type or '').strip()
         effet = re.sub(r'\s*\|\s*(Effet de zone|Effet immédiat[^|]*|Durée\s*:[^|]*)', '', f.capa_effet).strip(' |')
-        rang = 1
         if f.att_id is not None and not Being.is_mob(f.att_id):
             effet = _MAGIQUE.sub(lambda m: m.group(1) + '+0\\' + m.group(2), effet)
-            bms = r.get('bms') or {}
-            same = [b for b in (bms.get('en_cours') or []) + (bms.get('a_venir') or []) if _bm_key(b.get('nom')) == _bm_key(nom)]
-            rang = 1 + len(same) + sum(1 for x in r['recus'] if _bm_key(x['nom']) == _bm_key(nom))
-        r['recus'].append({'nom': nom, 'effets': decumul(effet, rang), 'tours': f.capa_tour, 'rang': rang, 'time': f.time})
+        bms = r.get('bms') or {}
+        same = [b for b in (bms.get('en_cours') or []) + (bms.get('a_venir') or []) if _bm_key(b.get('nom')) == _bm_key(nom)]
+        rang = 1 + len(same) + sum(1 for x in r['recus'] if _bm_key(x['nom']) == _bm_key(nom))
+        r['recus'].append({'nom': nom, 'effets': decumul(effet, rang), 'brut': effet, 'tours': f.capa_tour, 'rang': rang, 'time': f.time})
 
 
 # TOTAUX DES BM ------------------------------------------------------------------------------------
@@ -410,13 +431,24 @@ def bm_sum(bms, malus_only=False):
 def bm_totals(row, malus_only=False):
     """(totaux actuels, totaux à la prochaine activation) des BM d'un membre de la coterie :
     BM en cours de son dernier mail de DLA, plus ceux reçus depuis (décumul appliqué) ; à la
-    prochaine activation, les BM à 0 tour tombent et les BM non encore actifs commencent."""
+    prochaine activation, les BM à 0 tour tombent, les BM non encore actifs commencent et le décumul est recalculé."""
     bms = row.get('bms') or {}
     en_cours, a_venir, recus = bms.get('en_cours') or [], bms.get('a_venir') or [], row.get('recus') or []
     now = bm_sum(en_cours + recus, malus_only)
-    nxt = bm_sum([b for b in en_cours if (b.get('tours') or 0) >= 1] + a_venir
-                 + [b for b in recus if (b.get('tours') or 0) >= 2], malus_only)
+    nxt = bm_sum(actifs_reactivation(en_cours, a_venir, recus), malus_only)
     return now, nxt
+
+
+def reg_pv_tours(row, n=5):
+    """[(bonus de REG, PV, malus de REG, perte de PV)] aux n prochaines activations, décumul recalculé à chacune :
+    équipement et BM pour la REG, BM pour les PV ; les malus seuls (BM défavorables) à part"""
+    bms = row.get('bms') or {}
+    out = []
+    for tour in range(1, n + 1):
+        actifs = actifs_reactivation(bms.get('en_cours') or [], bms.get('a_venir') or [], row.get('recus') or [], tour)
+        t, m = bm_sum(actifs), bm_sum(actifs, malus_only=True)
+        out.append(((row.get('reg_bonus') or 0) + bm_valeur(t, 'REG'), bm_valeur(t, 'PV'), bm_valeur(m, 'REG'), bm_valeur(m, 'PV')))
+    return out
 
 
 def bm_valeur(totaux, label):
@@ -425,8 +457,8 @@ def bm_valeur(totaux, label):
                if l == label and re.fullmatch(r'[+-]\d+(?:\\[+-]\d+)?', v))
 
 
-# /sciz coterie status : malus nets, bonus et malus de l'équipement et des BM compensés
-STATUS_CACHE = ('Fatigue', 'Concentration', 'PV', 'REG', 'PVMAX')   # déjà affichés (FAT, CONC) ou dans /sciz coterie pv
+# /sciz status : malus nets, bonus et malus de l'équipement et des BM compensés
+STATUS_CACHE = ('Fatigue', 'Concentration', 'PV', 'REG', 'PVMAX')   # déjà affichés (FAT, CONC) ou dans /sciz pv
 EQUIP_COLS = {'ATT': 'att', 'ESQ': 'esq', 'DEG': 'deg', 'VUE': 'vue', 'ARM': 'arm'}   # RM, MM : en points dans le profil, en % dans les BM
 
 
@@ -503,5 +535,16 @@ if __name__ == '__main__':   # python3 -m modules.troll_lookup
     assert d == {'ATT': [-70, '', {}], 'DEG': [4, '', {'D3': -20}], 'ESQ': [-24, '', {}], 'RM': [-16, '%', {}], 'TOUR': [90, ' min', {}]}, d
     assert malus_texte(d) == 'ATT -70 ESQ -24 DEG -20%D3 RM -16% TOUR +90 min', malus_texte(d)
     assert malus_texte({'ATT': [12, '', {}], 'TOUR': [-30, ' min', {}]}) == ''   # bonus seuls : rien
+    # Guldur, 20/12 : six Mortifications de monstres reçues, le jeu en retire 40 PV et non 102
+    assert [decumul('PV : -%d' % v, i + 1) for i, v in enumerate((19, 16, 10, 11, 28, 18))] == ['PV : -19', 'PV : -10', 'PV : -4', 'PV : -2', 'PV : -4', 'PV : -1']
+    assert decumul('PV : -5', 3, inverse=True) == 'PV : -13' and decumul('ATT : +0\\-10', 2, inverse=True) == 'ATT : +0\\-15'
+    # Une Mortification de -13 réduite à -5 au 3e rang repasse à -13 quand les deux premières expirent ; une reçue depuis suit
+    m = lambda e, t: {'nom': 'Mortification', 'effets': e, 'tours': t}
+    a = actifs_reactivation([m('PV : -15', 0), m('PV : -11', 0), m('PV : -5', 1)], [], [dict(m('PV : -17', 2), brut='PV : -17')])
+    assert [x['effets'] for x in a] == ['PV : -13', 'PV : -11'], a
+    # Au tour d'après, seule reste la reçue (2 tours) : elle repasse au 1er rang
+    a = actifs_reactivation([m('PV : -15', 0), m('PV : -11', 0), m('PV : -5', 1)], [], [dict(m('PV : -17', 2), brut='PV : -17')], 2)
+    assert [x['effets'] for x in a] == ['PV : -17'], a
+    assert [x['effets'] for x in actifs_reactivation([m('PV : -30', 2)], [], [], 3)] == []
     assert bm_valeur([('REG', '+0\\-2'), ('PV', '-36'), ('DEG', '+2 +20%D3')], 'REG') == -2 and bm_valeur([('PV', '-4 D3')], 'PV') == 0
     print('OK')

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 #coding: utf-8
 #
-# Monstres connus d'une coterie : derniers rencontrés, recherche (auto-complétion) et fiche.
+# Monstres connus d'une coterie : derniers rencontrés, recherche (auto-complétion) et fiche ;
+# trõlls et monstres des derniers événements (/sciz event).
 # Comme pour les trõlls (troll_lookup), on lit les lignes des membres qui partagent :
 # - caractéristiques (CdM), blessure, capacité, aggro : membres qui partagent leurs événements ;
 # - position : membres qui partagent leur vue ou leurs événements, vue par un membre de la coterie.
@@ -40,6 +41,30 @@ def recent_mobs(coterie, limit=25, days=10):
                  where e.owner_id = any(:m) and e.time > now() - make_interval(days => :d)) x
              group by x.mob_id order by t desc limit :l) r
         join sciz.being_mob m on m.id = r.mob_id join sciz.being g on g.id = m.id order by r.t desc"""),
+        {'m': list(events), 'd': days, 'l': limit}).fetchall()
+    return [tuple(r) for r in rows]
+
+
+def recent_beings(coterie, limit=25, days=10):
+    """Trõlls et monstres des événements récents des membres (l'autre camp d'un combat, CdM, AA), du plus récent
+    au plus ancien : [(id, nom, âge ou None)]."""
+    events, _ = _members(coterie)
+    if not events:
+        return []
+    rows = sg.db.session.execute(sql_text("""
+        select g.id, g.nom, m.age from (
+            select x.bid, max(x.time) t from (
+                select case when b.att_id = e.owner_id then b.def_id else b.att_id end bid, e.time
+                  from sciz.event e join sciz.event_battle b on b.id = e.id
+                 where e.owner_id = any(:m) and e.time > now() - make_interval(days => :d)
+                union all
+                select c.mob_id, e.time from sciz.event e join sciz.event_cdm c on c.id = e.id
+                 where e.owner_id = any(:m) and e.time > now() - make_interval(days => :d)
+                union all
+                select a.troll_id, e.time from sciz.event e join sciz.event_aa a on a.id = e.id
+                 where e.owner_id = any(:m) and e.time > now() - make_interval(days => :d)) x
+             where x.bid is not null group by x.bid order by t desc limit :l) r
+        join sciz.being g on g.id = r.bid left join sciz.being_mob m on m.id = r.bid where g.nom is not null order by r.t desc"""),
         {'m': list(events), 'd': days, 'l': limit}).fetchall()
     return [tuple(r) for r in rows]
 

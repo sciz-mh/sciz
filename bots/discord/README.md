@@ -43,20 +43,26 @@ elles peuvent mettre jusqu'à une heure à apparaître sur tous les serveurs) :
     foi, même face à une AA plus récente ;
   - sinon, la dernière AA faite sur lui par un membre qui partage ses événements ;
   - position : la plus récente vue par un membre qui partage sa vue, depuis le début de son partage.
-- `/sciz coterie dla|pv|status` : état des membres qui partagent leur profil. Les DLA dépassées
-  depuis plus d'un tour et les profils trop anciens sont seulement nommés en bas.
-  - `dla` : qui peut jouer. PA jouables (« PA 4+6 » si la DLA est passée : PA restants plus les 6
+- `/sciz dla`, `/sciz pv`, `/sciz status` : état des membres qui partagent leur profil. Les DLA
+  dépassées depuis plus d'un tour et les profils trop anciens sont seulement nommés en bas.
+  - `/sciz dla` : qui peut jouer. PA jouables (« PA 4+6 » si la DLA est passée : PA restants plus les 6
     de l'activation), DLA et suivante estimée ; du plus grand nombre de PA jouables au plus petit,
     puis par DLA.
-  - `pv` : PV actuels et total, régénération (« REG 10D3 +5 » : dés, plus les bonus de l'équipement
+  - `/sciz pv` : PV actuels et total, régénération (« REG 10D3 +5 » : dés, plus les bonus de l'équipement
     et des BM), perte de PV due aux BM, et PV estimés à la réactivation (pire et meilleur cas). Seuls
-    comptent les BM qui ont encore au moins 1 tour. Les PV au-delà du maximum (soin) amortissent les
+    comptent les BM qui ont encore au moins 1 tour, avec le décumul recalculé (pouvoirs de monstres compris). Les PV au-delà du maximum (soin) amortissent les
     pertes, puis sont ramenés au maximum. Pastille verte, jaune, orange sous 50 %, rouge sous 25 %,
-    noire si le pire cas tue. Les membres au maximum, qui le restent après la réactivation, sont
-    regroupés sous « Full ».
-  - `status` : état (invisible, en course…), concentration, fatigue, puis malus nets : bonus et malus
+    noire si le pire cas tue. Puis, s'il y a une perte de PV ou un malus de REG, les 5 réactivations
+    suivantes, décumul recalculé, seulement si elles font perdre des PV (« T+2 PV -58 ») ou si la
+    régénération estimée y serait négative (« T+3 REG 5D3 -14 »), et seulement ce qui est en cause. Les membres au maximum, qui le restent après la réactivation et ne perdront pas
+    de PV ensuite, sont regroupés sous « Full ».
+  - `/sciz status` : état (invisible, en course…), concentration, fatigue, puis malus nets : bonus et malus
     de l'équipement et des BM compensés, caractéristique par caractéristique (RM et MM : BM seuls),
     malus en dés compris ; « → » ceux du prochain tour, s'il en reste et qu'ils changent.
+- `/sciz event qui: [filtre:] [nombre:]` : derniers événements d'un trõll ou d'un monstre, vus par
+  la coterie du salon (mêmes règles que les notifications, 90 derniers jours). Auto-complétion par
+  nom ou numéro, en commençant par les trõlls et monstres des derniers événements de la coterie.
+  5 événements par défaut, 15 au plus ; `filtre` ne garde que ceux qui contiennent chacun de ses mots.
 - `/sciz ping` : test.
 
 Le lien d'invitation doit inclure le scope `applications.commands` :
