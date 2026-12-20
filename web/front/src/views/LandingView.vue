@@ -10,11 +10,11 @@
 
     <section class="hero">
       <img :src="logo" alt="Logo SCIZ : une chauve-souris" class="hero-logo">
-      <h1 class="hero-title">Les chauves-souris de vos trõlls,<br class="d-none d-sm-inline"> rassemblées et partagées.</h1>
+      <h1 class="hero-title">Les chauves-souris de vos trõlls,<br class="d-none d-sm-inline"> rassemblées, partagées, cartographiées.</h1>
       <p class="hero-text">
         <strong>SCIZ</strong>, le <em>Système de Chauve-souris Interdimensionnel pour Zhumains</em>, collecte les notifications
         envoyées par <a href="https://www.mountyhall.com/" target="_blank" rel="noopener">MountyHall</a> à chaque trõll,
-        les conserve et les partage avec votre groupe de chasse.
+        les conserve et les partage avec votre groupe de chasse, puis place sur une carte du Hall tout ce que vos trõlls ont vu.
       </p>
 
       <v-alert v-if="errorMessage" type="error" variant="tonal" class="hero-alert text-left" :text="errorMessage" closable />
@@ -55,7 +55,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { mdiLogin, mdiEmailFastOutline, mdiAccountGroupOutline, mdiBookOpenPageVariantOutline } from '@mdi/js'
+import { mdiLogin, mdiEmailFastOutline, mdiAccountGroupOutline, mdiBookOpenPageVariantOutline, mdiMapOutline } from '@mdi/js'
 import { image } from '../lib/images'
 import ThemeToggle from '../components/ThemeToggle.vue'
 import AppFooter from '../components/AppFooter.vue'
@@ -79,6 +79,7 @@ const errorMessage = computed(() => {
 const features = [
   { icon: mdiEmailFastOutline, title: 'Tout est rassemblé', text: 'Combats, CdM, analyses, trésors, portails… chaque notification reçue par votre trõll est lue, classée et conservée.' },
   { icon: mdiAccountGroupOutline, title: 'Partagé en coterie', text: 'Créez des coteries pour votre groupe de chasse et choisissez ce que vous partagez : événements, profil, vue.' },
+  { icon: mdiMapOutline, title: 'Une carte du Hall', text: 'Trõlls, monstres, trésors, lieux et pièges vus par la coterie, profondeur par profondeur : recherche, trajets en évitant les trous, diplomatie et zones annotées.' },
   { icon: mdiBookOpenPageVariantOutline, title: 'Un bestiaire commun', text: 'Toutes les connaissances des monstres partagées par la communauté, consolidées monstre par monstre.' },
 ]
 
@@ -115,17 +116,18 @@ const integrations = [
 }
 .hero-logo { width: min(260px, 60vw); filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.12)); }
 .hero-title {
-  font-size: clamp(1.7rem, 4.4vw, 2.7rem);
+  font-size: clamp(1.7rem, 4.4vw, 2.5rem);
   line-height: 1.15;
   font-weight: 800;
   letter-spacing: -0.02em;
   margin: 24px 0 16px;
+  text-wrap: balance;
 }
 .hero-text { font-size: 1.08rem; line-height: 1.6; opacity: 0.85; }
 .hero-alert { max-width: 560px; margin: 24px auto 0; }
 .features {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 20px;
   max-width: 1040px;
   width: 100%;
