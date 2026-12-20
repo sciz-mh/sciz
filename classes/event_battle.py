@@ -954,6 +954,14 @@ class battleEvent(Event):
             return 'tombe.svg'   # le trõll du destinataire est mort
         if self.mort or any(c['mort'] for c in self.cibles):
             return 'skull.svg'
+        return self.icon_action()
+
+    def icons(self):
+        """Pour Discord : une cible tuée garde l'icône de l'action, suivie du crâne."""
+        i = self.icon()
+        return [self.icon_action(), i] if i == 'skull.svg' else [i]
+
+    def icon_action(self):
         if 'Accélération' in self.type:
             return 'heart.svg'
         if 'Hurlement' in self.type:

@@ -357,6 +357,11 @@ class Requester:
         return check
 
     def bestiaire(self, name, age):
+        pm, n, unique = self.bestiaire_mob(name, age)
+        return sg.no.stringify(pm, None, None) + '\nBasé sur %s CDM de %s monstre%s' % (n, unique, 's' if unique > 1 else '',)
+
+    def bestiaire_mob(self, name, age):
+        """(MobPrivate consolidé, nombre de CdM, nombre de monstres) pour ce nom et cet âge"""
         # Get all the related CdM
         res = sg.db.session.query(cdmEvent) \
             .filter(cdmEvent.mob_nom == name, cdmEvent.mob_age == age) \
@@ -412,5 +417,5 @@ class Requester:
                 setattr(pm, attr_min, min(list_attr_min))
             if len(list_attr_max) > 0:
                 setattr(pm, attr_max, max(list_attr_max))
-        return sg.no.stringify(pm, None, None) + '\nBasé sur %s CDM de %s monstre%s' % (len(res), len(unique), 's' if len(unique) > 1 else '',)
+        return pm, len(res), len(unique)
 

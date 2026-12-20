@@ -180,6 +180,9 @@ class Event(sg.sqlalchemybase):
     def icon(self):
         return 'sciz-logo-quarter.png'
 
+    def icons(self):
+        return [self.icon()]
+
 
 # SQLALCHEMY LISTENERS (same listener types executed in order)
 @event.listens_for(Event, 'before_insert', propagate=True)

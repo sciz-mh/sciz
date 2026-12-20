@@ -13,6 +13,7 @@ from modules.notifier import Notifier
 import modules.troll_lookup as troll_lookup
 import modules.mob_lookup as mob_lookup
 import modules.calendrier as calendrier
+import modules.recap as recap
 from classes.coterie import Coterie
 from classes.coterie_hook import Hook
 from classes.event import Event
@@ -22,6 +23,8 @@ from classes.event_battle import battleEvent
 from classes.event_tresor import tresorEvent
 from classes.being import Being
 from classes.being_mob import Mob
+from classes.being_mob_private import MobPrivate
+from classes.being_troll_private import TrollPrivate
 from classes.being_mob_meta import MetaMob
 from sqlalchemy import sql, asc, or_
 import jwt
@@ -182,7 +185,7 @@ def emoji_name(icon):
 
 def notif_payload(event, text):
     """Carte colorée selon le type d'événement ; CdM et AA en fiche."""
-    md = (EMOJIS.get(emoji_name(event.icon()), '') + ' ' + notif_markdown(event, text)).lstrip()
+    md = (''.join(EMOJIS.get(emoji_name(i), '') for i in event.icons()) + ' ' + notif_markdown(event, text)).lstrip()
     if isinstance(event, (cdmEvent, aaEvent)):
         return {'embed': fiche_embed(md.split('\n', 1)[0], text)}
     if isinstance(event, battleEvent):
@@ -299,12 +302,8 @@ def db_troll_fiche(channel_id, troll_id):
 LAST_EVENTS_DAYS = 90
 FILTRE_LOT, FILTRE_MAX = 300, 3000   # /sciz event avec un filtre de texte : candidats lus par paquet, et en tout
 
-def db_last_events(channel_id, being_id, n, filtre=None):
-    """Les n derniers événements (Markdown, du plus récent au plus ancien) où figure ce trõll ou ce monstre,
-    sur LAST_EVENTS_DAYS jours ; avec un filtre, seulement ceux dont le texte contient chacun de ses mots. Mêmes règles que les notifications : membres qui diffusent vers les
-    intégrations, filtres de partage appliqués."""
-    s = sg.db.session
-    since = datetime.datetime.now() - datetime.timedelta(days=LAST_EVENTS_DAYS)
+def being_events_sql(being_id):
+    """Événements des membres (:o) depuis :t où figure ce trõll ou ce monstre (:b), du plus récent au plus ancien (:n, :d)."""
     # « m » : événements récents des membres, lus dans le seul index event_owner_time. Lire chaque événement
     # du trõll dans la table event (12 Go) prenait jusqu'à 10 s.
     mob = Being.is_mob(being_id)
@@ -313,8 +312,83 @@ def db_last_events(channel_id, being_id, n, filtre=None):
     query = ' union '.join('select m.id, m.time from %s x join m on m.id = x.id where x.%s = :b' % z for z in src)
     if not mob:
         query += ' union select id, time from m where owner_id = :b'
-    query = ('with m as materialized (select id, time, owner_id from event where owner_id = any(:o) and time >= :t) '
-             'select id, time from (' + query + ') q order by time desc limit :n offset :d')
+    return ('with m as materialized (select id, time, owner_id from event where owner_id = any(:o) and time >= :t) '
+            'select id, time from (' + query + ') q order by time desc limit :n offset :d')
+
+RECAP_MAX = 400   # événements lus au plus pour /sciz recap
+
+def db_recap(channel_id, being_id):
+    """Bilan des PV pour /sciz recap (dict), None si personne de la coterie ne le connaît ; False sans coterie."""
+    s = sg.db.session
+    hooks = [h for h in s.query(Hook).filter(Hook.channel_id == str(channel_id), Hook.type == HOOK_TYPE).order_by(Hook.id).all() if h.coterie is not None]
+    if not hooks:
+        return False
+    being = s.get(Being, being_id)
+    if being is None:
+        return None
+    now = datetime.datetime.now()
+    debut = now - datetime.timedelta(days=recap.JOURS)
+    mob = Being.is_mob(being_id)
+    for hook in hooks:
+        coterie = hook.coterie
+        members = coterie.members_list_sharing(None, None, True, True)
+        if not members:
+            continue
+        partages = {p.user_id: p for p in coterie.partages_actifs or []}
+        ids = [r[0] for r in s.execute(sql.text(being_events_sql(being_id)), {'b': being_id, 'o': members, 't': debut, 'n': RECAP_MAX, 'd': 0})]
+        events = []
+        for e in s.query(Event).filter(Event.id.in_(ids)).all() if ids else []:
+            text = sg.no.stringify(e, sg.no.format_for(HOOK_TYPE), regroupe=not e.ligne_seule(being_id))
+            if text and text.strip() and not coterie.masque(e, text, hook.id, partages=partages, being_id=being_id):
+                events.append(e)
+        # Un même coup arrive dans le mail de chaque membre impliqué : une seule fois, de préférence celui de la cible (PV exacts)
+        uniques = {}
+        for e in sorted(events, key=lambda e: e.owner_id != being_id):
+            uniques.setdefault((e.time, type(e).__name__, (getattr(e, 'type', None) or '').strip(), recap.sans_article(getattr(e, 'att_nom', None)), getattr(e, 'def_id', None)), e)
+        events = sorted(uniques.values(), key=lambda e: (e.time, e.id))
+        events_m, vue = mob_lookup._members(coterie)
+        r = {'nom': being.nom_complet if mob else '%s (%d)' % (being.nom, being_id), 'lien': being.link, 'pv_max': None, 'reg': None, 'tour': None, 'membre': None}
+        if mob:
+            f = mob_lookup.mob_fiche(coterie, being_id) or {}
+            r['pv_max'], r['reg'], r['tour'] = (recap.paire(f.get(k)) for k in ('pdv', 'reg', 'tour'))
+            if r['pv_max'] is None or r['reg'] is None or r['tour'] is None:   # sans CdM de la coterie : bestiaire (même nom et même âge)
+                pm, n, _ = sg.req.bestiaire_mob(being.nom, being.age)
+                if n:
+                    r['bestiaire'] = True
+                    for k, a in (('pv_max', 'pdv'), ('reg', 'reg'), ('tour', 'tour')):
+                        r[k] = r[k] or recap.paire((getattr(pm, a + '_min'), getattr(pm, a + '_max')))
+            rows = s.query(MobPrivate.last_seen_at, MobPrivate.pos_x, MobPrivate.pos_y, MobPrivate.pos_n).filter(
+                MobPrivate.mob_id == being_id, MobPrivate.viewer_id.in_(vue), MobPrivate.last_seen_by == MobPrivate.viewer_id,
+                MobPrivate.last_seen_at >= debut, MobPrivate.pos_x != None).all() if vue else []
+        else:
+            statut = next((x for x in troll_lookup.coterie_status(coterie)[0] if x['id'] == being_id), None)
+            if statut is not None:
+                lignes, _ = pv_lines([statut], now)
+                r['membre'] = lignes[0] if lignes else '**PV** %s/%s, au maximum' % (statut['pdv'], statut['pdv_max'])
+                if statut['pdv_max']:
+                    r['pv_max'] = (statut['pdv_max'], statut['pdv_max'])
+            aa = None if statut is not None else next((e for e in reversed(events) if isinstance(e, aaEvent) and e.troll_id == being_id), None)
+            if aa is not None:
+                r['pv_max'], r['reg'] = recap.paire((aa.base_pdv_min, aa.base_pdv_max)), recap.paire((aa.base_reg_min, aa.base_reg_max))
+            r['tour'] = None if statut is not None else recap.TOUR_TROLL
+            rows = s.query(TrollPrivate.last_seen_at, TrollPrivate.pos_x, TrollPrivate.pos_y, TrollPrivate.pos_n).filter(
+                TrollPrivate.troll_id == being_id, TrollPrivate.viewer_id.in_(vue), TrollPrivate.last_seen_by == TrollPrivate.viewer_id,
+                TrollPrivate.last_seen_at >= debut, TrollPrivate.pos_x != None).all() if vue else []
+        fs = recap.faits(being_id, events, [(t, (x, y, n)) for t, x, y, n in rows], debut)
+        if not fs and r['membre'] is None:
+            continue
+        r['lignes'], r['etat'] = recap.estime(fs, r['pv_max'], r['reg'], r['tour'], now)
+        r['mort'] = getattr(being, 'mort', False)
+        return r
+    return None
+
+def db_last_events(channel_id, being_id, n, filtre=None):
+    """Les n derniers événements (Markdown, du plus récent au plus ancien) où figure ce trõll ou ce monstre,
+    sur LAST_EVENTS_DAYS jours ; avec un filtre, seulement ceux dont le texte contient chacun de ses mots. Mêmes règles que les notifications : membres qui diffusent vers les
+    intégrations, filtres de partage appliqués."""
+    s = sg.db.session
+    since = datetime.datetime.now() - datetime.timedelta(days=LAST_EVENTS_DAYS)
+    query = being_events_sql(being_id)
     mots = [w for w in (sg.flatten(p) for p in re.split(r'\W+', filtre or '')) if w]
     found = {}
     hooks = s.query(Hook).filter(Hook.channel_id == str(channel_id), Hook.type == HOOK_TYPE).order_by(Hook.id).all()
@@ -399,7 +473,7 @@ def db_events(channel_id, being_id, n, filtre):
     return (being.nom if being is not None and being.nom else 'n° %d' % being_id), db_last_events(channel_id, being_id, n, filtre)
 
 def db_mob_choices(channel_id, text):
-    """Propositions pour /sciz monstre : derniers monstres de la coterie si rien n'est tapé, sinon recherche."""
+    """Propositions pour /sciz mob : derniers monstres de la coterie si rien n'est tapé, sinon recherche."""
     coteries = db_channel_coteries(channel_id)
     if not coteries:
         return []
@@ -1087,7 +1161,7 @@ async def autocomplete_mob(interaction: discord.Interaction, current: str):
     return [app_commands.Choice(name=('%s [%s] (%s)' % (nom, age, mid) if age else '%s (%s)' % (nom, mid))[:100], value=str(mid))
             for mid, nom, age in rows]
 
-@sciz_group.command(name='monstre', description='Fiche d\'un monstre, d\'après ce que sait la coterie de ce salon')
+@sciz_group.command(name='mob', description='Fiche d\'un monstre, d\'après ce que sait la coterie de ce salon')
 @app_commands.describe(monstre='Derniers monstres de la coterie, ou tapez un nom ou un numéro',
                        evenements='Nombre de derniers événements affichés (5 par défaut, 0 pour aucun, 25 au plus)')
 @app_commands.autocomplete(monstre=autocomplete_mob)
@@ -1114,7 +1188,7 @@ async def slash_monstre(interaction: discord.Interaction, monstre: str, evenemen
     if f is None:
         await interaction.followup.send('Aucune donnée de coterie pour ce monstre (' + monstre + ').', ephemeral=True)
         return
-    log('command PROCESSED from discord /sciz monstre ' + monstre)
+    log('command PROCESSED from discord /sciz mob ' + monstre)
     await send_fiche(interaction, mob_embed(f), int(monstre), evenements)
 
 def _pv_mark(pdv, pdv_max):
@@ -1312,6 +1386,71 @@ async def slash_event(interaction: discord.Interaction, qui: str, filtre: str = 
     log('command PROCESSED from discord /sciz event ' + qui)
     vide = 'Aucun événement contenant « %s » parmi les derniers de la coterie.' % filtre.strip() if filtre and filtre.strip() else None
     await interaction.followup.send(embed=last_events_embed(lines, titre[:256], vide))
+
+def _h(t, now=None):
+    now = now or datetime.datetime.now()
+    return t.strftime('%Hh%M' if t.date() == now.date() else '%d/%m %Hh%M')
+
+def recap_embed(r):
+    """Carte de /sciz recap : PV restants d'abord, prochaine réactivation, puis les faits depuis la première blessure."""
+    e, out, now = r['etat'], [], datetime.datetime.now()
+    abr = (sg.format or {}).get(sg.CONF_FORMAT_ABREVIATIONS) or {}
+    m = r['pv_max'] if r['pv_max'] and None not in r['pv_max'] else None
+    if e['mort'] or r['mort']:
+        out.append('💀 **Mort**' + (' le %s (%s)' % (_h(e['mort']['t'], now), sg.no.abbreviate(e['mort']['texte'].split(' : ')[0], abr)) if e['mort'] else ''))
+    elif r['membre']:
+        out.append(r['membre'])
+    elif e['lo'] is not None:
+        rng = lambda a, b: str(a) if a == b else '%d-%d' % (a, b)
+        out.append('**%s**%s PV' % (rng(e['lo'], e['hi']), '/' + rng(*m) if m else '') + (' (%s%%)' % rng(100 * e['lo'] // m[1], min(100, -(-100 * e['hi'] // m[0])) if m[0] else 100) if m else ''))
+        if e.get('prochaine'):
+            p0, p1 = e['prochaine']
+            out.append('DLA %s | Prochaine %s-%s (%s)' % (_h(e['derniere'], now), _h(p0, now), _h(p1, now), rng(*r['tour']) + 'h'))
+            if e.get('gain') and r['reg']:
+                a, b = e['gain']
+                apres = (e['lo'] + a, min(e['hi'] + b, m[1]) if m else e['hi'] + b)
+                out.append('Réactivation : %s PV (+%s PV%s)' % (rng(*apres), rng(a, b), ', REG -%d' % e['malus'] if e['malus'] else ''))
+    else:
+        out.append('PV restants inconnus : ni PV max, ni CdM ou AA.')
+    lignes = ['`%s` %s' % (_h(t, now), sg.no.abbreviate(texte, abr)) for t, texte in reversed(r['lignes'])]   # les plus récents en haut
+    corps = []
+    for l in lignes:
+        if sum(len(x) + 1 for x in corps) + len(l) > 3300:
+            break
+        corps.append(l)
+    if len(corps) < len(lignes):
+        corps.append('… %d plus ancien(s)' % (len(lignes) - len(corps)))
+    return discord.Embed(title=('Recap : ' + r['nom'])[:256], url=r['lien'] or None,
+                         description='\n'.join(out + ([''] + corps if corps else [])), colour=COLOR_FICHE)
+
+@sciz_group.command(name='recap', description='Bilan des PV d\'un trõll ou d\'un monstre, d\'après les événements de la coterie de ce salon')
+@app_commands.describe(qui='Trõlls et monstres des derniers événements de la coterie, ou tapez un nom ou un numéro')
+@app_commands.autocomplete(qui=autocomplete_event)
+async def slash_recap(interaction: discord.Interaction, qui: str):
+    await interaction.response.defer(thinking=True)
+    qui = qui.strip()
+    if not qui.isdigit():
+        rows = await run_db(db_event_choices, interaction.channel_id, qui)
+        if len(rows) != 1:
+            await interaction.followup.send('Introuvable : commencez à taper un nom ou un numéro et choisissez dans la liste.'
+                                            if not rows else 'Plusieurs correspondent : choisissez dans la liste.', ephemeral=True)
+            return
+        qui = str(rows[0][0])
+    try:
+        r = await run_db(db_recap, interaction.channel_id, int(qui))
+    except Exception:
+        log('exception dans /sciz recap ' + qui, err=True)
+        traceback.print_exc()
+        await interaction.followup.send('Erreur à la lecture des événements.', ephemeral=True)
+        return
+    if r is False:
+        await interaction.followup.send('Ce salon n\'est associé à aucune coterie : utilisez d\'abord /sciz register.', ephemeral=True)
+        return
+    if r is None:
+        await interaction.followup.send('Rien de connu par la coterie sur %s ces %d derniers jours.' % (qui, recap.JOURS), ephemeral=True)
+        return
+    log('command PROCESSED from discord /sciz recap ' + qui)
+    await interaction.followup.send(embed=recap_embed(r))
 
 @sciz_group.command(name='ping', description='Vérifier que SCIZ répond')
 async def slash_ping(interaction: discord.Interaction):

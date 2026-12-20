@@ -65,6 +65,13 @@ elles peuvent mettre jusqu'à une heure à apparaître sur tous les serveurs) :
   - `/sciz status` : état (invisible, en course…), concentration, fatigue, puis malus nets : bonus et malus
     de l'équipement et des BM compensés, caractéristique par caractéristique (RM et MM : BM seuls),
     malus en dés compris ; « → » ceux du prochain tour, s'il en reste et qu'ils changent.
+- `/sciz mob monstre: [evenements:]` : fiche d'un monstre d'après ce que sait la coterie du salon.
+- `/sciz recap qui:` : PV restants estimés d'un trõll ou d'un monstre (`modules/recap.py`), sur 7 jours d'événements
+  de la coterie : frappes et soins des membres, CdM et AA pour recaler (blessure ±5 %), régénération (D3 de la CdM ou
+  de l'AA, moins les malus de REG des mails, jamais négative) à chaque activation. Activation : un déplacement vu ou une
+  action de la cible sur un membre, au moins une durée de tour minimale après la précédente (12 h pour un trõll hors
+  coterie). Seules ces réactivations sont listées, pas les actions de la cible. Trõll membre qui partage son profil :
+  sa ligne de `/sciz pv`. Frappes hors coterie inconnues.
 - `/sciz event qui: [filtre:] [nombre:]` : derniers événements d'un trõll ou d'un monstre, vus par
   la coterie du salon (mêmes règles que les notifications, 90 derniers jours). Auto-complétion par
   nom ou numéro, en commençant par les trõlls et monstres des derniers événements de la coterie.
