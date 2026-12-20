@@ -35,6 +35,9 @@ def _norm(s, casse, accents):
         s = ''.join(c for c in unicodedata.normalize('NFD', s) if unicodedata.category(c) != 'Mn')
     return s if casse else s.casefold()
 
+MESSAGES = ('calendrier',)   # types de messages automatiques de SCIZ
+
+
 def filtre_masque(filtres, event, texte, cible):
     """Vrai si ces filtres masquent l'événement pour cette cible. Sans « cibles », ils s'appliquent partout."""
     if not filtres:
@@ -72,6 +75,8 @@ class Coterie(sg.sqlalchemybase):
     filtres = Column(JSONB)
     # Catégories de la diplomatie, si la coterie les a changées : [{'cle', 'label', 'couleur'}] (voir modules/diplomatie.py)
     diplo_statuts = Column(JSONB)
+    # Messages automatiques de SCIZ, par type ({"calendrier": false} pour en couper un) ; absent = activé
+    messages = Column(JSONB)
 
     # Associations
     if 'iscord' in sys.argv[0]:
@@ -151,6 +156,9 @@ class Coterie(sg.sqlalchemybase):
     def has_partage(self, user_id, admin=False):
         return any(p.user_id == user_id and (not admin or p.admin) for p in self.partages_actifs)
 
+    def message_actif(self, cle):
+        return (self.messages or {}).get(cle, True) is not False
+
     def has_pending_partage(self, user_id):
         return any(p.user_id == user_id for p in self.partages_invitations)
 
@@ -165,6 +173,11 @@ class Coterie(sg.sqlalchemybase):
             self.nom = self.nom.strip()
             if 'filtres' in kwargs and self.grouped:
                 self.filtres = kwargs.get('filtres')
+            if 'messages' in kwargs:
+                m = kwargs.get('messages')
+                if not isinstance(m, dict) or any(k not in MESSAGES or not isinstance(v, bool) for k, v in m.items()):
+                    raise ValueError('Réglage des messages invalide')
+                self.messages = m
         if 'partages' in kwargs and not self.grouped:
             # Coterie privée : seul le filtre des intégrations de son propriétaire se règle
             for user in kwargs['partages']['admins'] + kwargs['partages']['users']:

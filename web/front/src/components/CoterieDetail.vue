@@ -51,6 +51,7 @@
         </v-tab>
         <v-tab value="integrations">Intégrations</v-tab>
         <v-tab v-if="showFiltersTab" value="filtres">Filtres</v-tab>
+        <v-tab v-if="isAdmin" value="messages">Messages SCIZ</v-tab>
       </v-tabs>
 
       <v-window v-model="tab" class="overflow-visible">
@@ -248,6 +249,19 @@
             @update:model-value="saveMineFilters"
           />
         </v-window-item>
+
+        <!-- Messages automatiques -->
+        <v-window-item v-if="isAdmin" value="messages">
+          <v-card class="card-outlined pa-5">
+            <div class="section-title">Messages automatiques</div>
+            <p class="text-body-medium text-medium-emphasis mb-4">SCIZ écrit lui-même dans les salons Discord et Miaou de la coterie. Réglage des administrateurs.</p>
+            <ShareSwitch
+              :model-value="messages.calendrier !== false" :icon="mdiCalendarStarOutline" title="Calendrier"
+              text="À minuit, les jours particuliers : Mundidey, nouveau cycle, Sainte Malchance, Z'nits et fêtes."
+              @update:model-value="saveMessage('calendrier', $event)"
+            />
+          </v-card>
+        </v-window-item>
       </v-window>
 
     </template>
@@ -282,7 +296,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import {
   mdiShieldCrownOutline, mdiShieldOffOutline, mdiAccountMultipleOutline, mdiDotsVertical, mdiExitRun, mdiTrashCanOutline,
   mdiEmailOpenHeartOutline, mdiBat, mdiCardAccountDetailsOutline, mdiEyeOutline, mdiBroadcast, mdiInformationOutline, mdiAccountRemoveOutline,
-  mdiClockOutline, mdiOpenInNew, mdiContentCopy, mdiKeyChange, mdiKeyPlus, mdiBellRingOutline,
+  mdiClockOutline, mdiOpenInNew, mdiContentCopy, mdiKeyChange, mdiKeyPlus, mdiBellRingOutline, mdiCalendarStarOutline,
 } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
 import ShareSwitch from './ShareSwitch.vue'
@@ -354,6 +368,7 @@ const showMineFilters = computed(() => !!mine.value && (props.coterie.grouped ? 
 // Les admins règlent le filtre de la coterie même s'ils ne partagent pas leurs propres événements
 const showFiltersTab = computed(() => showMineFilters.value || (props.coterie.grouped && isAdmin.value))
 watch(showFiltersTab, (v) => { if (!v && tab.value === 'filtres') tab.value = 'general' })
+watch(isAdmin, (v) => { if (!v && tab.value === 'messages') tab.value = 'general' })
 
 const invitableFiltered = computed(() => {
   const pending = new Set(partages.pending.map((p) => p.partage.user_id))
@@ -441,6 +456,15 @@ watch(() => props.coterie, (c) => { coterieFiltres.value = c.filtres || null }, 
 function saveCoterieFilters (filtres) {
   coterieFiltres.value = filtres
   return queued(async () => { if (await persist('filtres', { filtres }, 'Filtres de la coterie enregistrés')) emit('changed') })
+}
+
+// Messages automatiques de SCIZ : absent = activé
+const messages = ref({})
+watch(() => props.coterie, (c) => { messages.value = { ...(c.messages || {}) } }, { immediate: true })
+function saveMessage (cle, actif) {
+  messages.value = { ...messages.value, [cle]: actif }
+  const data = { messages: { ...messages.value } }
+  return queued(async () => { if (await persist('messages', data, actif ? 'Calendrier activé' : 'Calendrier coupé')) emit('changed') })
 }
 
 function canManage (m) { return isAdmin.value && props.coterie.grouped }

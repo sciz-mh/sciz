@@ -2,9 +2,12 @@
   <!-- Bureau : menu latéral -->
   <v-navigation-drawer v-if="desktop" permanent :width="264" :rail="prefs.menuReplie" :rail-width="72" class="shell-drawer" :class="{ replie: prefs.menuReplie }" border="0">
     <div class="d-flex align-center ga-3 px-5 pt-5 pb-4">
-      <img :src="logo" alt="" class="brand-logo">
+      <img :src="logo" alt="" class="brand-logo" :class="{ jour }">
       <template v-if="!prefs.menuReplie">
-        <div class="brand-name">SCIZ</div>
+        <div>
+          <div class="brand-name">SCIZ</div>
+          <div class="date-mh" :title="bulleMh">{{ dateMh }}</div>
+        </div>
         <v-spacer />
         <ThemeToggle size="small" />
       </template>
@@ -54,9 +57,12 @@
   <!-- Mobile : barre du haut + navigation du bas -->
   <v-app-bar v-else density="comfortable" flat class="shell-appbar">
     <template #prepend>
-      <img :src="logo" alt="" class="brand-logo ml-2">
+      <img :src="logo" alt="" class="brand-logo ml-2" :class="{ jour }">
     </template>
-    <v-app-bar-title class="font-weight-bold">{{ route.meta.title }}</v-app-bar-title>
+    <v-app-bar-title>
+      <div class="font-weight-bold">{{ route.meta.title }}</div>
+      <div class="date-mh" :title="bulleMh">{{ dateMh }}</div>
+    </v-app-bar-title>
     <template #append>
       <ThemeToggle />
       <UserMenu location="bottom end">
@@ -112,11 +118,16 @@ import { notify } from '../lib/notify'
 import { groups, loadGroups } from '../lib/coteries'
 import { image } from '../lib/images'
 import { prefs } from '../lib/prefs'
+import { iconeDuJour, texteDateMh, texteProchainMundidey } from '../lib/calendrier'
 
 const route = useRoute()
 const { mdAndUp } = useDisplay()
 const desktop = computed(() => mdAndUp.value)
-const logo = image('logo')
+// shortcut: calculé au chargement de la page, une page ouverte à minuit garde l'icône et la date de la veille
+const jour = iconeDuJour()
+const logo = image(jour ? 'jour-' + jour : 'logo')
+const dateMh = texteDateMh()
+const bulleMh = texteProchainMundidey()
 
 const nav = computed(() => [
   { to: '/voliere', title: 'Volière', icon: mdiBat },
@@ -148,6 +159,9 @@ async function leave () {
   border-right: thin solid rgba(var(--v-border-color), var(--v-border-opacity)) !important;
 }
 .brand-logo { width: 44px; height: auto; display: block; }
+/* Icône du jour : 60 px de plus en haut et 52 en bas sur 480 de large, qui débordent sans pousser la barre */
+.brand-logo.jour { margin-block: -5.5px -4.8px; }
+.date-mh { font-size: 0.72rem; line-height: 1.2; opacity: 0.7; white-space: nowrap; }
 .brand-name { font-weight: 800; font-size: 1.3rem; letter-spacing: 0.08em; line-height: 1.1; }
 .user-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.95rem; }
 .user-chip { padding-inline: 10px !important; }
@@ -157,6 +171,7 @@ async function leave () {
 .bascule, .shell-drawer :deep(.v-list--nav .v-list-item) { padding-inline: 12px; }
 .point { position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 99px; background: rgb(var(--v-theme-primary)); }
 .replie .brand-logo { width: 40px; margin-inline: -4px; }
+.replie .brand-logo.jour { margin-block: -5px -4.3px; }
 .replie .user-chip { padding-inline: 6px !important; }
 .replie .user-chip :deep(.v-list-item__prepend > .v-list-item__spacer) { width: 0; }
 .shell-appbar {

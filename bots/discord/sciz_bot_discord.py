@@ -12,6 +12,7 @@ from modules.requester import Requester
 from modules.notifier import Notifier
 import modules.troll_lookup as troll_lookup
 import modules.mob_lookup as mob_lookup
+import modules.calendrier as calendrier
 from classes.coterie import Coterie
 from classes.coterie_hook import Hook
 from classes.event import Event
@@ -25,8 +26,9 @@ from classes.being_mob_meta import MetaMob
 from sqlalchemy import sql, asc, or_
 import jwt
 
-import sys, os, re, asyncio, codecs, datetime, traceback, concurrent.futures
+import sys, os, re, json, asyncio, codecs, datetime, traceback, concurrent.futures
 import yaml
+import requests
 import discord
 from discord import Game, Intents, app_commands
 
@@ -110,6 +112,7 @@ COLORS = {'moveEvent': 0x27ae60,      # déplacements
           'tpEvent': 0x8e44ad,        # portails
           'cpEvent': 0xd35400}        # pièges
 COLOR_AUTRE = 0x95a5a6
+COLOR_CALENDRIER = 0x8c2f39
 
 CARAC_RE = re.compile(r'(?<![\w*])(?:(?:Dé )?(?:ATT|ESQ|DEG|REG|VUE|ARM|PV|PVMAX|PA|PX|PI|RM|MM|SR|RESI|REF|STAB|DESTAB|TOUR|SOIN|VIE|FAT|CONC|DURÉE|ZONE|LANCER|DLA(?= (?:[-+]|à )\d))\b)')   # DLA : seulement suivie d'une valeur, pas dans « DLA activée »
 
@@ -565,6 +568,88 @@ async def sciz_fetch_events(interval):
                 traceback.print_exc()
         await asyncio.sleep(interval)
 
+# CALENDRIER : à minuit, un message par jour particulier, une fois par salon (noté dans tmp/, hors git)
+CALENDRIER_FICHIER = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tmp', 'calendrier.json')
+
+def db_salons_calendrier():
+    rows = sg.db.session.query(Hook.channel_id, Coterie).join(Coterie, Coterie.id == Hook.coterie_id).filter(
+        Hook.channel_id != None, Hook.type == HOOK_TYPE, Hook.jwt != None).order_by(Hook.id).all()
+    return list(dict.fromkeys(c for c, coterie in rows if coterie.message_actif('calendrier')))
+
+def salons_envoyes(jour):
+    try:
+        with open(CALENDRIER_FICHIER) as f:
+            d = json.load(f)
+        return set(d['salons']) if d.get('jour') == jour else set()
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+
+def note_envoyes(jour, salons):
+    with open(CALENDRIER_FICHIER + '.tmp', 'w') as f:
+        json.dump({'jour': jour, 'salons': sorted(salons)}, f)
+    os.replace(CALENDRIER_FICHIER + '.tmp', CALENDRIER_FICHIER)
+
+def db_miaou_calendrier():
+    rows = sg.db.session.query(Hook.id, Hook.jwt, Coterie).join(Coterie, Coterie.id == Hook.coterie_id).filter(
+        Hook.type == 'Miaou', Hook.jwt != None).order_by(Hook.id).all()
+    return [('miaou:%d' % i, jwt) for i, jwt, coterie in rows if coterie.message_actif('calendrier')]
+
+def pousse_miaou(jwt, texte):
+    """Comme Hook.trigger : Miaou retrouve la salle par le jeton du hook."""
+    url = ((sg.conf.get(sg.CONF_HOOK_SECTION) or {}).get('Miaou') or {}).get(sg.CONF_HOOK_URL)
+    if url:
+        requests.post(url, headers={'Authorization': jwt}, data={'events': json.dumps([{'id': 0, 'message': texte}])}, timeout=15).raise_for_status()
+
+async def envoie_calendrier():
+    today = datetime.date.today()   # le serveur est à l'heure de Paris
+    msg = calendrier.message_du_jour(today)
+    if msg is None:
+        return
+    jour = today.isoformat()
+    envoyes = salons_envoyes(jour)
+    salons = [c for c in await run_db(db_salons_calendrier) if c not in envoyes]
+    miaou = [(k, jwt) for k, jwt in await run_db(db_miaou_calendrier) if k not in envoyes]
+    if not salons and not miaou:
+        return
+    icone, texte = msg
+    # shortcut: juste après un redémarrage les icônes peuvent ne pas être prêtes, le message part alors sans
+    embed = discord.Embed(description=(EMOJIS.get(emoji_name('jour-' + icone + '.png'), '') + ' ' + texte).strip(), colour=COLOR_CALENDRIER)
+    n = 0
+    for c in salons:
+        channel, problem = await resolve_channel(c)
+        if problem == 'transient':
+            continue
+        if channel is not None:
+            try:
+                await channel.send(embed=embed)
+                n += 1
+            except (discord.NotFound, discord.Forbidden):
+                pass   # salon fermé à SCIZ : on n'insiste pas aujourd'hui
+            except discord.HTTPException:
+                continue   # nouvel essai à la prochaine minute
+        envoyes.add(c)
+        note_envoyes(jour, envoyes)
+    m = 0
+    for k, jwt in miaou:
+        try:
+            await asyncio.to_thread(pousse_miaou, jwt, texte)
+            m += 1
+        except requests.RequestException:
+            break   # Miaou injoignable : on reprend à la prochaine minute
+        envoyes.add(k)
+        note_envoyes(jour, envoyes)
+    log('calendrier : ' + texte + ' (' + str(n) + ' salon(s) Discord, ' + str(m) + ' Miaou)')
+
+async def sciz_calendrier():
+    await bot.wait_until_ready()
+    while True:
+        try:
+            await envoie_calendrier()
+        except Exception:
+            log('exception sur le message du calendrier', err=True)
+            traceback.print_exc()
+        await asyncio.sleep(60)
+
 def _on_fetch_task_done(task):
     # Ne devrait jamais arriver : sans notifications le bot n'a plus d'intérêt,
     # on quitte pour que supervisor le relance.
@@ -653,6 +738,13 @@ async def slash_register(interaction: discord.Interaction, jeton: str):
                                         "donnez-lui les permissions « Voir le salon » et « Envoyer des messages ».", ephemeral=True)
         return
     await interaction.followup.send('Hook enregistré pour **' + nom + '**.', ephemeral=True)
+
+@sciz_group.command(name='mundidey', description='Date du prochain Mundidey et jours restants')
+async def slash_mundidey(interaction: discord.Interaction):
+    jour = calendrier.prochain_mundidey(datetime.date.today())[1]
+    icone = EMOJIS.get(emoji_name('jour-' + ('cycle' if jour == 0 else 'mundidey') + '.png'), '')
+    texte = (icone + ' ' + calendrier.texte_prochain_mundidey(datetime.date.today())).strip()
+    await interaction.response.send_message(embed=discord.Embed(description=texte, colour=COLOR_CALENDRIER))
 
 @sciz_group.command(name='unregister', description='Ne plus recevoir les notifications SCIZ dans ce salon')
 @app_commands.checks.has_permissions(manage_channels=True)
@@ -1257,6 +1349,7 @@ class ScizBot(discord.Client):
             traceback.print_exc()
         self.sciz_task = asyncio.create_task(sciz_fetch_events(SCIZ_INTERVAL))
         self.sciz_task.add_done_callback(_on_fetch_task_done)
+        self.calendrier_task = asyncio.create_task(sciz_calendrier())
 
 
 # MAIN

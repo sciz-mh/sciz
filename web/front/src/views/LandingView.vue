@@ -2,14 +2,14 @@
   <div class="landing">
     <header class="landing-top">
       <div class="d-flex align-center ga-2">
-        <img :src="logo" alt="" class="top-logo">
+        <img :src="logo" alt="" class="top-logo" :class="{ jour }">
         <span class="top-name">SCIZ</span>
       </div>
       <ThemeToggle />
     </header>
 
     <section class="hero">
-      <img :src="logo" alt="Logo SCIZ : une chauve-souris" class="hero-logo">
+      <img :src="logo" alt="Logo SCIZ : une chauve-souris" class="hero-logo" :class="{ jour }">
       <h1 class="hero-title">Les chauves-souris de vos trõlls,<br class="d-none d-sm-inline"> rassemblées, partagées, cartographiées.</h1>
       <p class="hero-text">
         <strong>SCIZ</strong>, le <em>Système de Chauve-souris Interdimensionnel pour Zhumains</em>, collecte les notifications
@@ -57,11 +57,13 @@ import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { mdiLogin, mdiEmailFastOutline, mdiAccountGroupOutline, mdiBookOpenPageVariantOutline, mdiMapOutline } from '@mdi/js'
 import { image } from '../lib/images'
+import { iconeDuJour } from '../lib/calendrier'
 import ThemeToggle from '../components/ThemeToggle.vue'
 import AppFooter from '../components/AppFooter.vue'
 
 const route = useRoute()
-const logo = image('logo')
+const jour = iconeDuJour()
+const logo = image(jour ? 'jour-' + jour : 'logo')
 const loggingIn = ref(false)
 
 const ERRORS = {
@@ -107,6 +109,7 @@ const integrations = [
   max-width: 1100px; width: 100%; margin: 0 auto;
 }
 .top-logo { width: 38px; }
+.top-logo.jour { margin-block: -4.75px -4.1px; }
 .top-name { font-weight: 800; letter-spacing: 0.08em; }
 .hero {
   text-align: center;
@@ -115,6 +118,7 @@ const integrations = [
   padding: 40px 24px 24px;
 }
 .hero-logo { width: min(260px, 60vw); filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.12)); }
+.hero-logo.jour { margin-block: calc(min(260px, 60vw) * -0.125) calc(min(260px, 60vw) * -0.108); }
 .hero-title {
   font-size: clamp(1.7rem, 4.4vw, 2.5rem);
   line-height: 1.15;

@@ -103,6 +103,7 @@ const routes = [
     const admin = isAdmin(+id)
     if (admin) for (const k of ['nom', 'desc', 'blason_uri']) if (body[k] != null) c[k] = body[k]
     if (admin && 'filtres' in body && c.grouped) c.filtres = body.filtres
+    if (admin && 'messages' in body) c.messages = body.messages
     if (body.partages && !c.grouped) {
       for (const u of [...body.partages.admins, ...body.partages.users]) {
         const p = partagesOf(+id).find((x) => x.user_id === currentUser.id && !x.end)

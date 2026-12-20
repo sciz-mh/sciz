@@ -43,6 +43,12 @@ elles peuvent mettre jusqu'à une heure à apparaître sur tous les serveurs) :
     foi, même face à une AA plus récente ;
   - sinon, la dernière AA faite sur lui par un membre qui partage ses événements ;
   - position : la plus récente vue par un membre qui partage sa vue, depuis le début de son partage.
+- `/sciz mundidey` : prochain Mundidey (mois, cycle, date) et jours restants (`modules/calendrier.py`).
+- Calendrier : à minuit (heure de Paris), un message dans chaque salon Discord inscrit et chaque salle Miaou
+  (poussé comme les notifications, sans icône), les jours particuliers
+  (Mundidey, nouveau cycle, Sainte Malchance, Z'nits, fêtes), avec l'icône du jour (`icones/jour-*.png`,
+  rendues par `web/front/scripts/icones-jours.py` et `.mjs`). Une fois par salon et par jour (noté dans
+  `tmp/calendrier.json`) ; activé par défaut, coupé par un admin dans l'onglet « Messages SCIZ » de la coterie.
 - `/sciz dla`, `/sciz pv`, `/sciz status` : état des membres qui partagent leur profil. Les DLA
   dépassées depuis plus d'un tour et les profils trop anciens sont seulement nommés en bas.
   - `/sciz dla` : qui peut jouer. PA jouables (« PA 4+6 » si la DLA est passée : PA restants plus les 6
