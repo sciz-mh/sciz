@@ -12,8 +12,8 @@ class Diplomatie(sg.sqlalchemybase):
 
     # Constructor is handled by SqlAlchemy, do not override
 
-    GENRES = ('troll', 'guilde', 'monstre', 'espece')
-    STATUTS = ('ennemi', 'surveille', 'ami')
+    GENRES = ('troll', 'guilde', 'monstre', 'espece', 'sortes')   # sortes : tous les monstres dont le nom contient l'espèce (Gros Mohrg…)
+    STATUTS = ('ennemi', 'surveille', 'ami')   # catégories par défaut, toujours présentes ; une coterie peut en ajouter
 
     # Unique identifier
     id = Column(Integer, Identity(always=True), primary_key=True)
@@ -21,9 +21,9 @@ class Diplomatie(sg.sqlalchemybase):
     coterie_id = Column(Integer, ForeignKey('coterie.id', ondelete='CASCADE'), nullable=False)
     # Un des GENRES
     genre = Column(String(10), nullable=False)
-    # Numéro du trõll, de la guilde ou du monstre ; nom (« Gobelin » ou « Gobelin [Jeune] ») pour une espèce
+    # Numéro du trõll, de la guilde ou du monstre ; nom (« Gobelin » ou « Gobelin [Jeune] ») pour une espèce ou ses sortes
     cible = Column(String(150), nullable=False)
-    # Un des STATUTS
+    # Clé d'une catégorie de la coterie (un des STATUTS, ou une catégorie ajoutée)
     statut = Column(String(10), nullable=False)
     # Note libre
     note = Column(String(500))

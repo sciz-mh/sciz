@@ -205,12 +205,13 @@ const routes = [
     const q = (body.search || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
     return [200, MOB_LIST.filter((x) => x.nom.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').includes(q))]
   }],
-  ['GET', /^\/diplomatie\/cherche$/, (req) => { const p = new URL(req.url, 'http://x').searchParams; return [200, p.get('genre') === 'guilde' ? [{ cible: '77', nom: 'Les Essais' }] : [{ cible: '105010', nom: 'Trõll 10' }]] }],
+  ['POST', /^\/diplomatie\/(\d+)\/statuts$/, (req, res, p, body) => { CARTE.coterie.statuts = body.map((s, i) => ({ ...s, cle: s.cle || 'c' + (i + 1) })); return [200, CARTE.coterie.statuts] }],
+  ['GET', /^\/diplomatie\/cherche$/, (req) => { const p = new URL(req.url, 'http://x').searchParams; return [200, p.get('genre') === 'monstre' ? [{ cible: '8101077', nom: 'Daemonite [Novice]' }, { cible: '8101403', nom: 'Capitan [Novice]' }] : p.get('genre') === 'guilde' ? [{ cible: '77', nom: 'Les Essais' }] : [{ cible: '105010', nom: 'Trõll 10' }]] }],
   ['POST', /^\/diplomatie\/(\d+)$/, (req, res, p, body) => {
     const d = CARTE.coterie.diplomatie
-    for (const cible of body.genre === 'espece' ? [body.cible] : [...new Set(String(body.cible).match(/\d+/g) || [])].map((c) => String(Number(c)))) {
+    for (const cible of ['espece', 'sortes'].includes(body.genre) ? [body.cible] : [...new Set(String(body.cible).match(/\d+/g) || [])].map((c) => String(Number(c)))) {
       const i = d.findIndex((l) => l.genre === body.genre && l.cible === cible)
-      const l = { id: i < 0 ? 90 + d.length : d[i].id, auteur: 'Grümf le Vaillant', ...body, cible, nom: body.genre === 'espece' ? cible : cible === '105010' ? 'Trõll 10' : 'n° ' + cible }
+      const l = { id: i < 0 ? 90 + d.length : d[i].id, auteur: 'Grümf le Vaillant', ...body, cible, nom: ['espece', 'sortes'].includes(body.genre) ? cible : cible === '105010' ? 'Trõll 10' : 'n° ' + cible }
       i < 0 ? d.push(l) : d.splice(i, 1, l)
     }
     return [200, d]

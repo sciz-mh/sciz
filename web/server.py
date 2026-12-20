@@ -576,10 +576,26 @@ def set_diplomatie(coterie_id, id=None, lot=False):
             return jsonify(message=str(e)), 400
     return jsonify(diplomatie.liste(coterie_id)), 200
 
+@webapp.route('/api/diplomatie/<int:coterie_id>/statuts', endpoint='set_diplomatie_statuts', methods=('POST',))
+@user_jwt_check
+def set_diplomatie_statuts(coterie_id):
+    """Catégories de la diplomatie : ajouter, renommer, recolorer, ordonner, retirer (admins de la coterie)"""
+    coterie = sg.db.session.get(Coterie, coterie_id)
+    if coterie is None or not coterie.has_partage(get_jwt_identity(), True):
+        return jsonify(message='Réservé aux administrateurs de la coterie'), 401
+    try:
+        return jsonify(diplomatie.regle_statuts(coterie_id, request.get_json())), 200
+    except ValueError as e:
+        sg.db.session.rollback()
+        return jsonify(message=str(e)), 400
+
 @webapp.route('/api/diplomatie/cherche', endpoint='search_diplomatie', methods=('GET',))
 @user_jwt_check
 def search_diplomatie():
-    return jsonify(diplomatie.cherche(request.args.get('genre'), request.args.get('q'))), 200
+    # Monstres : seulement ceux que connaît une coterie dont on est membre
+    coterie = sg.db.session.get(Coterie, request.args.get('coterie', 0, type=int))
+    coterie = coterie if coterie is not None and coterie.has_partage(get_jwt_identity()) else None
+    return jsonify(diplomatie.cherche(request.args.get('genre'), request.args.get('q'), coterie)), 200
 
 # STATISTIQUES
 @webapp.route('/api/stats', endpoint='get_stats', methods=('GET',))

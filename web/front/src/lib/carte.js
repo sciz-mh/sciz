@@ -1,4 +1,6 @@
 // Carte 2D : catégories, filtres et regroupement par case. Un élément : { cat, genre, id, nom, x, y, n, vu… }
+import { reactive } from 'vue'
+
 export const N_MIN = -110 // la borne basse du curseur : « tout ce qui est plus profond » compris
 export const VUE_MAX = 200 // au dézoom maximum, on voit 200 × 200 cases : de quoi couvrir le Hall entier
 export const VUE_DEPART = 100
@@ -23,21 +25,26 @@ const genreDe = (e) => (e.membre ? 'membres' : e.cat)
 export const couleurDe = (e) => CAT[genreDe(e)].color
 const CAT_LIEU = { lieu: 'lieux', transport: 'portails', repaire: 'repaires', danger: 'danger' }
 
-// Diplomatie de la coterie : du plus au moins urgent à voir
-export const STATUTS = {
-  ennemi: { label: 'Ennemi', color: '#e00022', rang: 0 },
-  surveille: { label: 'À surveiller', color: '#f08c00', rang: 1 },
-  ami: { label: 'Ami', color: '#1f9d55', rang: 2 },
+// Catégories de la diplomatie, du plus au moins urgent à voir : celles de la coterie affichée (par défaut ces trois-là)
+export const STATUTS_DEFAUT = [{ cle: 'ennemi', label: 'Ennemi', couleur: '#e00022' }, { cle: 'surveille', label: 'À surveiller', couleur: '#f08c00' }, { cle: 'ami', label: 'Ami', couleur: '#1f9d55' }]
+export const STATUTS = reactive({})
+export function appliqueStatuts (liste) {
+  for (const k of Object.keys(STATUTS)) delete STATUTS[k]
+  ;(liste?.length ? liste : STATUTS_DEFAUT).forEach((s, rang) => { STATUTS[s.cle] = { label: s.label, color: s.couleur, rang } })
 }
+appliqueStatuts()
 
 /** Ligne de diplomatie d'un élément : lui-même d'abord, puis son espèce avec son âge, son espèce, ou sa guilde */
 export function diplomate (lignes) {
   const index = new Map(lignes.map((l) => [l.genre + ':' + plat(l.cible), l]))
   const cherche = (genre, c) => index.get(genre + ':' + plat(c))
+  const sortes = lignes.filter((l) => l.genre === 'sortes')   // « Mohrg » : Gros Mohrg, Mohrg Archaïque…
   return (e) => (e.genre === 'trolls' ? cherche('troll', e.id) || (e.guilde_id && cherche('guilde', e.guilde_id))
-    : e.genre === 'monstres' ? cherche('monstre', e.id) || cherche('espece', `${e.nom} [${e.age}]`) || cherche('espece', e.nom)
+    : e.genre === 'monstres' ? cherche('monstre', e.id) || cherche('espece', `${e.nom} [${e.age}]`) || cherche('espece', e.nom) || sortes.find((l) => contientMot(e.nom, l.cible))
       : null) || null
 }
+/** Le nom contient ce mot (ou ces mots), entier : « Gros Mohrg » contient « Mohrg », pas « Mohrgette » */
+export const contientMot = (nom, mot) => new RegExp(`(?<![a-z0-9])${plat(mot).trim().replace(/[^a-z0-9 ]/g, '\\$&')}(?![a-z0-9])`).test(plat(nom))
 
 export const plat = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 export const cle = (x, y) => x * 10000 + y
@@ -65,21 +72,27 @@ export function elementsCoterie (d) {
 export const elementsLieux = (d) => d.lieux.map(([id, nom, genre, x, y, n]) => ({ genre: 'lieux', cat: CAT_LIEU[d.genres[genre]] || 'lieux', id, nom: d.noms[nom], x, y, n, vu: 0, cherche: plat(d.noms[nom] + ' ' + id) }))
 
 /** Un élément passe-t-il les filtres ? Niveau et famille ne concernent que les monstres */
-export function filtre ({ cats, n, recherche, ou = false, nivMin, nivMax, familles }) {
-  // Entre guillemets : ces mots-là, entiers et à la suite (« "rat" » ne trouve pas « cratérien »)
-  const mots = (plat(recherche).match(/"[^"]*"|[^\s"]+/g) || []).filter((m) => m !== '""').map((m) => {
-    if (m[0] !== '"') return (t) => t.includes(m)
-    const exact = new RegExp(`(?<![a-z0-9])${m.slice(1, -1).trim().replace(/[^a-z0-9 ]/g, '\\$&')}(?![a-z0-9])`)
-    return (t) => exact.test(t)
-  })
+// Entre guillemets : ces mots-là, entiers et à la suite (« "rat" » ne trouve pas « cratérien »)
+const motsDe = (texte) => (plat(texte).match(/"[^"]*"|[^\s"]+/g) || []).filter((m) => m !== '""').map((m) => {
+  if (m[0] !== '"') return (t) => t.includes(m)
+  const exact = new RegExp(`(?<![a-z0-9])${m.slice(1, -1).trim().replace(/[^a-z0-9 ]/g, '\\$&')}(?![a-z0-9])`)
+  return (t) => exact.test(t)
+})
+
+/**
+ * Filtre des éléments. Critères de recherche : chacun veut tous ses mots (ET), il suffit d'un critère (OU).
+ * Une catégorie figée s'affiche sans filtre de recherche, de niveau ni de famille (la profondeur s'applique).
+ */
+export function filtre ({ cats, figees = new Set(), n, criteres = [], nivMin, nivMax, familles }) {
+  const liste = criteres.map(motsDe).filter((m) => m.length)
   const lo = n[0] <= N_MIN ? -Infinity : n[0]
   const hi = n[1] >= 0 ? Infinity : n[1]
-  const trouve = (e) => !mots.length || (ou ? mots.some((m) => m(e.cherche)) : mots.every((m) => m(e.cherche)))
+  const trouve = (e) => !liste.length || liste.some((mots) => mots.every((m) => m(e.cherche)))
   const parNiveau = nivMin !== null || nivMax !== null
-  return (e) => cats.has(e.cat) && e.n >= lo && e.n <= hi && trouve(e) &&
+  return (e) => cats.has(e.cat) && e.n >= lo && e.n <= hi && (figees.has(e.cat) || (trouve(e) &&
     (e.genre !== 'monstres' || (
       (!parNiveau || (e.niv !== null && e.niv[1] >= (nivMin ?? -Infinity) && e.niv[0] <= (nivMax ?? Infinity))) &&
-      (!familles.length || familles.includes(e.famille))))
+      (!familles.length || familles.includes(e.famille))))))
 }
 
 /** Puits de météorite qui traversent la tranche de profondeur : Map(clé -> N du fond). En surface, ils sont recouverts */

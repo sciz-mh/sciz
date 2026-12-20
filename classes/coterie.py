@@ -70,6 +70,8 @@ class Coterie(sg.sqlalchemybase):
     grouped = Column(Boolean, default=True)
     # Filtres de la coterie (même forme que Partage.filtres), réglés par ses admins, en plus de ceux des membres
     filtres = Column(JSONB)
+    # Catégories de la diplomatie, si la coterie les a changées : [{'cle', 'label', 'couleur'}] (voir modules/diplomatie.py)
+    diplo_statuts = Column(JSONB)
 
     # Associations
     if 'iscord' in sys.argv[0]:

@@ -13,17 +13,22 @@
       <template #actions><v-btn color="primary" @click="charge">Réessayer</v-btn></template>
     </v-empty-state>
 
-    <div v-else class="plan">
+    <div v-else class="plan" :style="desktop ? { gridTemplateColumns: largeur + 'px minmax(0, 1fr)' } : undefined">
       <!-- Réglages : colonne sur grand écran, tiroir du bas sur mobile -->
       <component :is="desktop ? 'aside' : VBottomSheet" v-bind="desktop ? { class: 'reglages' } : { modelValue: tiroir, scrollable: true, eager: true, 'onUpdate:modelValue': (v) => { tiroir = v } }">
+        <div v-if="desktop" class="poignee" role="separator" aria-orientation="vertical" aria-label="Largeur du panneau" :aria-valuenow="largeur" tabindex="0" title="Glisser pour changer la largeur"
+             @pointerdown="tireLargeur" @keydown.left.prevent="largeur = borneLargeur(largeur - 20)" @keydown.right.prevent="largeur = borneLargeur(largeur + 20)" />
         <v-card class="card-outlined pa-3 reglages-carte">
           <details open>
             <summary class="section-title">Recherche<v-btn v-if="trouves" size="x-small" variant="text" class="efface" @click.prevent="effaceRecherche">Effacer</v-btn></summary>
             <div class="rang mt-2">
-              <input v-model="recherche" type="search" class="champ large" placeholder="Nom, âge, guilde, numéro" aria-label="Chercher" autocomplete="off">
-              <v-btn size="x-small" height="28" variant="tonal" class="etou" :color="ou ? 'primary' : undefined" :aria-label="ou ? 'Au moins un des mots. Passer à : tous les mots' : 'Tous les mots. Passer à : au moins un des mots'" @click="ou = !ou">
-                {{ ou ? 'OU' : 'ET' }}<v-tooltip activator="parent">{{ ou ? 'OU : au moins un des mots' : 'ET : tous les mots' }}</v-tooltip>
-              </v-btn>
+              <input v-model="recherche" type="search" class="champ large" placeholder="Nom, âge, guilde, numéro" aria-label="Chercher : Entrée ajoute le critère" autocomplete="off" @keydown.enter.prevent="ajouteCritere">
+            </div>
+            <div v-if="liste.length" class="bulles mt-1" aria-label="Critères : tous les mots de l'un d'eux">
+              <template v-for="(c, i) in liste" :key="c">
+                <span v-if="i" class="ou">ou</span>
+                <v-chip size="small" closable :close-label="'Retirer ' + c" @click:close="liste = liste.filter((x) => x !== c)">{{ c }}</v-chip>
+              </template>
             </div>
             <div class="rang mt-2">
               <span class="flex-grow-1">Niveau</span>
@@ -36,11 +41,9 @@
                 <template #selection="{ item, index }"><span v-if="index === 0" class="text-truncate">{{ item }}<template v-if="familles.length > 1"> +{{ familles.length - 1 }}</template></span></template>
               </v-select>
             </div>
-            <div v-if="trouves" class="trouves mt-2">
-              <div class="text-body-small text-medium-emphasis mb-1">{{ fmt(trouves.length) }} trouvé{{ trouves.length > 1 ? 's' : '' }}{{ trouves.length > 30 ? ' (les 30 premiers)' : '' }}, du plus proche au plus loin {{ donnees?.moi ? 'de votre trõll' : 'du centre' }}</div>
-              <button v-for="e in trouves.slice(0, 30)" :key="e.genre + e.id" type="button" class="trouve" @click="montre(e)">
-                <span class="pastille" :style="{ background: couleurDe(e) }" /><span class="text-truncate flex-grow-1">{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template></span><span class="pos">{{ e.x }}/{{ e.y }}/{{ e.n }}</span>
-              </button>
+            <div v-if="trouves" class="rang mt-2">
+              <span class="text-body-small flex-grow-1">{{ fmt(trouves.length) }} trouvé{{ trouves.length > 1 ? 's' : '' }}</span>
+              <v-btn size="x-small" variant="text" :disabled="!trouves.length" @click="fenetre = 'trouves'">Consulter</v-btn>
             </div>
           </details>
 
@@ -55,11 +58,9 @@
               <v-btn size="x-small" variant="text" :disabled="!donnees" @click="ouvreDiplo(null)">{{ donnees?.admin ? 'Modifier' : 'Voir la liste' }}</v-btn>
             </div>
             <div v-if="donnees && !surveilles.length" class="text-body-small text-medium-emphasis">{{ donnees.diplomatie.length ? 'Personne de la liste n\'est en vue.' : 'Aucun ennemi, ami ou monstre à surveiller n\'est inscrit.' }}</div>
-            <div v-else-if="surveilles.length" class="trouves mt-1">
-              <button v-for="{ e, l } in surveilles.slice(0, 50)" :key="e.genre + e.id" type="button" class="trouve" @click="montre(e)">
-                <span class="marque" :style="{ borderColor: STATUTS[l.statut].color }" :class="l.statut" :title="STATUTS[l.statut].label" /><span class="text-truncate flex-grow-1">{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template></span><span class="pos">{{ e.x }}/{{ e.y }}/{{ e.n }}</span>
-              </button>
-              <div v-if="surveilles.length > 50" class="text-body-small text-medium-emphasis">et {{ fmt(surveilles.length - 50) }} autres sur la carte</div>
+            <div v-else-if="surveilles.length" class="rang">
+              <span class="text-body-small flex-grow-1">{{ fmt(surveilles.length) }} en vue</span>
+              <v-btn size="x-small" variant="text" @click="fenetre = 'diplo'">Consulter</v-btn>
             </div>
           </template>
 
@@ -81,14 +82,15 @@
           <div class="rang mt-3">
             <div class="section-title flex-grow-1">Afficher</div>
             <v-btn size="x-small" variant="text" @click="cats = CATEGORIES.map((c) => c.key)">Tout</v-btn>
-            <v-btn size="x-small" variant="text" @click="cats = []">Rien</v-btn>
+            <v-btn size="x-small" variant="text" @click="cats = []; figees = []">Rien</v-btn>
           </div>
-          <label v-for="c in categories" :key="c.key" class="categorie">
-            <input v-model="cats" type="checkbox" :value="c.key" :style="{ accentColor: c.color }">
+          <button v-for="c in categories" :key="c.key" type="button" class="categorie" role="checkbox" :aria-checked="figees.includes(c.key) ? 'mixed' : cats.includes(c.key)"
+                  :title="figees.includes(c.key) ? 'Affichée sans filtre. Clic : cachée' : cats.includes(c.key) ? 'Affichée, filtrée. Clic : affichée sans filtre' : 'Cachée. Clic : affichée'" @click="bascule(c.key)">
+            <v-icon :icon="figees.includes(c.key) ? mdiLock : cats.includes(c.key) ? mdiCheckboxMarked : mdiCheckboxBlankOutline" size="18" :color="cats.includes(c.key) ? c.color : undefined" />
             <span class="pastille" :class="c.danger && 'hachures ' + c.key" :style="{ background: c.danger ? undefined : c.color }" />
             <span class="flex-grow-1">{{ c.label }}<span v-if="c.key === 'trolls' && coterieId > 0" class="dont"><span class="pastille" :style="{ background: CAT.membres.color }" /> Coterie</span></span>
             <span class="compte">{{ fmt((comptes[c.key] || 0) + (c.key === 'danger' ? trous.size : 0)) }}</span>
-          </label>
+          </button>
         </v-card>
       </component>
 
@@ -119,6 +121,21 @@
     <v-bottom-sheet v-if="!desktop" :model-value="!!choix" scrollable @update:model-value="choix = null">
       <v-card v-if="choix" class="detail-mobile"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" @zoom="approche" /></v-card>
     </v-bottom-sheet>
+    <!-- Résultats de la recherche, ou éléments de la diplomatie en vue : un clic montre l'élément sur la carte -->
+    <v-dialog :model-value="!!fenetre" max-width="560" scrollable @update:model-value="fenetre = null">
+      <v-card class="card-outlined">
+        <v-card-title class="pt-4 d-flex align-center">{{ fenetre === 'diplo' ? 'Diplomatie : en vue' : 'Résultats de la recherche' }}<v-spacer /><v-btn icon variant="text" size="small" aria-label="Fermer" @click="fenetre = null"><v-icon :icon="mdiClose" /></v-btn></v-card-title>
+        <v-card-text>
+          <div class="text-body-small text-medium-emphasis mb-2">{{ fmt(lignesListe.length) }} élément{{ lignesListe.length > 1 ? 's' : '' }}{{ lignesListe.length > LISTE_MAX ? ` (les ${LISTE_MAX} premiers)` : '' }}, du plus proche au plus loin {{ donnees?.moi ? 'de votre trõll' : 'du centre' }}</div>
+          <!-- Texte sélectionnable (copier-coller) : un clic sans sélection montre l'élément -->
+          <div v-for="{ e, l } in lignesListe.slice(0, LISTE_MAX)" :key="e.genre + e.id" role="button" tabindex="0" class="trouve copiable" @click="choisitLigne(e)" @keydown.enter="fenetre = null; montre(e)">
+            <span v-if="l" class="marque" :style="{ borderColor: STATUTS[l.statut].color }" :class="l.statut" :title="STATUTS[l.statut].label" /><span v-else class="pastille" :style="{ background: couleurDe(e) }" />
+            <span class="text-truncate flex-grow-1">{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template><template v-if="e.id"> ({{ e.id }})</template></span><span class="pos">{{ e.x }}/{{ e.y }}/{{ e.n }}</span>
+          </div>
+        </v-card-text>
+        <v-card-actions><v-spacer /><v-btn variant="text" :prepend-icon="mdiContentCopy" @click="copieListe">Copier la liste</v-btn></v-card-actions>
+      </v-card>
+    </v-dialog>
     <DiplomatieDialog v-if="donnees && coterieId > 0" v-model="diploOuverte" :coterie-id="coterieId" :lignes="donnees.diplomatie" :admin="donnees.admin" :depart="diploDepart" @change="(l) => { donnees = { ...donnees, diplomatie: l } }" />
   </div>
 </template>
@@ -129,14 +146,14 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 import { VBottomSheet } from 'vuetify/components'
-import { mdiClose, mdiCrosshairsGps, mdiImageOutline, mdiLinkVariant, mdiMapMarkerOffOutline, mdiRefresh, mdiTune } from '@mdi/js'
+import { mdiContentCopy, mdiCheckboxBlankOutline, mdiCheckboxMarked, mdiClose, mdiCrosshairsGps, mdiImageOutline, mdiLinkVariant, mdiLock, mdiMapMarkerOffOutline, mdiRefresh, mdiTune } from '@mdi/js'
 import CarteCanvas from '../components/CarteCanvas.vue'
 import CarteCase from '../components/CarteCase.vue'
 import DiplomatieDialog from '../components/DiplomatieDialog.vue'
 import CoterieSelect from '../components/CoterieSelect.vue'
 import TrajetPanel from '../components/TrajetPanel.vue'
 import { getCarte, getCarteLieux } from '../lib/api'
-import { CAT, CATEGORIES, COMMUNES, N_MIN, STATUTS, VUE_DEPART, VUE_MAX, cle, couleurDe, diplomate, elementsCoterie, elementsLieux, filtre, lieuCommun, parCase, trousDe } from '../lib/carte'
+import { CAT, CATEGORIES, COMMUNES, N_MIN, STATUTS, appliqueStatuts, VUE_DEPART, VUE_MAX, cle, couleurDe, diplomate, elementsCoterie, elementsLieux, filtre, lieuCommun, parCase, trousDe } from '../lib/carte'
 import { COMMUNE, allMemberCoteries, loadGroups } from '../lib/coteries'
 import { copyText, notify } from '../lib/notify'
 import { prefs, read } from '../lib/prefs'
@@ -158,37 +175,55 @@ const vue = ref({ x: nombre(q.x, 0), y: nombre(q.y, 0), z: Math.min(VUE_MAX, Mat
 // --- Réglages --- Un lien (il a toujours un zoom) les porte tous : ce qu'il ne dit pas est au réglage d'origine.
 // Sans lien, on reprend ceux du dernier passage de ce trõll, les mêmes pour toutes ses coteries.
 const CLE = 'sciz.carte.' + session.user?.id
-const liste = (t) => t.split(',').filter(Boolean)
-const ORIGINE = { n: [N_MIN, 0], recherche: '', ou: false, jours: 7, nivMin: '', nivMax: '', familles: [], cats: CATEGORIES.filter((c) => !c.off).map((c) => c.key), trajet: { de: true, tgv: true, budget: '' } }
+const liste_ = (t) => t.split(',').filter(Boolean)
+// Ancienne recherche en un seul champ, avec son bouton ET / OU : un critère, ou un par mot
+const anciens = (t, ou) => (t ? (ou ? t.split(/\s+/).filter(Boolean) : [t]) : [])
+const ORIGINE = { n: [N_MIN, 0], criteres: [], figees: [], jours: 7, nivMin: '', nivMax: '', familles: [], cats: CATEGORIES.filter((c) => !c.off).map((c) => c.key), trajet: { de: true, tgv: true, budget: '' } }
 // Une catégorie ajoutée depuis le dernier passage prend son réglage d'origine (la première fut « uniques »)
 const gardes = () => {
   const r = read(CLE, {})
   const connues = r.connues || CATEGORIES.map((c) => c.key).filter((k) => k !== 'uniques')
-  return r.cats ? { ...r, cats: [...r.cats, ...ORIGINE.cats.filter((k) => !connues.includes(k))] } : r
+  return r.cats ? { ...r, criteres: r.criteres || anciens(r.recherche, r.ou), cats: [...r.cats, ...ORIGINE.cats.filter((k) => !connues.includes(k))] } : r
 }
 const reglages = { ...ORIGINE, ...(q.z === undefined ? gardes() : {
   n: [nombre(q.n0, N_MIN), nombre(q.n1, 0)].sort((a, b) => a - b),
-  recherche: q.q || '',
-  ou: q.ou === '1',
+  criteres: q.ou === '1' ? anciens(q.q, true) : [].concat(q.q || []),
+  ...(typeof q.fg === 'string' ? { figees: liste_(q.fg) } : {}),
   jours: Number(q.j),
   nivMin: q.niv0 ?? '',
   nivMax: q.niv1 ?? '',
-  ...(q.f ? { familles: liste(q.f) } : {}),
-  ...(typeof q.c === 'string' ? { cats: liste(q.c) } : {}),
+  ...(q.f ? { familles: liste_(q.f) } : {}),
+  ...(typeof q.c === 'string' ? { cats: liste_(q.c) } : {}),
   ...(typeof q.t === 'string' ? { trajet: { de: q.t.includes('d'), tgv: q.t.includes('t'), budget: q.gg ?? '' } } : {}),
 }) }
 const n = ref(reglages.n)
-const recherche = ref(reglages.recherche)
-const ou = ref(reglages.ou)
+// Recherche : chaque saisie validée (Entrée, ou quelques secondes sans taper) devient un critère, une bulle
+const recherche = ref('')
+const liste = ref(reglages.criteres.filter((c) => typeof c === 'string' && c.trim()))
+function ajouteCritere () {
+  clearTimeout(saisieEnCours)
+  const t = recherche.value.trim()
+  if (t && !liste.value.includes(t)) liste.value = [...liste.value, t]
+  recherche.value = ''
+}
+let saisieEnCours = null
+watch(recherche, (t) => { clearTimeout(saisieEnCours); if (t.trim()) saisieEnCours = setTimeout(ajouteCritere, 3000) })
 const jours = ref([1, 7, 30].includes(reglages.jours) ? reglages.jours : 7)
 const nivMin = ref(reglages.nivMin)
 const nivMax = ref(reglages.nivMax)
 const familles = ref(reglages.familles)
 const cats = ref(reglages.cats.filter((c) => CAT[c]))
+// Catégorie figée : affichée sans filtre. Une case passe de cachée à affichée, puis figée, puis cachée
+const figees = ref(reglages.figees.filter((c) => CAT[c] && cats.value.includes(c)))
+function bascule (k) {
+  if (!cats.value.includes(k)) cats.value = [...cats.value, k]
+  else if (!figees.value.includes(k)) figees.value = [...figees.value, k]
+  else { cats.value = cats.value.filter((c) => c !== k); figees.value = figees.value.filter((c) => c !== k) }
+}
 const trajetOpts = ref({ ...ORIGINE.trajet, ...reglages.trajet })
 // Enregistré seulement quand on change un réglage : ouvrir le lien d'un autre ne touche pas aux siens
-watch([n, recherche, ou, jours, nivMin, nivMax, familles, cats, trajetOpts], () => {
-  localStorage.setItem(CLE, JSON.stringify({ n: n.value, recherche: recherche.value || '', ou: ou.value, jours: jours.value, nivMin: nivMin.value ?? '', nivMax: nivMax.value ?? '', familles: familles.value, cats: cats.value, connues: CATEGORIES.map((c) => c.key), trajet: trajetOpts.value }))
+watch([n, liste, figees, jours, nivMin, nivMax, familles, cats, trajetOpts], () => {
+  localStorage.setItem(CLE, JSON.stringify({ n: n.value, criteres: liste.value, figees: figees.value, jours: jours.value, nivMin: nivMin.value ?? '', nivMax: nivMax.value ?? '', familles: familles.value, cats: cats.value, connues: CATEGORIES.map((c) => c.key), trajet: trajetOpts.value }))
 }, { deep: true })
 
 // --- Données ---
@@ -207,6 +242,7 @@ async function charge () {
   try {
     const d = await getCarte(coterieId.value, jours.value)
     if (moi !== tour) return
+    appliqueStatuts(d.statuts)
     donnees.value = d
     elements.value = elementsCoterie(d)
     if (centrer && d.moi && !vue.value.x && !vue.value.y) surMoi()
@@ -245,7 +281,8 @@ function parDefaut () {
 const tous = computed(() => elements.value.concat(commune.value ? lieux.value.els.filter(lieuCommun) : lieux.value.els))
 const categories = computed(() => (commune.value ? CATEGORIES.filter((c) => COMMUNES.includes(c.key)).map((c) => (c.key === 'portails' ? { ...c, label: 'Gares T.G.V., téléporteurs' } : c)) : CATEGORIES))
 const toutN = computed(() => n.value[0] <= N_MIN && n.value[1] >= 0)
-const criteres = computed(() => ({ n: n.value, recherche: recherche.value || '', ou: ou.value, nivMin: nombre(nivMin.value, null), nivMax: nombre(nivMax.value, null), familles: familles.value }))
+// La saisie en cours compte déjà, comme un critère de plus
+const criteres = computed(() => ({ n: n.value, criteres: [...liste.value, recherche.value], figees: new Set(figees.value), nivMin: nombre(nivMin.value, null), nivMax: nombre(nivMax.value, null), familles: familles.value }))
 const filtres = computed(() => tous.value.filter(filtre({ ...criteres.value, cats: new Set(cats.value) })))
 // Mon trõll reste sur la carte quels que soient les filtres, sans entrer pour autant dans les résultats de recherche
 const affiches = computed(() => {
@@ -263,9 +300,11 @@ const trous = computed(() => trousDe(lieux.value.trous, n.value))
 const toutesFamilles = computed(() => [...new Set(elements.value.map((e) => e.famille).filter(Boolean))].sort())
 const trouves = computed(() => {
   const c = criteres.value
-  if (!c.recherche.trim() && c.nivMin === null && c.nivMax === null && !c.familles.length) return null
+  const cherche = c.criteres.some((t) => t.trim())
+  if (!cherche && c.nivMin === null && c.nivMax === null && !c.familles.length) return null
   const loin = distance()
-  const l = c.recherche.trim() ? filtres.value : filtres.value.filter((e) => ['monstres', 'uniques'].includes(e.cat))
+  // Les catégories figées ne passent aucun filtre : elles n'entrent pas dans les résultats
+  const l = filtres.value.filter((e) => !c.figees.has(e.cat) && (cherche || ['monstres', 'uniques'].includes(e.cat)))
   return [...l].sort((a, b) => loin(a) - loin(b))
 })
 
@@ -291,6 +330,32 @@ const marques = computed(() => {
   return out
 })
 const diploOuverte = ref(false)
+// Fenêtre de liste : 'trouves' (recherche) ou 'diplo' (diplomatie en vue)
+const fenetre = ref(null)
+
+// Largeur du panneau sur grand écran : la poignée à sa droite se tire, la largeur est gardée
+const CLE_LARGEUR = 'sciz.carte.largeur'
+const borneLargeur = (l) => Math.round(Math.max(220, Math.min(560, l)))
+const largeur = ref(borneLargeur(Number(localStorage.getItem(CLE_LARGEUR)) || 262))
+watch(largeur, (l) => localStorage.setItem(CLE_LARGEUR, l))
+function tireLargeur (e) {
+  const poignee = e.currentTarget
+  const depart = largeur.value - e.clientX
+  poignee.setPointerCapture(e.pointerId)
+  const bouge = (m) => { largeur.value = borneLargeur(depart + m.clientX) }
+  poignee.addEventListener('pointermove', bouge)
+  poignee.addEventListener('lostpointercapture', () => poignee.removeEventListener('pointermove', bouge), { once: true })
+}
+const LISTE_MAX = 300
+function choisitLigne (e) {
+  if (window.getSelection()?.toString()) return   // l'utilisateur sélectionne du texte
+  fenetre.value = null; montre(e)
+}
+async function copieListe () {
+  const t = lignesListe.value.map(({ e }) => `${e.nom}${e.age ? ` [${e.age}]` : ''}${e.id ? ` (${e.id})` : ''} ${e.x}/${e.y}/${e.n}`).join('\n')
+  await copyText(t, fmt(lignesListe.value.length) + ' lignes copiées')
+}
+const lignesListe = computed(() => (fenetre.value === 'diplo' ? surveilles.value : fenetre.value === 'trouves' ? (trouves.value || []).map((e) => ({ e, l: null })) : []))
 const diploDepart = ref(null)
 function ouvreDiplo (depart) { diploDepart.value = depart; diploOuverte.value = true }
 
@@ -358,7 +423,7 @@ const detail = computed(() => {
   const k = cle(c.x, c.y)
   return { diplo: diplo.value, admin: !!donnees.value?.admin, coterieId: coterieId.value, choix: choix.value, els: cases.value.get(k)?.els || [], trous: (cats.value.includes('danger') && trous.value.get(k)) || null, fond: fond.value }
 })
-function effaceRecherche () { recherche.value = ''; nivMin.value = ''; nivMax.value = ''; familles.value = [] }
+function effaceRecherche () { recherche.value = ''; liste.value = []; nivMin.value = ''; nivMax.value = ''; familles.value = [] }
 
 // Fenêtre de la case : on la tire par son en-tête, elle reste dans la carte et garde sa place d'une case à l'autre
 const toile = ref(null)
@@ -417,8 +482,8 @@ async function copieImage () {
 function adresse () {
   const o = { x: Math.round(vue.value.x), y: Math.round(vue.value.y), z: Math.round(vue.value.z) }
   if (!toutN.value) { o.n0 = n.value[0]; o.n1 = n.value[1] }
-  if (recherche.value) o.q = recherche.value
-  if (ou.value) o.ou = 1
+  if (liste.value.length) o.q = liste.value
+  if (figees.value.length) o.fg = figees.value.join(',')
   if (familles.value.length) o.f = familles.value.join(',')
   if (String([...cats.value].sort()) !== String([...ORIGINE.cats].sort())) o.c = cats.value.join(',')
   if (trajetDe.value) o.de = trajetDe.value
@@ -435,12 +500,12 @@ function adresse () {
 }
 const lien = () => location.origin + router.resolve(adresse()).href
 let attente = null
-watch([vue, n, recherche, ou, jours, nivMin, nivMax, familles, cats, trajetOpts, trajetDe, trajetVers], () => {
+watch([vue, n, liste, figees, jours, nivMin, nivMax, familles, cats, trajetOpts, trajetDe, trajetVers], () => {
   clearTimeout(attente)
   attente = setTimeout(() => router.replace(adresse()), 400)
 }, { deep: true })
 onBeforeRouteLeave(() => clearTimeout(attente)) // sinon la mise à jour de l'adresse annulerait le départ vers une autre page
-onBeforeUnmount(() => { clearTimeout(attente); tour++ })
+onBeforeUnmount(() => { clearTimeout(attente); clearTimeout(saisieEnCours); tour++ })
 </script>
 
 <style scoped>
@@ -449,6 +514,9 @@ onBeforeUnmount(() => { clearTimeout(attente); tour++ })
 .head-select { flex: 0 1 340px; }
 .plan { display: grid; grid-template-columns: 262px minmax(0, 1fr); gap: 16px; align-items: start; }
 /* block : dans le tiroir mobile, la carte est une colonne flex qui écrasait son contenu */
+.reglages { position: relative; }
+.poignee { position: absolute; top: 0; right: -12px; bottom: 0; z-index: 1; width: 8px; border-radius: 4px; cursor: col-resize; touch-action: none; }
+.poignee:hover, .poignee:focus-visible { background: rgba(var(--v-theme-primary), 0.25); outline: none; }
 .reglages-carte { display: block; max-height: calc(100vh - 150px); overflow-y: auto; }
 .barre { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
 .aller { display: flex; align-items: center; }
@@ -467,7 +535,8 @@ details summary { cursor: pointer; }
 .reglages-carte :deep(.champ) { min-width: 0; height: 28px; padding: 0 8px; font-size: 0.82rem; color: inherit; background: transparent; border: thin solid rgba(var(--v-border-color), 0.4); border-radius: 7px; }
 .reglages-carte :deep(.champ:focus-visible) { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: -1px; }
 .champ.large { width: 100%; }
-.etou { flex: none; min-width: 34px; padding: 0; }
+.bulles { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.bulles .ou { font-size: 0.72rem; opacity: 0.6; }
 .champ.court { width: 56px; padding-right: 2px; }
 .fin { min-width: 0; --v-input-control-height: 28px; }
 .fin :deep(.v-field) { font-size: 0.82rem; border-radius: 7px; --v-field-padding-start: 8px; --v-field-padding-end: 4px; }
@@ -476,13 +545,14 @@ details summary { cursor: pointer; }
 .fin :deep(.v-field__append-inner) { padding-top: 0; align-items: center; }
 .curseur { margin-inline: 4px; --v-input-control-height: 24px; }
 .durees { height: 24px; }
-.categorie { display: flex; align-items: center; gap: 8px; padding: 2px 0; font-size: 0.82rem; line-height: 1.3; cursor: pointer; }
+.categorie { display: flex; align-items: center; gap: 8px; width: 100%; padding: 2px 0; font-size: 0.82rem; line-height: 1.3; text-align: left; color: inherit; background: none; border: 0; cursor: pointer; }
 .pastille { flex: 0 0 12px; height: 12px; border-radius: 99px; }
 .pastille.hachures { border-radius: 3px; background: repeating-linear-gradient(135deg, rgba(214, 40, 40, 0.9) 0 2px, rgba(214, 40, 40, 0.2) 2px 5px); }
 .pastille.hachures.pieges { background: repeating-linear-gradient(45deg, #e8590c 0 1.5px, transparent 1.5px 4px), repeating-linear-gradient(135deg, #e8590c 0 1.5px, rgba(232, 89, 12, 0.2) 1.5px 4px); }
 .dont { display: inline-flex; vertical-align: middle; align-items: center; gap: 5px; margin-left: 10px; font-size: 0.76rem; }
 .compte { font-size: 0.78rem; opacity: 0.65; font-variant-numeric: tabular-nums; }
 .trouves { max-height: 122px; overflow-y: auto; }
+.copiable { user-select: text; cursor: pointer; }
 .trouve { display: flex; align-items: center; gap: 8px; width: 100%; padding: 2px 4px; font-size: 0.8rem; text-align: left; border: 0; border-radius: 6px; background: none; color: inherit; }
 .trouve:hover, .trouve:focus-visible { background: rgba(var(--v-theme-on-surface), 0.06); }
 .marque { flex: 0 0 11px; height: 11px; border: 2.5px solid; border-radius: 99px; }

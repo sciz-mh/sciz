@@ -128,7 +128,8 @@ export const getCarteFiche = (coterieId, genre, id) => get(`${carteDe(coterieId)
 export const saveDiplomatie = (coterieId, ligne) => post('/diplomatie/' + coterieId, ligne)
 export const deleteDiplomatie = (coterieId, id) => del(`/diplomatie/${coterieId}/${id}`)
 export const lotDiplomatie = (coterieId, lot) => post(`/diplomatie/${coterieId}/lot`, lot) // { ids, statut } ou { ids, retire: true }
-export const searchDiplomatie = (genre, q) => get('/diplomatie/cherche?' + new URLSearchParams({ genre, q }))
+export const searchDiplomatie = (genre, q, coterie) => get('/diplomatie/cherche?' + new URLSearchParams({ genre, q, coterie }))
+export const saveStatuts = (coterieId, statuts) => post(`/diplomatie/${coterieId}/statuts`, statuts) // [{ cle?, label, couleur }]
 
 // STATISTIQUES (sans période, le serveur prend le mois en cours)
 const periodeQuery = ({ gran, debut, types = [] }) => new URLSearchParams([['gran', gran], ...(debut ? [['debut', debut]] : []), ...types.map((t) => ['type', t])])

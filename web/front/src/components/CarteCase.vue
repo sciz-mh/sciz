@@ -44,7 +44,7 @@
     <!-- Fiche d'un élément -->
     <div v-else class="corps">
       <div v-if="diplo(element)" class="diplo" :style="{ borderColor: STATUTS[diplo(element).statut].color }">
-        <b>{{ STATUTS[diplo(element).statut].label }}</b><template v-if="diplo(element).genre === 'guilde' || diplo(element).genre === 'espece'"> ({{ diplo(element).nom }})</template><template v-if="diplo(element).note"> : {{ diplo(element).note }}</template>
+        <b>{{ STATUTS[diplo(element).statut].label }}</b><template v-if="['guilde', 'espece', 'sortes'].includes(diplo(element).genre)"> ({{ diplo(element).nom }})</template><template v-if="diplo(element).note"> : {{ diplo(element).note }}</template>
       </div>
       <v-skeleton-loader v-if="chargement" type="text@4" class="bg-transparent" />
       <template v-else>

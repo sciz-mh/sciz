@@ -304,9 +304,9 @@ function peint () {
     g.beginPath()
     if (statut === 'ennemi') { g.moveTo(cx, cy - r); g.lineTo(cx + r, cy); g.lineTo(cx, cy + r); g.lineTo(cx - r, cy); g.closePath() } else g.arc(cx, cy, r, 0, 7)
     g.strokeStyle = coul.surface; g.lineWidth = 5; g.stroke()
-    if (pile) { g.fillStyle = STATUTS[statut].color; g.fill(); continue }
+    if (pile) { g.fillStyle = STATUTS[statut]?.color || '#888'; g.fill(); continue }
     g.setLineDash(statut === 'surveille' ? [5, 3] : [])
-    g.strokeStyle = STATUTS[statut].color; g.lineWidth = 2.5; g.stroke(); g.setLineDash([])
+    g.strokeStyle = STATUTS[statut]?.color || '#888'; g.lineWidth = 2.5; g.stroke(); g.setLineDash([])
   }
 
   if (props.trajet) {
