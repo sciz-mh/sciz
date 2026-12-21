@@ -50,7 +50,7 @@
       <template v-else>
         <div v-if="erreur" class="sous">{{ erreur }}</div>
         <!-- Deux caractéristiques courtes par ligne, les longues sur toute la largeur -->
-        <dl v-if="fiche?.lignes.length" class="lignes"><div v-for="[k, v] in fiche.lignes" :key="k" :class="{ longue: k.length + v.length > 17 }"><dt>{{ k }}</dt><dd>{{ v }}</dd></div></dl>
+        <dl v-if="fiche?.lignes.length" class="lignes"><div v-for="([k, v], i) in fiche.lignes" :key="k + i" :class="{ longue: k.length + v.length > 17 }"><dt>{{ k }}</dt><dd><a v-if="position(k, v)" href="#" class="lien" @click.prevent="$emit('aller', position(k, v))">{{ v }}</a><template v-else>{{ v }}</template></dd></div></dl>
         <div v-else-if="fiche" class="sous">{{ commune ? 'Rien de plus n\'est connu de tous.' : 'La coterie n\'en sait pas plus.' }}</div>
         <template v-if="events.length">
           <div class="section-title mt-2">Derniers événements</div>
@@ -88,7 +88,9 @@ const props = defineProps({
   admin: Boolean,
   fond: { type: Number, default: 0 }, // profondeur proposée pour un trajet depuis une case vide
 })
-defineEmits(['fermer', 'marquer', 'trajet', 'zoom'])
+defineEmits(['fermer', 'marquer', 'trajet', 'zoom', 'aller'])
+// « Destination » et « Origine » d'un portail : on va voir l'autre bout
+const position = (k, v) => { const m = (k === 'Destination' || k === 'Origine') && v.match(/^(-?\d+) \/ (-?\d+) \/ (-?\d+)$/); return m ? { x: +m[1], y: +m[2], n: +m[3] } : null }
 
 const commune = computed(() => props.coterieId === COMMUNE.id)
 const depuis = (e) => (commune.value && e.vu < 1440 ? 'il y a moins de 24 h' : anciennete(e.vu)) // la carte communautaire ne dit que le jour
@@ -154,5 +156,6 @@ watch(element, async (e) => {
 .lignes .longue { grid-column: 1 / -1; }
 .lignes dt { flex: none; opacity: 0.65; }
 .lignes dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.lignes .lien { color: rgb(var(--v-theme-primary)); }
 .evenement { padding: 2px 0; font-size: 0.76rem; border-top: thin solid rgba(var(--v-border-color), var(--v-border-opacity)); overflow-wrap: anywhere; }
 </style>

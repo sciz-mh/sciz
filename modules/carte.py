@@ -180,7 +180,9 @@ def carte(coterie, user_id, jours=7):
     d = _details('select id from sciz.champi where id = any(:i) and destroyed is not true', champis)
     out['champignons'] = [{'id': i, 'nom': 'Champignon', 'x': x, 'y': y, 'n': n, 'vu': min_(t)} for i, (t, x, y, n, _) in champis.items() if i in d]
 
-    out['pieges'] = [{'id': p.id, 'nom': 'Piège' + (' à ' + p.piege_type if p.piege_type else ''), 'x': p.pos_x, 'y': p.pos_y, 'n': p.pos_n} for p in _pieges(coterie)]
+    # Portails de la coterie et leur sortie, pour les relier sur la carte : [[x, y, n, xd, yd, nd]]
+    out['liens'] = [[p['x'], p['y'], p['n'], p['xd'], p['yd'], p['nd'], p['id']] for p in portails(coterie) if None not in (p['xd'], p['yd'], p['nd'])]
+    out['pieges'] = [{'id': p['id'], 'nom': p['nom'], 'x': p['x'], 'y': p['y'], 'n': p['n'], 'coterie': p['coterie']} for p in _pieges(coterie, vue)]
     out['diplomatie'], out['statuts'], out['admin'] = diplomatie.liste(coterie.id), diplomatie.statuts(coterie.id), coterie.has_partage(user_id, True)
     return out
 
@@ -240,9 +242,23 @@ def portails(coterie):
     return [{'id': p.id, 'x': p.pos_x, 'y': p.pos_y, 'n': p.pos_n, 'xd': p.pos_x_dst, 'yd': p.pos_y_dst, 'nd': p.pos_n_dst, 'creation': p.creation_datetime, 'createur': nom} for p, nom in rows]
 
 
-def _pieges(coterie):
+def _pieges(coterie, vue):
+    """Pièges posés par la coterie (coterie: True), et ceux que ses membres ont vus depuis 30 jours sans les avoir posés.
+    D'un piège qui n'est pas à elle, la coterie ne sait que ce qu'elle a vu : ni poseur, ni MM, ni date."""
     poseurs = coterie.members_list_sharing(True, None, True)
-    return sg.db.session.query(Piege).filter(Lieu.owner_id.in_(poseurs), Lieu.destroyed.isnot(True), Lieu.pos_x.isnot(None), Lieu.pos_n.isnot(None)).all() if poseurs else []
+    if not poseurs and not vue:
+        return []
+    rows = sg.db.session.execute(text(
+        "select l.id, l.nom, l.pos_x, l.pos_y, l.pos_n, l.owner_id = any(:p), p.piege_type, p.piege_mm, p.creation_datetime, b.nom, l.owner_id from sciz.lieu l "
+        "left join sciz.lieu_piege p on p.id = l.id left join sciz.being b on b.id = l.owner_id "
+        "where (l.type = 'Piège' or l.nom like 'Piège%%') and l.destroyed is not true and l.pos_x is not null and l.pos_n is not null "
+        "and (l.owner_id = any(:p) or (l.last_seen_by = any(:v) and l.last_seen_at > now() - interval '30 days'))"), {'p': list(poseurs), 'v': list(vue)})
+    out = []
+    for i, nom, x, y, n, sien, t, mm, quand, poseur, pid in rows:
+        sien = bool(sien)
+        out.append({'id': i, 'nom': ('Piège à ' + t) if t else (nom or 'Piège').strip(), 'x': x, 'y': y, 'n': n, 'coterie': sien,
+                    'mm': mm if sien else None, 'creation': quand if sien else None, 'poseur': '%s (%s)' % (poseur, pid) if sien and pid else None})
+    return out
 
 
 # FICHES
@@ -316,11 +332,16 @@ def fiche(coterie, genre, id_):
             l, nom = [('Qualité', v('qualite'))], v('nom') or 'Champignon'
         return _fiche('%s (%s)' % (nom, id_), l)
     if genre == 'pieges':
-        p = next((p for p in _pieges(coterie) if p.id == id_), None)
+        p = next((p for p in _pieges(coterie, coterie_sharers(coterie)[2]) if p['id'] == id_), None)
         if p is None:
             return None
-        return _fiche('Piège%s (%s)' % (' à ' + p.piege_type if p.piege_type else '', id_), [
-            ('Posé par', p.owner.nom_complet if p.owner else None), ('MM', p.piege_mm and str(p.piege_mm)), ('Posé le', _date(p.creation_datetime))])
+        return _fiche('%s (%s)' % (p['nom'], id_), [('Posé par', p['poseur'] if p['coterie'] else 'inconnu'), ('MM', p['mm'] and str(p['mm'])), ('Posé le', _date(p['creation']))])
+    if genre == 'lieux' and id_ < 0:
+        # Sortie pas encore vue d'un portail de la coterie : numéro du portail en négatif, la coterie seule la connaît
+        sien = next((d for d in portails(coterie) if d['id'] == -id_), None) if coterie else None
+        if sien is None:
+            return None
+        return _fiche('Sortie de Portail (pas encore vue)', [('Origine', '%(x)s / %(y)s / %(n)s' % sien), ('Créé le', _date(sien['creation'])), ('Créé par', sien['createur'])])
     if genre == 'lieux':
         p = sg.db.session.get(Lieu, id_)
         if p is None or isinstance(p, Piege) or (p.nom or '').startswith('Piège'):
@@ -331,7 +352,7 @@ def fiche(coterie, genre, id_):
             sien = next((d for d in siens if d['id'] == id_), None)
             if sien:
                 l = [('Destination', '%(xd)s / %(yd)s / %(nd)s' % sien), ('Créé le', _date(sien['creation'])), ('Créé par', sien['createur'])]
-            l += [('Vient de', '%(x)s / %(y)s / %(n)s' % d) for d in siens if (d['xd'], d['yd'], d['nd']) == (p.pos_x, p.pos_y, p.pos_n)]
+            l += [('Origine', '%(x)s / %(y)s / %(n)s' % d) for d in siens if (d['xd'], d['yd'], d['nd']) == (p.pos_x, p.pos_y, p.pos_n)]
         if p.tgv:
             l.append(('Gare T.G.V.', 'fermée au public' if p.tgv_prix >= 20000 else 'prix public %s GG' % p.tgv_prix if p.tgv_prix else 'gratuite'))
         return _fiche('%s (%s)' % ((p.nom or 'Lieu').strip(), id_), l + [('Vu le', _date(p.last_seen_at))])

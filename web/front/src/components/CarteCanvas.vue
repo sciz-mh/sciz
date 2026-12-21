@@ -44,6 +44,7 @@ const props = defineProps({
   trajet: { type: Object, default: null }, // { etapes } de lib/trajet.js
   marques: { type: Map, required: true }, // clé de case -> statut de diplomatie
   choix: { type: Object, default: null }, // case { x, y } ou tas { x, y, cases } sélectionné
+  liens: { type: Array, default: () => [] }, // [[x, y, n, xd, yd, nd]] : portails de la case choisie et leur sortie
 })
 const emit = defineEmits(['choisir', 'double'])
 // Zones annotées : [{ x0, y0, x1, y1, texte, couleur? }], cases incluses
@@ -60,6 +61,7 @@ function autreTeinte (actuelle) {
 
 const REGLE = 22
 const TRAJET = '#1565d8'
+const PORTAIL = '#8e5bb5' // le violet des icônes de portail
 const Z_MIN = 8
 const DOUBLE = 250 // ms entre deux clics
 const ICONE = 20 // pixels : la pastille d'une icône seule sur la carte dézoomée
@@ -91,6 +93,9 @@ for (const c of CATEGORIES) {
   icones[c.key] = i
 }
 icones.membres = icones.trolls
+icones.portailsCoterie = icones.portails; icones.piegesCoterie = icones.pieges
+icones.entree = new Image(); icones.entree.onload = dessine; icones.entree.src = image('entree-de-portail')
+const entree = (e) => /^Portail\b/.test(e.nom || '')   // la botte y entre ; sorties, gares et téléporteurs : la botte en sort
 
 function change (v) {
   const n = { ...vue.value, ...v }
@@ -267,7 +272,7 @@ function clavier (e) {
 // --- Dessin ---
 let prevu = 0
 function dessine () { prevu ||= requestAnimationFrame(() => { prevu = 0; peint() }) }
-watch([() => props.cases, () => props.trous, () => props.choix, () => props.moi, () => props.marques, () => props.trajet, zones, edition, vue, taille, couleurs], dessine)
+watch([() => props.cases, () => props.trous, () => props.choix, () => props.moi, () => props.marques, () => props.trajet, () => props.liens, zones, edition, vue, taille, couleurs], dessine)
 watch(vue, () => { if (edition.value) ouvreZone(edition.value.i, edition.value.nouvelle) }) // la saisie suit sa zone (texte tapé gardé)
 
 const opacite = (vu) => (vu < 1440 ? 1 : vu < 10080 ? 0.6 : 0.4)
@@ -335,10 +340,10 @@ function peint () {
   // Pastille d'un groupe d'éléments, dans un carré de s pixels ; son nombre va dans le coin d'un carré de b pixels
   const pastille = (c, els, cx, cy, s, b = s) => {
     const alpha = opacite(els.reduce((m, e) => Math.min(m, e.vu ?? 0), Infinity))
-    const ic = icones[c]
+    const ic = (c === 'portails' || c === 'portailsCoterie') && els.every(entree) ? icones.entree : icones[c]
     g.fillStyle = CAT[c].color
     if (s < 12 || !icone(ic, cx, cy, s * 0.72, () => {
-      g.globalAlpha = (c === 'membres' ? 0.5 : 0.22) * alpha
+      g.globalAlpha = (c === 'membres' || c.endsWith('Coterie') ? 0.5 : 0.22) * alpha
       g.beginPath(); g.arc(cx, cy, s * 0.46, 0, 7); g.fill()
       g.globalAlpha = alpha
     })) {
@@ -410,6 +415,18 @@ function peint () {
     if (pile) { g.fillStyle = STATUTS[statut]?.color || '#888'; g.fill(); continue }
     g.setLineDash(statut === 'surveille' ? [5, 3] : [])
     g.strokeStyle = STATUTS[statut]?.color || '#888'; g.lineWidth = 2.5; g.stroke(); g.setLineDash([])
+  }
+
+  // Portail -> sortie : pointillé violet, flèche vers la sortie
+  for (const [x, y, , xd, yd] of props.liens) {
+    const [ax, ay, bx, by] = [X(x) + t / 2, Y(y) + t / 2, X(xd) + t / 2, Y(yd) + t / 2]
+    g.lineCap = 'round'; g.setLineDash([8, 6])
+    for (const [c, l] of [[coul.surface, 6], [PORTAIL, 3]]) { g.strokeStyle = c; g.lineWidth = l; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke() }
+    g.setLineDash([])
+    const a = Math.atan2(by - ay, bx - ax); const r = Math.max(6, Math.min(12, t * 0.5)); const px = bx - Math.cos(a) * r * 0.6; const py = by - Math.sin(a) * r * 0.6
+    g.fillStyle = PORTAIL; g.strokeStyle = coul.surface; g.lineWidth = 2
+    g.beginPath(); g.moveTo(px + Math.cos(a) * r, py + Math.sin(a) * r)
+    g.lineTo(px + Math.cos(a + 2.5) * r, py + Math.sin(a + 2.5) * r); g.lineTo(px + Math.cos(a - 2.5) * r, py + Math.sin(a - 2.5) * r); g.closePath(); g.stroke(); g.fill()
   }
 
   if (props.trajet) {

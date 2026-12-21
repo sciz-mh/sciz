@@ -52,7 +52,7 @@ class tpEvent(Event):
 
     # Additional build logics
     def icon(self):
-        return 'portal.png'
+        return 'portail.svg'
 
 # SQLALCHEMY LISTENERS (same listener types executed in order)
 @event.listens_for(tpEvent, 'before_insert')

@@ -12,7 +12,7 @@ export const CATEGORIES = [
   { key: 'suivants', label: 'Suivants et gowaps', un: 'suivant', des: 'suivants', color: '#9a6b4f', icon: 'follower-map-icon' },
   { key: 'tresors', label: 'Trésors', un: 'trésor', des: 'trésors', color: '#e0a100', icon: 'treasure-map-icon' },
   { key: 'champignons', label: 'Champignons', un: 'champignon', des: 'champignons', color: '#a443c4', icon: 'mushroom-map-icon' },
-  { key: 'pieges', label: 'Pièges de la coterie', un: 'piège', des: 'pièges', color: '#e8590c', icon: 'trap', danger: true },
+  { key: 'pieges', label: 'Pièges', un: 'piège', des: 'pièges', color: '#e8590c', icon: 'trap', danger: true },
   { key: 'danger', label: 'Trous, puits, geysers, fissures', un: 'puits ou geyser', des: 'puits ou geysers', color: '#d62828', icon: 'place-map-icon', danger: true },
   { key: 'portails', label: 'Gares T.G.V., portails, téléporteurs', un: 'gare ou portail', des: 'gares ou portails', color: '#0f8f98', icon: 'saut-de-portail', off: true },
   { key: 'repaires', label: 'Repaires de monstres', un: 'repaire de monstres', des: 'repaires de monstres', color: '#7b8d1f', icon: 'place-map-icon', off: true },
@@ -21,7 +21,11 @@ export const CATEGORIES = [
 export const CAT = Object.fromEntries(CATEGORIES.map((c, i) => [c.key, { ...c, rang: i }]))
 // Un seul filtre pour tous les trõlls, mais ceux de la coterie ont leur couleur sur la carte
 CAT.membres = { ...CAT.trolls, un: 'trõll de la coterie', des: 'trõlls de la coterie', color: '#12a150', rang: -1 }
-const genreDe = (e) => (e.membre ? 'membres' : e.cat)
+// De même pour les portails créés par la coterie et les pièges qu'elle a posés (les autres : vus par ses membres)
+CAT.portailsCoterie = { ...CAT.portails, un: 'portail de la coterie', des: 'portails de la coterie', color: CAT.membres.color, rang: CAT.portails.rang - 0.5 }
+CAT.piegesCoterie = { ...CAT.pieges, un: 'piège de la coterie', des: 'pièges de la coterie', color: CAT.membres.color, rang: CAT.pieges.rang - 0.5 }
+export const COULEUR_COTERIE = { trolls: CAT.membres.color, portails: CAT.membres.color, pieges: CAT.membres.color }
+const genreDe = (e) => (e.membre ? 'membres' : e.coterie && CAT[e.cat + 'Coterie'] ? e.cat + 'Coterie' : e.cat)
 export const couleurDe = (e) => CAT[genreDe(e)].color
 const CAT_LIEU = { lieu: 'lieux', transport: 'portails', repaire: 'repaires', danger: 'danger' }
 

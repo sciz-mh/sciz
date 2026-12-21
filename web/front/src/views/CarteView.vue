@@ -49,7 +49,7 @@
 
           <details ref="blocTrajet" class="mt-3" :open="!!(trajetDe || trajetVers)">
             <summary class="section-title">Trajet</summary>
-            <TrajetPanel v-if="donnees" v-model:depart="trajetDe" v-model:arrivee="trajetVers" v-model:opts="trajetOpts" class="mt-2" :moi="donnees.moi || null" :terrain="leTerrain" :pret="pret" @trajet="traceTrajet" />
+            <TrajetPanel v-if="donnees" v-model:depart="trajetDe" v-model:arrivee="trajetVers" v-model:opts="trajetOpts" class="mt-2" :moi="donnees.moi || null" :terrain="leTerrain" :pret="pret" :lieux="lieuxVus" @trajet="traceTrajet" />
           </details>
 
           <template v-if="coterieId > 0">
@@ -68,7 +68,7 @@
             <span class="section-title">Profondeur</span>
             <span class="flex-grow-1 valeur">{{ toutN ? 'toutes' : n[0] === n[1] ? `N ${n[0]}` : `N ${n[1]} à ${n[0]}` }}</span>
             <v-btn v-if="!toutN" icon size="x-small" density="compact" variant="text" aria-label="Toutes les profondeurs" @click="n = [N_MIN, 0]"><v-icon :icon="mdiClose" /><v-tooltip activator="parent">Toutes les profondeurs</v-tooltip></v-btn>
-            <v-btn v-if="donnees?.moi" icon size="x-small" density="compact" variant="text" aria-label="5 niveaux autour de mon trõll" @click="n = [Math.max(N_MIN, donnees.moi.n - 5), Math.min(0, donnees.moi.n + 5)]"><v-icon :icon="mdiCrosshairsGps" /><v-tooltip activator="parent">5 niveaux autour de mon trõll</v-tooltip></v-btn>
+            <v-btn v-if="donnees?.moi" icon size="x-small" density="compact" variant="text" aria-label="5 niveaux autour de mon trõll, 5 de plus à chaque clic" @click="autourDeMoi"><v-icon :icon="mdiCrosshairsGps" /><v-tooltip activator="parent">5 niveaux autour de mon trõll, 5 de plus à chaque clic</v-tooltip></v-btn>
           </div>
           <v-range-slider v-model="n" :min="N_MIN" :max="0" :step="1" hide-details density="compact" color="primary" :thumb-size="14" :track-size="3" class="curseur" aria-label="Profondeur" />
 
@@ -88,7 +88,7 @@
                   :title="figees.includes(c.key) ? 'Affichée sans filtre. Clic : cachée' : cats.includes(c.key) ? 'Affichée, filtrée. Clic : affichée sans filtre' : 'Cachée. Clic : affichée'" @click="bascule(c.key)">
             <v-icon :icon="figees.includes(c.key) ? mdiLock : cats.includes(c.key) ? mdiCheckboxMarked : mdiCheckboxBlankOutline" size="18" :color="cats.includes(c.key) ? c.color : undefined" />
             <span class="pastille" :class="c.danger && 'hachures ' + c.key" :style="{ background: c.danger ? undefined : c.color }" />
-            <span class="flex-grow-1">{{ c.label }}<span v-if="c.key === 'trolls' && coterieId > 0" class="dont"><span class="pastille" :style="{ background: CAT.membres.color }" /> Coterie</span></span>
+            <span class="flex-grow-1">{{ c.label }}<span v-if="COULEUR_COTERIE[c.key] && coterieId > 0" class="dont"><span class="pastille" :style="{ background: COULEUR_COTERIE[c.key] }" /> Coterie</span></span>
             <span class="compte">{{ fmt((comptes[c.key] || 0) + (c.key === 'danger' ? trous.size : 0)) }}</span>
           </button>
         </v-card>
@@ -106,8 +106,8 @@
           <v-btn icon size="small" variant="text" aria-label="Copier l'image de la carte" @click="copieImage"><v-icon :icon="mdiImageOutline" /><v-tooltip activator="parent">Copier l'image</v-tooltip></v-btn>
         </div>
         <div ref="toile" class="toile">
-          <CarteCanvas ref="canvas" v-model:vue="vue" v-model:zones="zones" :cases="cases" :trous="cats.includes('danger') ? trous : VIDE" :moi="donnees?.moi || null" :marques="marques" :trajet="trajet" :choix="choix" class="fill-height" @choisir="choisir" @double="doubleClic" />
-          <v-card v-if="choix && desktop" class="card-outlined detail" :style="place" @pointerdown="saisit"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" @zoom="approche" /></v-card>
+          <CarteCanvas ref="canvas" v-model:vue="vue" v-model:zones="zones" :cases="cases" :trous="cats.includes('danger') ? trous : VIDE" :moi="donnees?.moi || null" :marques="marques" :trajet="trajet" :choix="choix" :liens="liensChoix" class="fill-height" @choisir="choisir" @double="doubleClic" />
+          <v-card v-if="choix && desktop" class="card-outlined detail" :style="place" @pointerdown="saisit"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" @zoom="approche" @aller="allerA" /></v-card>
         </div>
         <div class="text-body-small text-medium-emphasis mt-2">
           <template v-if="donnees && commune">Monstres vus par les inscrits, au jour près, chargés à {{ donnees.heure.slice(11, 16).replace(':', 'h') }}. Niveaux du bestiaire.</template>
@@ -119,7 +119,7 @@
     </div>
 
     <v-bottom-sheet v-if="!desktop" :model-value="!!choix" scrollable @update:model-value="choix = null">
-      <v-card v-if="choix" class="detail-mobile"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" @zoom="approche" /></v-card>
+      <v-card v-if="choix" class="detail-mobile"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" @zoom="approche" @aller="allerA" /></v-card>
     </v-bottom-sheet>
     <!-- Résultats de la recherche, ou éléments de la diplomatie en vue : un clic montre l'élément sur la carte -->
     <v-dialog :model-value="!!fenetre" max-width="560" scrollable @update:model-value="fenetre = null">
@@ -153,7 +153,7 @@ import DiplomatieDialog from '../components/DiplomatieDialog.vue'
 import CoterieSelect from '../components/CoterieSelect.vue'
 import TrajetPanel from '../components/TrajetPanel.vue'
 import { getCarte, getCarteLieux } from '../lib/api'
-import { CAT, CATEGORIES, COMMUNES, N_MIN, STATUTS, appliqueStatuts, VUE_DEPART, VUE_MAX, cle, couleurDe, diplomate, elementsCoterie, elementsLieux, filtre, lieuCommun, parCase, trousDe } from '../lib/carte'
+import { CAT, CATEGORIES, COMMUNES, COULEUR_COTERIE, N_MIN, STATUTS, appliqueStatuts, VUE_DEPART, VUE_MAX, cle, couleurDe, diplomate, elementsCoterie, elementsLieux, filtre, lieuCommun, parCase, plat, trousDe } from '../lib/carte'
 import { COMMUNE, allMemberCoteries, loadGroups } from '../lib/coteries'
 import { copyText, notify } from '../lib/notify'
 import { prefs, read } from '../lib/prefs'
@@ -278,16 +278,33 @@ function parDefaut () {
 }
 
 // --- Filtres ---
-const tous = computed(() => elements.value.concat(commune.value ? lieux.value.els.filter(lieuCommun) : lieux.value.els))
+// Portails créés par la coterie, et leurs sorties : leur propre couleur
+const lieuxVus = computed(() => {
+  if (commune.value) return lieux.value.els.filter(lieuCommun)
+  const l = donnees.value?.liens || []
+  if (!l.length) return lieux.value.els
+  const ids = new Set(l.map((p) => p[6])); const sorties = new Set(l.map((p) => `${p[3]}/${p[4]}/${p[5]}`))
+  const els = lieux.value.els.map((e) => (e.cat === 'portails' && (ids.has(e.id) || (/^Sortie/.test(e.nom) && sorties.has(`${e.x}/${e.y}/${e.n}`))) ? { ...e, coterie: true } : e))
+  // Sortie d'un portail de la coterie pas encore vue dans une vue : on la montre quand même, à la coterie seule (son vrai numéro est inconnu)
+  const vues = new Set(els.filter((e) => /^Sortie/.test(e.nom)).map((e) => `${e.x}/${e.y}/${e.n}`))
+  return els.concat(l.filter((p) => !vues.has(`${p[3]}/${p[4]}/${p[5]}`)).map((p) => ({ genre: 'lieux', cat: 'portails', id: -p[6], nom: 'Sortie de Portail', x: p[3], y: p[4], n: p[5], vu: 0, coterie: true, cherche: plat('Sortie de Portail ' + p[6]) })))
+})
+const tous = computed(() => elements.value.concat(lieuxVus.value))
 const categories = computed(() => (commune.value ? CATEGORIES.filter((c) => COMMUNES.includes(c.key)).map((c) => (c.key === 'portails' ? { ...c, label: 'Gares T.G.V., téléporteurs' } : c)) : CATEGORIES))
 const toutN = computed(() => n.value[0] <= N_MIN && n.value[1] >= 0)
 // La saisie en cours compte déjà, comme un critère de plus
 const criteres = computed(() => ({ n: n.value, criteres: [...liste.value, recherche.value], figees: new Set(figees.value), nivMin: nombre(nivMin.value, null), nivMax: nombre(nivMax.value, null), familles: familles.value }))
 const filtres = computed(() => tous.value.filter(filtre({ ...criteres.value, cats: new Set(cats.value) })))
 // Mon trõll reste sur la carte quels que soient les filtres, sans entrer pour autant dans les résultats de recherche
+// Toujours affichés, quels que soient les filtres : soi-même, et ce qui est au départ et à l'arrivée du trajet
 const affiches = computed(() => {
   const moi = elements.value.find((e) => e.genre === 'trolls' && e.id === session.user?.id)
-  return moi && !filtres.value.includes(moi) ? [...filtres.value, moi] : filtres.value
+  const et = trajet.value?.etapes
+  const bouts = et?.length ? [et[0].de, et.at(-1).a] : []
+  const enPlus = [moi, ...tous.value.filter((e) => bouts.some((p) => p.x === e.x && p.y === e.y && p.n === e.n))]
+  const deja = new Set(filtres.value)
+  const ajout = [...new Set(enPlus)].filter((e) => e && !deja.has(e))
+  return ajout.length ? [...filtres.value, ...ajout] : filtres.value
 })
 const cases = computed(() => parCase(affiches.value))
 const comptes = computed(() => {
@@ -414,7 +431,8 @@ function approche () {
   choix.value = null
 }
 const choix = ref(null)
-const choisir = (c) => { choix.value = c }
+// Recliquer sur la case (ou le tas) déjà choisie la désélectionne
+const choisir = (c) => { choix.value = choix.value && !choix.value.element && choix.value.x === c.x && choix.value.y === c.y && !!choix.value.cases === !!c.cases ? null : c }
 const fond = computed(() => (n.value[0] === n.value[1] ? n.value[0] : donnees.value?.moi?.n ?? 0)) // profondeur proposée pour une case vide
 const detail = computed(() => {
   const c = choix.value
@@ -455,6 +473,27 @@ function montre (e) {
 // --- Barre d'outils ---
 const tiroir = ref(false)
 const saisie = ref('')
+// 5 niveaux autour de mon trõll ; un nouveau clic en ajoute 5 de chaque côté
+function autourDeMoi () {
+  const m = donnees.value.moi.n
+  const de = (k) => [Math.max(N_MIN, m - 5 * k), Math.min(0, m + 5 * k)]
+  const k = Array.from({ length: 30 }, (_, i) => i + 1).find((i) => de(i)[0] === n.value[0] && de(i)[1] === n.value[1])
+  // Déjà sur toute la profondeur : on repart à ±5
+  n.value = de(k && !(n.value[0] === N_MIN && n.value[1] === 0) ? k + 1 : 1)
+}
+// Autre bout d'un portail : la carte s'y centre et choisit sa case, à une profondeur qui la montre
+function allerA (p) {
+  if (p.n < n.value[0] || p.n > n.value[1]) n.value = [N_MIN, 0]
+  vue.value = { ...vue.value, x: p.x, y: p.y }
+  choix.value = { x: p.x, y: p.y }
+}
+// Portails de la coterie qui partent de la case choisie ou y arrivent
+const liensChoix = computed(() => {
+  const c = choix.value
+  if (!c || !donnees.value?.liens) return []
+  const cles = new Set(c.cases || [cle(c.x, c.y)])
+  return donnees.value.liens.filter(([x, y, , xd, yd]) => cles.has(cle(x, y)) || cles.has(cle(xd, yd)))
+})
 function aller () {
   const m = saisie.value.match(/-?\d+/g)
   if (!m || m.length < 2) return notify.error('Écrivez deux nombres, par exemple 12 / -34')
