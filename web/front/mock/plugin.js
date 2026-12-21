@@ -237,6 +237,53 @@ const routes = [
     : [200, { titre: `Exemple (${id})`, lien: genre === 'monstres' ? 'https://games.mountyhall.com' : null, blason: genre === 'monstres' ? 'https://www.mountyhall.com/images/Monstres/VB_BoujDla.jpg' : null, lignes: genre === 'lieux' ? [['Destination', '20 / 5 / -40'], ['Origine', '3 / 4 / -5']] : genre === 'trolls' ? [['Race', 'Durakuir'], ['Niveau', '42'], ['Points de vie', '180 / 240'], ['Attaque', '12D6 +8 +2'], ['Esquive', '14D6 +3 -4'], ['Dégâts', '9D3 +12 +4'], ['Vue', '7 +2'], ['Profil du', '17/12/2026 à 10h33']]
       : [['Famille', 'Monstre'], ['Blessure', '20%, vie 187 à 194'], ['Niveau', '24'], ['PV', '230 à 250'], ['ATT', '8 à 9D6'], ['ESQ', '1D6 au plus'], ['DEG', '12 à 13D3'], ['REG', '15 à 16D3'], ['ARM', '1D3 au plus'], ['ARMP', '16'], ['ARMM', '1 au plus'], ['VUE', '6 à 7'], ['MM', '100 au plus'], ['RM', '10600 à 12500'], ['Capacité', 'Spores : Esquive | Dégâts | Régénération | Vue, 2 tours'], ['Attaques par tour', '1'], ['Vitesse', 'Lente'], ['Voit le caché', 'non'], ['Attaque à distance', 'oui'], ['Attaque magique', 'non'], ['Dernières infos', '01/10/2026 à 10h33']] }])],
   ['GET', /^\/nbCDM$/, () => [200, 48213]],
+  ['GET', /^\/trollarium\/cherche/, (req) => {
+    const q = (new URL(req.url, 'http://x').searchParams.get('q') || '').toLowerCase()
+    return [200, [ME, ...MAISONNEE, ...TROLLS].filter((t, i, l) => l.findIndex((u) => u.id === t.id) === i && (t.nom.toLowerCase().includes(q) || String(t.id).startsWith(q))).slice(0, 20).map((t) => ({ id: t.id, nom: t.nom, race: t.race || 'Kastar', niv: t.niv || 30 }))]
+  }],
+  ['GET', /^\/trollarium\/(\d+)\/mail\/(\d+)$/, (req, res, [cid, id]) => [200, { sujet: '[MountyHall] Résultat de votre Projectile Magique', texte: 'Vous avez utilisé le sortilège Projectile Magique sur Krok Mâchefer (104003).\nJet d\'attaque : 52\nDégâts : 40, il ne perd que 31 points de vie.', time: new Date().toISOString().slice(0, 19).replace('T', ' '), owner_nom: 'Grümf le Vaillant' }]],
+  ['GET', /^\/trollarium\/(\d+)\/raccourcis$/, (req, res, [cid]) => {
+    if (cid === '0' && currentUser.id === 104001) return [200, { membres: [], ennemis: [], statuts: [] }]
+    if (!myPartage(+cid)) return [401, { message: 'Autorisation requise' }]
+    const membres = partagesOf(+cid).filter((p) => !p.pending && !p.end).map((p) => [ME, ...MAISONNEE, ...TROLLS].find((t) => t.id === p.user_id)).filter(Boolean)
+    const groupe = +cid !== 1
+    return [200, { membres: membres.map((t) => ({ id: t.id, nom: t.nom })),
+      ennemis: groupe ? TROLLS.slice(1, 6).map((t, i) => ({ id: t.id, nom: t.nom, statut: i < 3 ? 'ennemi' : 'surveille' })) : [],
+      statuts: groupe ? [{ cle: 'ennemi', label: 'Ennemi', couleur: '#e00022', type: 'ennemi' }, { cle: 'surveille', label: 'À surveiller', couleur: '#f08c00', type: 'ennemi' }] : [] }]
+  }],
+  ['GET', /^\/trollarium\/(\d+)\/(\d+)$/, (req, res, [cid, id]) => {
+    if (!(cid === '0' && currentUser.id === 104001) && !myPartage(+cid)) return [401, { message: 'Autorisation requise' }]
+    const t = [ME, ...MAISONNEE, ...TROLLS].find((u) => u.id === +id)
+    if (!t) return [404, { message: 'Cette coterie ne sait rien de ce trõll' }]
+    const profil = [ME, ...MAISONNEE].some((u) => u.id === +id)
+    const sec = (d) => httpDate(parisWall(Date.now() - d * 60000))
+    return [200, {
+      troll: { id: t.id, nom: t.nom, race: 'Kastar', niv: 32, blason: null },
+      fiche: { pdv: 187, base_pdv_min: 200, base_pdv_max: 200, bonus_pdv_phy: 10, bonus_pdv_mag: 0, pa: 4, next_dla: sec(-200), fatigue: 3, base_concentration: 5, pos_x: -12, pos_y: 34, pos_n: -40, pi: 8000, pi_disp: 120, gg: 239,
+        base_att_min: 12, base_att_max: 12, bonus_att_phy: 4, bonus_att_mag: 2, base_esq_min: 9, base_esq_max: 9, bonus_esq_phy: -1, base_deg_min: 10, base_deg_max: 10, bonus_deg_phy: 6, bonus_deg_mag: 3,
+        base_reg_min: 4, base_reg_max: 4, bonus_reg_mag: 2, base_arm_min: 8, base_arm_max: 8, bonus_arm_phy: 9, base_vue_min: 6, base_vue_max: 6, bonus_vue_mag: 1, base_mm_min: 400, base_mm_max: 400, base_rm_min: 450, base_rm_max: 450, bonus_rm_mag: 30,
+        base_tour_min: 690, bonus_tour_phy: 5, bonus_tour_mag: -20, malus_poids_phy: 20, malus_poids_mag: 0, tour: 695, camouflage: true, nb_parade_prog: 1 },
+      capacites: [{ type: 'Compétence', nom: 'Botte Secrète', niv: 1, percent: 90, values: null }, { type: 'Compétence', nom: 'Botte Secrète', niv: 2, percent: 85, values: null },
+        { type: 'Compétence', nom: 'Connaissance des Monstres', niv: 1, percent: 90, values: null }, { type: 'Compétence', nom: 'Connaissance des Monstres', niv: 2, percent: 90, values: null }, { type: 'Compétence', nom: 'Connaissance des Monstres', niv: 3, percent: 78, values: null },
+        { type: 'Compétence', nom: 'Course', niv: 1, percent: 90, values: null },
+        { type: 'Sortilège', nom: 'Projectile Magique', niv: 1, percent: 90, values: 'Att 12D6 | Deg 6D3' }, { type: 'Sortilège', nom: 'Identification des Trésors', niv: 1, percent: 80, values: null }, { type: 'Sortilège', nom: 'Identification des Trésors', niv: 2, percent: 80, values: null }],
+      sources: { sp4: sec(40), aa: null, vu: [sec(10), 'Krok Mâchefer'], depuis_aa: [] },
+      profil,
+      equipement: !profil ? [] : [{ id: 1, nom: 'Casque à cornes', type: 'Casque', templates: 'du Rat', effet: 'ATT : +0\\+1 | Armure : +2 | VUE : -1', poids: '5', equipe: 1 },
+        { id: 2, nom: 'Gourdin clouté', type: 'Arme (1 main)', templates: '', effet: 'ATT : -1 | DEG : +4\\+2 | TOUR : +30 min', poids: '12.5', equipe: 16 },
+        { id: 3, nom: 'Anneau magique', type: 'Anneau', templates: 'du Temps', effet: 'TOUR : -30 min | RM : +5 %', poids: '2.5', equipe: 64 },
+        { id: 4, nom: 'Armure d\'anneaux', type: 'Armure', templates: 'de l\'Ours en Mithril', effet: 'ESQ : -4\\-1 | PV : +5 | Armure : +8 | RM : +180 %', poids: '40', equipe: 4 },
+        { id: 5, nom: 'Talisman d\'Obsidienne', type: 'Talisman', templates: 'du Temps', effet: 'REG : -4\\+2 | TOUR : +30 min', poids: '2.5', equipe: 2 },
+        { id: 6, nom: 'Boursin', type: 'Conteneur', templates: '', effet: 'Cette énorme bourse en cuir…', poids: '3', equipe: 92 },
+        { id: 7, nom: 'Jambières en maille', type: 'Bottes', templates: 'de la Salamandre', effet: 'REG : +0\\+1 | Armure : +3\\+3', poids: '10', equipe: 32 }],
+      mouches: !profil ? [] : [{ id: 1, nom: 'Bzzz', type: 'Vertie', age: 120, presence: 'LA' }, { id: 2, nom: '', type: 'Rivatant', age: 33, presence: 'LA' }, { id: 3, nom: 'Zinzin', type: 'Héros', age: 800, presence: 'LA' }],
+      suivants: !profil ? [] : [{ id: 960321, nom: 'Gowap Apprivoisé', pos_x: -12, pos_y: 34, pos_n: -40, vu: sec(60) }],
+      jets: profil ? [] : [
+        { event_id: 1, time: sec(300), type: 'Projectile magique', attaque: true, autre: 'Krok Mâchefer', att: 52, esq: 31, deg: 40, pdv: 31, vie: 120, sr: 45, resi: null, stab: null, par: null, ref: null },
+        { event_id: 2, time: sec(900), type: 'Attaque normale', attaque: true, autre: 'Gruik', att: 61, esq: 70, deg: null, pdv: null, resi: null, stab: null, par: null, ref: null },
+        { event_id: 3, time: sec(2000), type: 'Projectile magique', attaque: false, autre: 'Krok Mâchefer', att: 80, esq: 44, deg: 33, pdv: 25, resi: 58, sr: 50, stab: null, par: null, ref: null }],
+    }]
+  }],
   ['POST', /^\/bestiaire$/, (req, res, m, body) => [200, { bestiaire: bestiaire(body.name, body.age), espece: body.name.split(' ')[0] }]],
 
   // Événements

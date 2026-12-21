@@ -30,11 +30,11 @@ export const couleurDe = (e) => CAT[genreDe(e)].color
 const CAT_LIEU = { lieu: 'lieux', transport: 'portails', repaire: 'repaires', danger: 'danger' }
 
 // Catégories de la diplomatie, du plus au moins urgent à voir : celles de la coterie affichée (par défaut ces trois-là)
-export const STATUTS_DEFAUT = [{ cle: 'ennemi', label: 'Ennemi', couleur: '#e00022' }, { cle: 'surveille', label: 'À surveiller', couleur: '#f08c00' }, { cle: 'ami', label: 'Ami', couleur: '#1f9d55' }]
+export const STATUTS_DEFAUT = [{ cle: 'ennemi', label: 'Ennemi', couleur: '#e00022', type: 'ennemi' }, { cle: 'surveille', label: 'À surveiller', couleur: '#f08c00', type: 'ennemi' }, { cle: 'ami', label: 'Ami', couleur: '#1f9d55', type: 'ami' }]
 export const STATUTS = reactive({})
 export function appliqueStatuts (liste) {
   for (const k of Object.keys(STATUTS)) delete STATUTS[k]
-  ;(liste?.length ? liste : STATUTS_DEFAUT).forEach((s, rang) => { STATUTS[s.cle] = { label: s.label, color: s.couleur, rang } })
+  ;(liste?.length ? liste : STATUTS_DEFAUT).forEach((s, rang) => { STATUTS[s.cle] = { label: s.label, color: s.couleur, type: s.type || 'ennemi', rang } })
 }
 appliqueStatuts()
 

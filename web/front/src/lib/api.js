@@ -139,4 +139,8 @@ export const getMesStats = (p) => get('/mes-stats?' + periodeQuery(p))
 export const getStatsTrolls = () => get('/stats/trolls')
 
 // Administration (le serveur refuse tout autre trõll que le créateur)
+export const searchTrollarium = (q) => get('/trollarium/cherche?' + new URLSearchParams({ q }))
+export const getTrollarium = (coterieId, id) => get(`/trollarium/${coterieId}/${id}`)
+export const getTrollariumRaccourcis = (coterieId) => get(`/trollarium/${coterieId}/raccourcis`)
+export const getTrollariumMail = (coterieId, eventId) => get(`/trollarium/${coterieId}/mail/${eventId}`)
 export const getAdminCoteries = () => get('/admin/coteries')

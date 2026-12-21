@@ -17,14 +17,40 @@ import modules.globals as sg
 
 MAX = 500   # lignes par coterie
 STATUTS_MAX = 12
-DEFAUT = [{'cle': 'ennemi', 'label': 'Ennemi', 'couleur': '#e00022'}, {'cle': 'surveille', 'label': 'À surveiller', 'couleur': '#f08c00'},
-          {'cle': 'ami', 'label': 'Ami', 'couleur': '#1f9d55'}]
+DEFAUT = [{'cle': 'ennemi', 'label': 'Ennemi', 'couleur': '#e00022', 'type': 'ennemi'},
+          {'cle': 'surveille', 'label': 'À surveiller', 'couleur': '#f08c00', 'type': 'ennemi'},
+          {'cle': 'ami', 'label': 'Ami', 'couleur': '#1f9d55', 'type': 'ami'}]
+TYPES = ('ennemi', 'ami')
+
+
+def _type(s):
+    """Type d'une catégorie : le sien, sinon celui de la catégorie par défaut de même clé, sinon ennemi"""
+    t = s.get('type')
+    return t if t in TYPES else next((d['type'] for d in DEFAUT if d['cle'] == s.get('cle')), 'ennemi')
 
 
 def statuts(coterie_id):
-    """Catégories de la coterie, de la plus à la moins urgente : [{'cle', 'label', 'couleur'}]"""
+    """Catégories de la coterie, de la plus à la moins urgente : [{'cle', 'label', 'couleur', 'type'}]"""
     c = sg.db.session.get(Coterie, coterie_id)
-    return (c.diplo_statuts if c is not None and c.diplo_statuts else None) or DEFAUT
+    return [dict(s, type=_type(s)) for s in (c.diplo_statuts if c is not None and c.diplo_statuts else None) or DEFAUT]
+
+
+def ennemis(coterie_id, limite=200):
+    """Trõlls des catégories ennemies de la coterie : ceux nommés, puis les membres connus des guildes nommées.
+    [{'id', 'nom', 'statut'}], dans l'ordre des catégories."""
+    cles = [s['cle'] for s in statuts(coterie_id) if s['type'] == 'ennemi']
+    rang = {c: i for i, c in enumerate(cles)}
+    rows = sg.db.session.query(Diplomatie.genre, Diplomatie.cible, Diplomatie.statut).filter(
+        Diplomatie.coterie_id == coterie_id, Diplomatie.statut.in_(cles), Diplomatie.genre.in_(('troll', 'guilde'))).all() if cles else []
+    out, vus = [], set()
+    for genre, cible, statut in sorted(rows, key=lambda r: (rang[r[2]], r[0] != 'troll')):
+        q = sg.db.session.query(Troll.id, Troll.nom)
+        q = q.filter(Troll.id == int(cible)) if genre == 'troll' else q.filter(Troll.guilde_id == int(cible), Troll.nom.isnot(None))
+        for i, n in q.limit(limite).all():
+            if i not in vus and len(out) < limite:
+                vus.add(i)
+                out.append({'id': i, 'nom': n or str(i), 'statut': statut})
+    return out
 
 
 def verifie_statuts(data, anciens, utilises):
@@ -36,7 +62,7 @@ def verifie_statuts(data, anciens, utilises):
     out, prises = [], set()
     for s in data:
         s = s if isinstance(s, dict) else {}
-        cle, label, couleur = (str(s.get(k) or '').strip() for k in ('cle', 'label', 'couleur'))
+        cle, label, couleur, type_ = (str(s.get(k) or '').strip() for k in ('cle', 'label', 'couleur', 'type'))
         if not 1 <= len(label) <= 30:
             raise ValueError('Chaque catégorie a un nom de 30 caractères au plus.')
         if not re.fullmatch(r'#[0-9a-fA-F]{6}', couleur):
@@ -46,7 +72,7 @@ def verifie_statuts(data, anciens, utilises):
         if not cle:
             cle = next('c%d' % i for i in range(1, 1000) if 'c%d' % i not in connues | prises)
         prises.add(cle)
-        out.append({'cle': cle, 'label': label, 'couleur': couleur.lower()})
+        out.append({'cle': cle, 'label': label, 'couleur': couleur.lower(), 'type': _type({'cle': cle, 'type': type_})})
     manquants = [s['label'] for s in anciens if s['cle'] not in prises and (s['cle'] in Diplomatie.STATUTS or s['cle'] in utilises)]
     if manquants:
         raise ValueError('Impossible de retirer « %s » : catégorie par défaut, ou encore utilisée.' % manquants[0])
@@ -167,8 +193,9 @@ if __name__ == '__main__':   # python3 -m modules.diplomatie
         except ValueError:
             return True
     garde = [dict(s) for s in DEFAUT]
+    assert _type({'cle': 'surveille'}) == 'ennemi' and _type({'cle': 'ami'}) == 'ami' and _type({'cle': 'c1', 'type': 'ami'}) == 'ami' and _type({'cle': 'c2', 'type': 'x'}) == 'ennemi'
     r = verifie_statuts(garde[::-1] + [{'label': ' Proie ', 'couleur': '#ABCDEF'}], DEFAUT + [{'cle': 'c1', 'label': 'Proie', 'couleur': '#000000'}], set())
-    assert [s['cle'] for s in r] == ['ami', 'surveille', 'ennemi', 'c2'] and r[3] == {'cle': 'c2', 'label': 'Proie', 'couleur': '#abcdef'}, r
+    assert [s['cle'] for s in r] == ['ami', 'surveille', 'ennemi', 'c2'] and r[3] == {'cle': 'c2', 'label': 'Proie', 'couleur': '#abcdef', 'type': 'ennemi'}, r
     assert refuse_s(garde[1:]) and refuse_s(garde, ['c1']) and refuse_s(garde + [{'label': '', 'couleur': '#000000'}]) and refuse_s(garde + [{'label': 'x', 'couleur': 'rouge'}])
     assert refuse_s(garde + [{'cle': 'zz', 'label': 'x', 'couleur': '#000000'}]) and refuse_s(garde + [dict(garde[0])]) and not refuse_s(garde)
     print('OK')

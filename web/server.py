@@ -22,7 +22,7 @@ from classes.event import Event
 from classes.event_cdm import cdmEvent
 from modules.mh_caller import MhCaller
 from modules.sql_helper import unaccent
-from modules import carte, desktop, diplomatie, mh_statiques, stats
+from modules import carte, desktop, diplomatie, mh_statiques, stats, troll_lookup
 from functools import wraps
 from flask import Flask, render_template, jsonify, request, make_response, redirect, session
 from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt_identity, get_jwt
@@ -870,6 +870,104 @@ def appel_membre(coterie_id, user_id, script):
     if ok:
         return jsonify(message='Appel à %s effectué pour %s' % (script, user.nom), dyn24=n + 1, quand=datetime.datetime.now()), 200
     return jsonify(message='MountyHall n\'a pas répondu, ou a refusé l\'appel'), 400
+
+
+# TROLLARIUM : fiche d'un trõll avec tout ce qu'une coterie de l'utilisateur en sait
+@webapp.route('/api/trollarium/cherche', endpoint='trollarium_cherche', methods=('GET',))
+@user_jwt_check
+def trollarium_cherche():
+    return jsonify([{'id': i, 'nom': n, 'race': r, 'niv': v} for i, n, r, v in troll_lookup.search_trolls(request.args.get('q', ''), 20)])
+
+
+# Raccourcis d'une coterie : ses membres, et les trõlls de ses catégories de diplomatie ennemies dont elle sait quelque chose
+@webapp.route('/api/trollarium/<int:coterie_id>/raccourcis', endpoint='trollarium_raccourcis', methods=('GET',))
+@user_jwt_check
+def trollarium_raccourcis(coterie_id):
+    coterie = coterie_lisible(coterie_id)
+    if coterie is None:
+        return jsonify(message='Autorisation requise'), 401
+    if coterie.id == 0:
+        return jsonify({'membres': [], 'ennemis': [], 'statuts': []})   # administrateur : tous les trõlls, par la recherche
+    membres = sorted({p.user_id: p.user.nom or str(p.user_id) for p in coterie.partages_actifs if p.user is not None}.items(), key=lambda m: m[1].casefold())
+    ennemis = diplomatie.ennemis(coterie.id) if coterie.grouped else []
+    if ennemis:
+        _, events, _ = troll_lookup.coterie_sharers(coterie)
+        ids, o = [e['id'] for e in ennemis], list(events)
+        # Ce que la coterie en sait : une AA ou un combat d'un membre ; sinon la fiche (vu dans une vue)
+        # shortcut: lit tous les combats des ennemis (200 000 lignes pour Army Of Dead, environ 1 à 3 s) ; à mettre en cache si ça grossit
+        connus = {i for i, in sg.db.session.execute(text("""with b as materialized (
+            select id, att_id as t from sciz.event_battle where att_id = any(:i) union all select id, def_id from sciz.event_battle where def_id = any(:i)
+            union all select id, troll_id from sciz.event_aa where troll_id = any(:i))
+            select distinct b.t from b join sciz.event e on e.id = b.id where e.owner_id = any(:o)"""),
+            dict(i=ids, o=o))} if o else set()
+        connus |= {i for i in ids if i not in connus and troll_lookup.troll_fiche(coterie, i, brut=True)[1] is not None}
+        ennemis = [e for e in ennemis if e['id'] in connus]
+    return jsonify({'membres': [{'id': i, 'nom': n} for i, n in membres], 'ennemis': ennemis,
+                    'statuts': [s for s in diplomatie.statuts(coterie.id) if s['type'] == 'ennemi'] if coterie.grouped else []})
+
+
+@webapp.route('/api/trollarium/<int:coterie_id>/<int:troll_id>', endpoint='trollarium', methods=('GET',))
+@user_jwt_check
+def trollarium(coterie_id, troll_id):
+    coterie = coterie_lisible(coterie_id)   # 0 : l'administrateur voit tout ce que SCIZ sait, le plus à jour
+    if coterie is None:
+        return jsonify(message='Autorisation requise'), 401
+    tp, troll, capas, sources = troll_lookup.troll_fiche(coterie, troll_id, brut=True)
+    fiche = {c.key: getattr(tp, c.key) for c in tp.__table__.columns} if tp is not None else {}
+    if tp is not None:
+        fiche['tour'] = tp.tour
+    else:
+        # Rien dans les vues ni d'AA : peut-être ses combats
+        troll, sources = sg.db.session.get(Troll, troll_id), {'sp4': None, 'aa': None, 'seen': None, 'from_aa': set()}
+        if troll is None:
+            return jsonify(message='Trõll inconnu'), 404
+    sortie = {'troll': {'id': troll.id, 'nom': troll.nom, 'race': troll.race, 'niv': troll.niv, 'guilde_id': troll.guilde_id, 'blason': troll.blason_uri},
+              'fiche': fiche, 'capacites': capas,
+              'sources': {'sp4': sources['sp4'], 'aa': sources['aa'], 'vu': sources['seen'], 'depuis_aa': sorted(sources['from_aa'])},
+              'equipement': [], 'mouches': [], 'suivants': [], 'jets': [], 'profil': False}
+    profil, events, _ = troll_lookup.coterie_sharers(coterie)
+    q = lambda sql, **kw: [dict(r._mapping) for r in sg.db.session.execute(text(sql), dict(t=troll_id, **kw))]
+    if troll_id in profil:
+        # Équipement porté, mouches et suivants : avec le partage du profil
+        sortie['profil'] = True
+        sortie['equipement'] = q("""select p.tresor_id as id, p.nom, t.type, p.templates, p.effet, p.poids, p.equipe
+            from sciz.tresor_private p left join sciz.tresor t on t.id = p.tresor_id
+            where p.viewer_id = :t and p.emplacement = 'equipement' and p.contenant_id = :t and p.equipe > 0 order by p.equipe, p.nom""")
+        sortie['mouches'] = q("select id, nom, type, age, presence from sciz.mouche where owner_id = :t order by type, age desc")
+        sortie['suivants'] = q("""select distinct on (m.mob_id) m.mob_id as id, b.nom, m.pos_x, m.pos_y, m.pos_n, m.last_seen_at as vu
+            from sciz.being_mob_private m join sciz.being b on b.id = m.mob_id where m.owner_id = :t
+            order by m.mob_id, m.last_seen_at desc nulls last""")
+    elif events:
+        # Sans profil partagé : ses jets vus dans les combats des membres (attaques, défenses, résistances)
+        # Ses 1000 derniers combats ; on garde d'abord ceux vus par les membres (index event_id_owner : sans lire la table event,
+        # 13 Go), puis on lit le détail des 150 plus récents seulement
+        ids = [i for i, in sg.db.session.execute(text("""select id from sciz.event_battle where att_id = :t union
+            select id from sciz.event_battle where def_id = :t order by id desc limit 1000"""), dict(t=troll_id))]
+        if ids and coterie.id != 0:
+            vus_membres = {i for i, in sg.db.session.execute(text("select id from sciz.event where id = any(:i) and owner_id = any(:o)"), dict(i=ids, o=list(events)))}
+            ids = [i for i in ids if i in vus_membres]
+        vus = set()
+        for r in q("""select e.id as event_id, e.time, b.type, b.att_id = :t as attaque, case when b.att_id = :t then b.def_nom else b.att_nom end as autre,
+                b.att, b.esq, b.par, b.ref, b.deg, b.pdv, b.vie, b.soin, b.sr, b.resi, b.stab, b.destab
+            from sciz.event_battle b join sciz.event e on e.id = b.id where b.id = any(:i) order by b.id desc""", i=ids[:150]):
+            cle = (r['time'], r['type'], r['att'], r['deg'], r['esq'])
+            if cle not in vus and any(r[c] is not None for c in ('att', 'esq', 'par', 'ref', 'deg', 'resi', 'stab', 'destab', 'sr', 'pdv', 'soin')):
+                vus.add(cle)
+                sortie['jets'].append(r)
+        sortie['jets'] = sorted(sortie['jets'], key=lambda r: r['time'], reverse=True)[:80]
+    if tp is None and not sortie['jets']:
+        return jsonify(message='Cette coterie ne sait rien de ce trõll'), 404
+    return jsonify(sortie)
+
+
+@webapp.route('/api/trollarium/<int:coterie_id>/mail/<int:event_id>', endpoint='trollarium_mail', methods=('GET',))
+@user_jwt_check
+def trollarium_mail(coterie_id, event_id):
+    coterie = coterie_lisible(coterie_id)
+    event = sg.db.session.get(Event, event_id)
+    if coterie is None or event is None or (coterie.id != 0 and event.owner_id not in troll_lookup.coterie_sharers(coterie)[1]):
+        return jsonify(message='Autorisation requise'), 401
+    return jsonify({'sujet': event.mail_subject, 'texte': event.mail_body, 'time': event.time, 'owner_nom': event.owner_nom})
 
 
 # DEFAULT ROUTE (redirect to VueJS client)

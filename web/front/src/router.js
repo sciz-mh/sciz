@@ -8,6 +8,7 @@ const routes = [
   { path: '/voliere', name: 'voliere', component: () => import('./views/VoliereView.vue'), meta: { title: 'Volière' } },
   { path: '/carte/:id(\\d+|communautaire)?', name: 'carte', component: () => import('./views/CarteView.vue'), meta: { title: 'Carte' } },
   { path: '/bestiaire', name: 'bestiaire', component: () => import('./views/BestiaireView.vue'), meta: { title: 'Bestiaire' } },
+  { path: '/trollarium', name: 'trollarium', component: () => import('./views/TrollariumView.vue'), meta: { title: 'Trollarium' } },
   { path: '/coteries/:id?', name: 'coteries', component: () => import('./views/CoteriesView.vue'), meta: { title: 'Coteries' } },
   { path: '/stats', name: 'stats', component: () => import('./views/StatsView.vue'), meta: { title: 'Stats' } },
   { path: '/profil', name: 'profil', component: () => import('./views/ProfilView.vue'), meta: { title: 'Profil' } },

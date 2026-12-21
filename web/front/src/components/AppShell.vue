@@ -104,7 +104,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useDisplay } from 'vuetify'
-import { mdiChevronDoubleLeft, mdiChevronDoubleRight, mdiBat, mdiBookOpenPageVariantOutline, mdiAccountGroupOutline, mdiAccountCircleOutline, mdiIncognito, mdiChartBar, mdiMapOutline } from '@mdi/js'
+import { mdiChevronDoubleLeft, mdiChevronDoubleRight, mdiBat, mdiBookOpenPageVariantOutline, mdiCardAccountDetailsStarOutline, mdiAccountGroupOutline, mdiAccountCircleOutline, mdiIncognito, mdiChartBar, mdiMapOutline } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
 import UserMenu from './UserMenu.vue'
 import ThemeToggle from './ThemeToggle.vue'
@@ -133,6 +133,7 @@ const nav = computed(() => [
   { to: '/voliere', title: 'Volière', icon: mdiBat },
   { to: '/carte', title: 'Carte', icon: mdiMapOutline },
   { to: '/bestiaire', title: 'Bestiaire', icon: mdiBookOpenPageVariantOutline },
+  { to: '/trollarium', title: 'Trollarium', icon: mdiCardAccountDetailsStarOutline },
   { to: '/coteries', title: 'Coteries', icon: mdiAccountGroupOutline, badge: groups.invitations.length || null },
   { to: '/stats', title: 'Stats', icon: mdiChartBar },
   { to: '/profil', title: 'Profil', icon: mdiAccountCircleOutline },

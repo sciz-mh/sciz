@@ -27,13 +27,16 @@
           <div v-for="(s, i) in brouillon" :key="i" class="categorie">
             <input v-model="s.couleur" type="color" class="couleur" :aria-label="'Couleur de ' + (s.label || 'la catégorie')">
             <input v-model="s.label" class="nom-cat" maxlength="30" placeholder="Nom de la catégorie" :aria-label="'Nom de la catégorie ' + (i + 1)">
+            <v-btn-toggle v-model="s.type" mandatory density="compact" variant="outlined" divided class="type-cat" :aria-label="'Type de ' + (s.label || 'la catégorie')">
+              <v-btn value="ennemi" size="x-small">Ennemi</v-btn><v-btn value="ami" size="x-small">Ami</v-btn>
+            </v-btn-toggle>
             <span class="sous">{{ compte(s.cle) ? compte(s.cle) + ' ligne' + (compte(s.cle) > 1 ? 's' : '') : '' }}</span>
             <v-btn v-if="!PAR_DEFAUT.includes(s.cle)" icon variant="text" size="x-small" :disabled="compte(s.cle) > 0" :aria-label="'Retirer la catégorie ' + s.label" @click="brouillon.splice(i, 1)">
               <v-icon :icon="mdiDeleteOutline" /><v-tooltip activator="parent">{{ compte(s.cle) ? 'Encore utilisée : déplacez d\'abord ses lignes' : 'Retirer la catégorie' }}</v-tooltip>
             </v-btn>
           </div>
           <div class="d-flex ga-2 mt-2">
-            <v-btn size="small" variant="text" :prepend-icon="mdiPlus" :disabled="brouillon.length >= 12" @click="brouillon.push({ label: '', couleur: '#5b6cff' })">Ajouter une catégorie</v-btn>
+            <v-btn size="small" variant="text" :prepend-icon="mdiPlus" :disabled="brouillon.length >= 12" @click="brouillon.push({ label: '', couleur: '#5b6cff', type: 'ennemi' })">Ajouter une catégorie</v-btn>
             <v-spacer />
             <v-btn size="small" color="primary" variant="flat" :loading="envoiCat" @click="enregistreCategories">Enregistrer les catégories</v-btn>
           </div>
@@ -95,7 +98,7 @@ const PAR_DEFAUT = STATUTS_DEFAUT.map((s) => s.cle)
 const brouillon = ref([])
 const envoiCat = ref(false)
 const compte = (k) => props.lignes.filter((l) => l.statut === k).length
-function ouvreCategories () { brouillon.value = Object.entries(STATUTS).map(([cle, s]) => ({ cle, label: s.label, couleur: s.color })) }
+function ouvreCategories () { brouillon.value = Object.entries(STATUTS).map(([cle, s]) => ({ cle, label: s.label, couleur: s.color, type: s.type })) }
 async function enregistreCategories () {
   envoiCat.value = true
   try {
@@ -209,6 +212,7 @@ async function retire (l) {
 .formulaire { display: grid; gap: 12px; margin-bottom: 14px; }
 .categories summary { cursor: pointer; font-size: 0.82rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.8; }
 .categorie { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.type-cat { flex: none; height: 26px !important; }
 .couleur { flex: none; width: 30px; height: 26px; padding: 0; border: 0; background: none; cursor: pointer; }
 .nom-cat { flex: 1; min-width: 0; height: 28px; padding: 0 8px; font-size: 0.86rem; color: inherit; border: thin solid rgba(var(--v-border-color), 0.4); border-radius: 7px; }
 .statuts { justify-self: start; max-width: 100%; }

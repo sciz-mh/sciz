@@ -226,7 +226,8 @@ const refreshing = ref(false)
 const done = ref(false)
 const error = ref(null)
 const search = ref('')
-const numero = ref(/^\d+$/.test(useRoute().query.numero || '') ? useRoute().query.numero : '') // ?numero= : depuis la carte
+const route = useRoute()
+const numero = ref(/^\d+$/.test(route.query.numero || '') ? route.query.numero : '') // ?numero= : depuis la carte ou le Trollarium
 const expanded = reactive(new Set())
 const incoming = ref([])
 const anchor = ref(null) // heure murale (ms) ou null
@@ -445,8 +446,10 @@ async function init () {
     return
   }
   const list = allMemberCoteries()
+  const demandee = list.find((c) => c.id === Number(route.query.c))
   const remembered = list.find((c) => c.id === prefs.coterieId)
-  coterieId.value = (remembered || list[0] || {}).id ?? null
+  if (/^\d+$/.test(route.query.avant || '')) anchor.value = Number(route.query.avant)   // ?avant= : un événement précis, depuis le Trollarium
+  coterieId.value = (demandee || remembered || list[0] || {}).id ?? null
 
   observer = new IntersectionObserver((entries) => {
     if (entries.some((e) => e.isIntersecting)) loadMore()

@@ -111,11 +111,12 @@ class _CapaOnFiche:
         self.bonus, self.troll_private = capa.bonus, fiche
 
 
-def troll_fiche(coterie, troll_id):
+def troll_fiche(coterie, troll_id, brut=False):
     """Fiche d'un trõll telle que la coterie a le droit de la connaître.
     Renvoie (texte, trõll, capacités, sources) ou (None, None, [], {}) si elle ne le connaît pas.
     Capacités : [{'type': 'Compétence' | 'Sortilège', 'nom', 'niv', 'percent', 'values'}] (profil seulement).
-    Sources : {'sp4': date, 'aa': (date, auteur), 'seen': (date, observateur), 'from_aa': {caracs}}."""
+    Sources : {'sp4': date, 'aa': (date, auteur), 'seen': (date, observateur), 'from_aa': {caracs}}.
+    brut : la fiche (TrollPrivate hors session) à la place du texte."""
     session = sg.db.session
     profile, events, view = coterie_sharers(coterie)
     troll = session.get(Troll, troll_id)
@@ -189,6 +190,8 @@ def troll_fiche(coterie, troll_id):
         'seen': (seen[0], names.get(seen[4], str(seen[4]))) if seen is not None else None,
         'from_aa': {label for attr in from_aa for label in CARAC_LABELS[attr]},
     }
+    if brut:
+        return tp, troll, capas, sources
     with session.no_autoflush:
         text = sg.no.stringify(tp)
     return text, troll, capas, sources
