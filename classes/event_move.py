@@ -3,7 +3,7 @@
 
 # IMPORTS
 from classes.being_troll_private import TrollPrivate
-from classes.event import COURSE_RATEE, COURSE_REUSSIE, Event, evenements, subir_evenements
+from classes.event import COURSE_RATEE, COURSE_REUSSIE, Event, evenements, piege_texte, subir_evenements
 from sqlalchemy import Column, Integer, String, ForeignKey, event
 import modules.globals as sg
 
@@ -59,8 +59,8 @@ class moveEvent(Event):
 
     @property
     def en_tete_caracs(self):
-        """Événement aléatoire pendant le déplacement : « Chute : N -1 PV -41 »"""
-        return ' ; '.join(texte for _, _, _, texte in evenements(self.mail_body)) or None
+        """Événement aléatoire ou piège pendant le déplacement : « Chute : N -1 PV -41 », « Piège à Feu : PV -30 RM +1 »"""
+        return ' ; '.join([texte for _, _, _, texte in evenements(self.mail_body)] + list(filter(None, [piege_texte(self.mail_body)]))) or None
 
     @property
     def type_texte(self):

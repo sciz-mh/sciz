@@ -90,6 +90,10 @@ class userEvent(Event):
             self.type = 'Relevé'
         elif 'depassée' in self.type.lower():
             self.type = 'DLA dépassée'
+        elif 'mortelle' in self.type.lower():
+            # « Activation mortelle de votre DLA » : tué en activant (Mortification, venin…), rien d'autre dans le mail
+            self.type = 'Activation mortelle'
+            self.desc = mort_texte(self.mail_body)
         else:
             if 'report' in self.type.lower():
                 self.type = 'DLA reportée'
@@ -119,9 +123,17 @@ class userEvent(Event):
                             setattr(self, k, self.dla_mail[k])
 
     def icon(self):
+        if self.type == 'Activation mortelle':
+            return 'tombe.svg'
         if (self.type or '').startswith('DLA'):
             return 'dla.svg'
         return {'Entraînement': 'entrainement.svg', 'Concentration': 'concentration.svg', 'Relevé': 'se-relever.svg'}.get(self.type, 'troll-map-icon.svg')
+
+
+def mort_texte(body):
+    """« tué par Mortification d'un Mohrg [Ancien] (8081647) » ; les objets perdus ont leur propre mail"""
+    par = re.search(r'TUÉ\s+pendant\s+votre\s+activation\s+par\s+(.+?)\s*$', body or '', re.M)
+    return (('tué par ' + re.sub(r'\bde (une?) ', r"d'\1 ", par.group(1))) if par else 'tué')[:150]
 
 
 def lire(body):
@@ -188,6 +200,12 @@ def upsert_troll_private(mapper, connection, target):
     # Activation ou dépassement de DLA plus ancien que la fiche (mail retraité) : rien ne change
     if troll_private.is_stale(target.time):
         return
+    if target.type == 'Activation mortelle':
+        # Mort : le reste de la fiche attend la prochaine activation
+        troll_private.pdv = 0
+        sg.touch(troll_private, target.time, target.owner_id)
+        sg.db.upsert(troll_private)
+        return
     if target.type == 'DLA dépassée':
         # Le nouveau tour n'est pas encore activé : seule la DLA passée est connue, le reste de la fiche est gardé
         troll_private.next_dla = target.time
@@ -213,3 +231,10 @@ def upsert_troll_private(mapper, connection, target):
     sg.touch(troll_private, target.time, target.owner_id)
     # Upsert it
     sg.db.upsert(troll_private)
+
+
+if __name__ == '__main__':
+    b = "Trõll n°1 : XVous avez été TUÉ pendant votre activation par Venin Virulent de une Reine Mante [Larve] (8103296)\nVous avez laissé tomber un trésor et Une centaine de GG'.\n"
+    assert mort_texte(b) == "tué par Venin Virulent d'une Reine Mante [Larve] (8103296)", mort_texte(b)
+    assert mort_texte('') == 'tué'
+    print('OK')

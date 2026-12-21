@@ -38,6 +38,21 @@ def evenements(body):
     return res
 
 
+PIEGE = re.compile(r'avez\s+déclenché\s+un\s+(Piège\s+à\s+[^.\n]+)')
+
+
+def piege_texte(body):
+    """Piège déclenché en entrant dans une Zone Piégée (déplacement, portail) : « Piège à Feu : PV -30 RM +1 »"""
+    m = PIEGE.search(body or '')
+    if not m:
+        return None
+    d = re.search(r'vous\s+a\s+infligé\s+(\d+)\s+points?\s+de\s+dégâts', body)
+    g = re.search(r'vous\s+a\s+(englué|immobilisé)e?\s+pour\s+(\d+)\s+tours?', body)
+    r = re.search(r'augmenté\s+votre\s+Résistance\s+Magique\s+de\s+(\d+)', body)
+    dits = (['PV -' + d.group(1)] if d else []) + (['%s/%sT' % g.groups()] if g else []) + (['RM +' + r.group(1)] if r else [])
+    return m.group(1) + (' : ' + ' '.join(dits) if dits else '')
+
+
 def sortilege_texte(body):
     """Sortilège lancé grâce à une rune ou un ogham : « Ogham 32,3%, 23 usages », « Sortilège appris », « Sortilège perdu »"""
     body, dits = body or '', []
@@ -69,11 +84,12 @@ def suivre_course(troll_private, body):
 
 def subir_evenements(troll_private, body, position=True):
     """Effets sur la fiche. position=False si le mail donne la position après coup (déplacement). Une glissade en plein combat reste inconnue : le mail ne dit pas où."""
-    for _, _, effets, _ in evenements(body):
-        vie = re.search(r'Il\s+vous\s+reste\s+actuellement\s+(\d+)\s+points?\s+de\s+vie', body)
-        if vie:
-            troll_private.pdv = int(vie.group(1))
-        elif 'PV' in effets and troll_private.pdv is not None:
+    evs = evenements(body)
+    vie = re.search(r'Il\s+vous\s+reste\s+actuellement\s+(\d+)\s+points?\s+de\s+vie', body or '')
+    if vie and (evs or PIEGE.search(body)):
+        troll_private.pdv = int(vie.group(1))
+    for _, _, effets, _ in evs:
+        if not vie and 'PV' in effets and troll_private.pdv is not None:
             troll_private.pdv = max(0, int(troll_private.pdv) + effets['PV'])
         for k, attr in (('FAT', 'fatigue'), ('CONC', 'base_concentration'), ('PA', 'pa')):
             if k in effets and getattr(troll_private, attr) is not None:
