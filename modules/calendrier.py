@@ -12,10 +12,10 @@ MOIS = ('Saison du Hum', 'Phoenix', 'Mouche', 'Dindon', 'Goblin', 'Démon', 'Lim
         'Hydre', 'Ver', 'Fungus', 'Vouivre', 'Gnu', 'Scarabée')
 DEBUTS = (0,) + tuple(14 + 28 * i for i in range(13))   # jour du cycle où commence chaque mois
 JOURS_SEMAINE = ('lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche')
-FIXES = {(3, 1): ('sang', 'Jour du Sang.'), (3, 19): ('silence', "Z'nit du Silence."),
-         (6, 21): ('obscurite', "Z'nit de l'Obscurité."), (9, 22): ('jeun', "Z'nit du Jeûn."),
-         (10, 25): ('paquerette', "Journée d'la Paquerette."), (10, 31): ('alouine', "Fête d'Alouïne."),
-         (12, 21): ('folie', "Z'nit de Folie."), (12, 25): ('noel', "Fête de N'hoyël.")}
+FIXES = {(3, 1): ('sang', 'Le Jour du Sang commence !'), (3, 19): ('silence', "Le Z'nit du Silence commence !"),
+         (6, 21): ('obscurite', "Le Z'nit de l'Obscurité commence !"), (9, 22): ('jeun', "Le Z'nit du Jeûn commence !"),
+         (10, 25): ('paquerette', "La Journée d'la Paquerette commence !"), (10, 31): ('alouine', "La Fête d'Alouïne commence !"),
+         (12, 21): ('folie', "Le Z'nit de Folie commence !"), (12, 25): ('noel', "La Fête de N'hoyël commence !")}
 
 
 def date_mh(d):
@@ -73,13 +73,13 @@ def jours_speciaux(d):
     if (d.month, d.day) in FIXES:
         out.append(FIXES[(d.month, d.day)])
     if d == paques(d.year):
-        out.append(('pahak', 'Fête de Pähäk.'))
+        out.append(('pahak', 'La Fête de Pähäk commence !'))
     if j == 1 and m == 0:
         out.append(('cycle', 'Un nouveau cycle commence : %s !' % mundidey(0, cycle)))
     elif j == 1:
         out.append(('mundidey', 'Un nouveau Mundidey commence : %s !' % mundidey(m, cycle)))
     if j == 13 and m > 0:   # pas de Sainte Malchance pendant la Saison du Hum
-        out.append(('malchance', 'Jour de la Sainte Malchance (13 %s).' % nom_mois(m)))
+        out.append(('malchance', 'Le Jour de la Sainte Malchance commence (13 %s) !' % nom_mois(m)))
     return out
 
 
@@ -109,10 +109,10 @@ if __name__ == '__main__':
     assert paques(2027) == D(2027, 3, 28) and paques(2025) == D(2025, 4, 20)
     assert message_du_jour(D(2026, 12, 27)) == ('mundidey', 'Un nouveau Mundidey commence : Mundidey du Rat, 25e cycle après Ragnarok !')
     assert message_du_jour(D(2027, 7, 11)) == ('cycle', 'Un nouveau cycle commence : Mundidey de la Saison du Hum, 26e cycle après Ragnarok !')
-    assert message_du_jour(D(2026, 12, 25)) == ('noel', "Fête de N'hoyël.")
-    assert message_du_jour(D(2027, 1, 8))[1] == 'Jour de la Sainte Malchance (13 du Rat).'
+    assert message_du_jour(D(2026, 12, 25)) == ('noel', "La Fête de N'hoyël commence !")
+    assert message_du_jour(D(2027, 1, 8))[1] == 'Le Jour de la Sainte Malchance commence (13 du Rat) !'
     assert nom_mois(8) == "de l'Hydre" and nom_mois(11) == 'de la Vouivre' and nom_mois(7) == 'du Rat' and de_mois(0) == 'de la Saison du Hum'
-    assert message_du_jour(D(2026, 12, 21)) == ('folie', "Z'nit de Folie.")
+    assert message_du_jour(D(2026, 12, 21)) == ('folie', "Le Z'nit de Folie commence !")
     assert message_du_jour(D(2026, 12, 22)) is None
     # Saison du Hum : pas de Sainte Malchance le 13e jour
     assert all(t[0] != 'malchance' for t in jours_speciaux(D(2026, 7, 10)))

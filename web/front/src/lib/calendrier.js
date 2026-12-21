@@ -51,10 +51,17 @@ export function iconeDuJour (w = nowWall()) {
   return null
 }
 
-// « 22 Limace, cycle 25 » ou « Mundidey du Rat, cycle 25 »
+// Nom du jour spécial, ou null (un Mundidey est déjà dans la date)
+const NOMS = { sang: 'Jour du Sang', silence: "Z'nit du Silence", obscurite: "Z'nit de l'Obscurité", jeun: "Z'nit du Jeûn", paquerette: "Journée d'la Paquerette",
+  alouine: "Fête d'Alouïne", folie: "Z'nit de Folie", noel: "Fête de N'hoyël", pahak: 'Fête de Pähäk', cycle: 'Nouveau cycle', malchance: 'Jour de la Sainte Malchance' }
+export const nomDuJour = (w = nowWall()) => NOMS[iconeDuJour(w)] || null
+
+// { long: « 23ᵉ jour de la Limace, 25ᵉ cycle après Ragnarok », court: « 23ᵉ jour de la Limace (25ᵉ cycle) » }
 export function texteDateMh (w = nowWall()) {
   const { cycle, mois, jour } = dateMh(w)
-  return (jour === 1 ? 'Mundidey ' + deMois(mois) : jour + ' ' + MOIS[mois]) + ', cycle ' + cycle
+  const j = jour === 1 ? 'Mundidey ' + deMois(mois) : jour + 'ᵉ jour ' + deMois(mois)
+  const c = cycle + (cycle === 1 ? 'ᵉʳ' : 'ᵉ') + ' cycle'
+  return { long: j + ', ' + c + ' après Ragnarok', court: j + ' (' + c + ')' }
 }
 
 // Bulle de la date : « Prochain Mundidey : Mundidey du Rat, dimanche 27/12/2026, dans 7 jours »
