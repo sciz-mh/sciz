@@ -75,8 +75,6 @@
                 <a href="https://sp.mountyhall.com/hashing.php" target="_blank" rel="noopener">Qu'est-ce que c'est ?</a>
               </template>
             </v-text-field>
-            <div class="field-label mt-6">Appels automatiques par jour : <strong>{{ form.max_sp_dyn }}</strong></div>
-            <v-slider v-model="form.max_sp_dyn" :min="0" :max="16" :step="1" thumb-label hide-details />
             <v-alert v-if="profil.desactive" type="info" variant="tonal" density="compact" class="mt-3 text-body-medium">
               Trõll désactivé côté MountyHall : un seul appel par jour en attendant son retour, puis {{ form.max_sp_dyn }} par jour automatiquement.
             </v-alert>
@@ -85,17 +83,19 @@
             </v-alert>
           </div>
           <div class="usage">
-            <v-progress-circular :model-value="usagePct" :size="132" :width="12" :color="usageColor" bg-color="surface-light">
-              <div class="text-center">
-                <div class="usage-count">{{ profil.count_sp_dyn || 0 }}</div>
-                <div class="text-body-small text-medium-emphasis">sur 24</div>
-              </div>
-            </v-progress-circular>
-            <div class="text-body-medium text-center text-medium-emphasis mt-2">appels aux scripts dynamiques<br>ces dernières 24 heures</div>
-            <div class="d-flex flex-column ga-2 mt-4 w-100">
-              <v-btn variant="outlined" :prepend-icon="mdiAccountSync" :loading="calling === 'profil4'" :disabled="!!calling" @click="mhCall('profil4')">Rafraîchir mon profil</v-btn>
-              <v-btn variant="outlined" :prepend-icon="mdiEyeRefreshOutline" :loading="calling === 'vue2'" :disabled="!!calling" @click="mhCall('vue2')">Rafraîchir ma vue</v-btn>
-              <div class="text-body-small text-medium-emphasis text-center">Chaque rafraîchissement consomme 1 appel.</div>
+            <CercleAppels v-model="limites" :anneaux="anneaux">
+              <div class="nombre dyn">{{ profil.count_sp_dyn || 0 }}<span>/{{ form.max_sp_dyn }}</span></div>
+              <div class="nombre sta">{{ profil.count_sp_sta || 0 }}<span>/{{ form.max_sp_sta }}</span></div>
+            </CercleAppels>
+            <div class="legende mt-3">
+              <span class="pastille dyn" />
+              <div><strong>Dynamiques</strong> : profil, vue</div>
+              <span class="pastille sta" />
+              <div><strong>Statiques</strong> : stocks</div>
+            </div>
+            <div class="appels mt-3">
+              <v-btn variant="outlined" size="small" :prepend-icon="mdiAccountSync" :loading="calling === 'profil4'" :disabled="!!calling" @click="mhCall('profil4')">Profil</v-btn>
+              <v-btn variant="outlined" size="small" :prepend-icon="mdiEyeRefreshOutline" :loading="calling === 'vue2'" :disabled="!!calling" @click="mhCall('vue2')">Vue</v-btn>
             </div>
           </div>
         </div>
@@ -117,7 +117,7 @@
             <tr v-for="(c, i) in calls" :key="i">
               <td class="nowrap">{{ formatDateTime(wallMs(c.time)) }}</td>
               <td>{{ c.nom }}</td>
-              <td class="d-none d-sm-table-cell">{{ c.manual ? 'Manuel' : 'Automatique' }}</td>
+              <td class="d-none d-sm-table-cell"><span v-if="c.par_id" class="admin-appel" :title="'Par ' + (c.par_nom || 'n° ' + c.par_id)">Admin</span><template v-else>{{ c.manual ? 'Manuel' : 'Automatique' }}</template></td>
               <td><v-chip size="small" variant="tonal" :color="c.status === 0 ? 'success' : 'error'">{{ STATUS[c.status] || 'Erreur inconnue' }}</v-chip></td>
             </tr>
           </tbody>
@@ -161,6 +161,7 @@
 </template>
 
 <script setup>
+import CercleAppels from '../components/CercleAppels.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -180,7 +181,12 @@ const mailRule = (v) => !v || /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[a-zA
 const router = useRouter()
 const loaded = ref(false)
 const profil = reactive({})
-const form = reactive({ user_mail: '', session: 1, pwd_mh: '', max_sp_dyn: 0 })
+const form = reactive({ user_mail: '', session: 1, pwd_mh: '', max_sp_dyn: 0, max_sp_sta: 0 })
+const limites = computed({ get: () => [form.max_sp_dyn, form.max_sp_sta], set: ([d, st]) => { form.max_sp_dyn = d; form.max_sp_sta = st } })
+const anneaux = computed(() => [
+  { usage: profil.count_sp_dyn || 0, total: 24, max: 16, label: 'Appels automatiques aux scripts dynamiques par jour' },
+  { usage: profil.count_sp_sta || 0, total: 10, max: 5, label: 'Appels automatiques aux scripts statiques par jour' },
+])
 const initial = ref('')
 const saving = ref(false)
 const showPwd = ref(false)
@@ -195,12 +201,6 @@ const deleteConfirm = ref(false)
 const deleting = ref(false)
 
 const callsPages = computed(() => Math.ceil(callsTotal.value / 10))
-const usagePct = computed(() => Math.min(100, ((profil.count_sp_dyn || 0) / 24) * 100))
-const usageColor = computed(() => {
-  const n = profil.count_sp_dyn || 0
-  if (n <= form.max_sp_dyn) return 'success'
-  return n <= 18 ? 'warning' : 'error'
-})
 const snapshot = () => JSON.stringify({ ...form, user_mail: form.user_mail.trim(), pwd_mh: form.pwd_mh.trim() })
 
 async function load () {
@@ -211,6 +211,7 @@ async function load () {
     session: Number(p.session) || 1,
     pwd_mh: p.pwd_mh || '',
     max_sp_dyn: Number(p.max_sp_dyn) || 0,
+    max_sp_sta: Number(p.max_sp_sta) || 0,
   })
   initial.value = snapshot()
   loaded.value = true
@@ -233,9 +234,10 @@ async function save () {
   try {
     const res = await saveProfil(JSON.parse(snap))
     // Nouveau mot de passe : le serveur choisit le nombre d'appels par défaut
-    if (form.max_sp_dyn === JSON.parse(snap).max_sp_dyn && res.max_sp_dyn !== undefined) {
+    if (form.max_sp_dyn === JSON.parse(snap).max_sp_dyn && form.max_sp_sta === JSON.parse(snap).max_sp_sta && res.max_sp_dyn !== undefined) {
       form.max_sp_dyn = res.max_sp_dyn
-      initial.value = JSON.stringify({ ...JSON.parse(snap), max_sp_dyn: res.max_sp_dyn })
+      form.max_sp_sta = res.max_sp_sta ?? form.max_sp_sta
+      initial.value = JSON.stringify({ ...JSON.parse(snap), max_sp_dyn: res.max_sp_dyn, max_sp_sta: form.max_sp_sta })
     } else initial.value = snap
     notify.success('Profil enregistré')
   } catch (e) {
@@ -310,9 +312,17 @@ onMounted(async () => {
   cursor: pointer;
 }
 .address-text { font-size: 1rem; font-weight: 600; word-break: break-all; }
-.mh-grid { display: grid; grid-template-columns: 1fr 260px; gap: 28px; align-items: start; }
-.usage { display: flex; flex-direction: column; align-items: center; }
-.usage-count { font-size: 2rem; font-weight: 800; line-height: 1; }
+.mh-grid { display: grid; grid-template-columns: 1fr 320px; gap: 28px; align-items: start; }
+.usage { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.usage .nombre { font-weight: 800; line-height: 1.1; }
+.usage .nombre span { font-size: 0.55em; font-weight: 600; opacity: 0.6; }
+.usage .nombre.dyn { font-size: 1.8rem; color: rgb(var(--v-theme-primary)); }
+.usage .nombre.sta { font-size: 1.15rem; color: rgb(var(--v-theme-info)); }
+.legende { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: baseline; text-align: left; font-size: 0.875rem; }
+.pastille { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.pastille.dyn { background: rgb(var(--v-theme-primary)); }
+.pastille.sta { background: rgb(var(--v-theme-info)); }
+.appels { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; width: 100%; }
 .page-picker { flex: 0 0 160px; }
 .nowrap { white-space: nowrap; }
 .calls-table { background: transparent; }
@@ -321,4 +331,5 @@ onMounted(async () => {
   .account-grid { grid-template-columns: 1fr; }
   .mh-grid { grid-template-columns: 1fr; }
 }
+.admin-appel { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
 </style>

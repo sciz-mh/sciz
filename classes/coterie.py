@@ -214,6 +214,8 @@ class Coterie(sg.sqlalchemybase):
                     partage.sharingEvents = user['partage']['sharingEvents']
                     partage.sharingProfile = user['partage']['sharingProfile']
                     partage.sharingView = user['partage']['sharingView']
+                    partage.sharingInventaire = user['partage'].get('sharingInventaire', partage.sharingInventaire)
+                    partage.sharingInventaireGuilde = user['partage'].get('sharingInventaireGuilde', partage.sharingInventaireGuilde)
                     partage.hookPropagation = user['partage']['hookPropagation']
                     if 'filtres' in user['partage']:
                         partage.filtres = user['partage']['filtres']
@@ -429,7 +431,7 @@ class ToutesCoteries:
     id = 0
 
     def __init__(self):
-        oui = dict(start=None, sharingProfile=True, sharingEvents=True, sharingView=True, hookPropagation=True)
+        oui = dict(start=None, sharingProfile=True, sharingEvents=True, sharingView=True, sharingInventaire=True, sharingInventaireGuilde=True, hookPropagation=True)
         self.partages_actifs = [SimpleNamespace(user_id=r[0], **oui) for r in sg.db.session.execute(text('select id from sciz."user"'))]
 
     members_list_sharing = Coterie.members_list_sharing

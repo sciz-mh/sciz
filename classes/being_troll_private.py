@@ -172,6 +172,8 @@ class TrollPrivate(sg.sqlalchemybase):
     last_reconciliation_at = Column(DateTime)
     # Last Reconciliation by ?
     last_reconciliation_by = Column(Integer, ForeignKey('being_troll.id', ondelete='SET NULL'))
+    # Gigots de Gob' (script statique)
+    gg = Column(Integer)
 
     # Associations
     troll = relationship('Troll', back_populates='troll_privates', primaryjoin='TrollPrivate.troll_id == Troll.id')

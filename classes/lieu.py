@@ -39,6 +39,10 @@ class Lieu(sg.sqlalchemybase):
     tgv = Column(Boolean)
     tgv_prix = Column(Integer)
     tgv_facteur = Column(Float)
+    # Tanières rapportées par les scripts statiques : guilde d'une grande tanière, dernier relevé du contenu et qui l'a fait
+    guilde_id = Column(Integer)
+    stock_vu_at = Column(DateTime)
+    stock_par = Column(Integer)
 
     # Associations
     owner = relationship('Troll', back_populates='owned_lieux', primaryjoin='Lieu.owner_id == Troll.id')

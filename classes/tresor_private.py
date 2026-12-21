@@ -63,6 +63,14 @@ class TresorPrivate(sg.sqlalchemybase):
     last_reconciliation_at = Column(DateTime)
     # Last Reconciliation by ?
     last_reconciliation_by = Column(Integer, ForeignKey('being_troll.id', ondelete='SET NULL'))
+    # Stocks rapportés par les scripts statiques (modules/mh_statiques.py) : où est l'objet
+    emplacement = Column(String(20))       # equipement, taniere, grande_taniere, gowap ; vide : plus vu dans un stock
+    contenant_id = Column(Integer)         # le trõll, la tanière ou le gowap
+    equipe = Column(Integer)               # emplacement d'équipement donné par MountyHall (0 : pas porté)
+    prix = Column(Integer)                 # en tanière
+    reserve_pour = Column(Integer)         # en tanière : trõll à qui l'objet est réservé
+    identifie = Column(Boolean)
+    stock_vu_at = Column(DateTime)
 
     # Associations
     tresor_meta = relationship('MetaTresor', back_populates='tresor_privates', primaryjoin='TresorPrivate.metatresor_id == MetaTresor.id')

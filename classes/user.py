@@ -67,7 +67,7 @@ class User(sg.sqlalchemybase):
         since = now - datetime.timedelta(hours=24)
         count = self.mh_calls.filter(MhCall.time > since, MhCall.status == 0, MhCall.type == 'Dynamique').count()
         last = self.mh_calls.filter(MhCall.type == 'Dynamique').order_by(desc(MhCall.time)).first()
-        return self.max_mh_sp_dynamic > 0 and count <= self.max_mh_sp_dynamic and (last is None or (now - last.time).total_seconds() > 24 * 3600 / self.max_mh_sp_dynamic)
+        return self.max_mh_sp_dynamic > 0 and count < self.max_mh_sp_dynamic and (last is None or (now - last.time).total_seconds() > 24 * 3600 / self.max_mh_sp_dynamic)
 
     @hybrid_property
     def partages_groupe(self):
@@ -144,6 +144,12 @@ class User(sg.sqlalchemybase):
             # Mot de passe nouveau et curseur non touché : valeur par défaut (aussi après un arrêt pour mauvais mot de passe)
             if pwd and pwd != (self.mh_api_key or '') and voulu == self.appels_par_jour and (not self.mh_api_key or voulu == 0):
                 voulu = MH_SP_DEFAUT
+            # Scripts statiques : au plus 5 réglés par le trõll ; nouveau mot de passe et réglage non touché : 5
+            from modules import mh_statiques
+            sta = max(min(mh_statiques.MAX_STA_SOI, int(kwargs.get('max_sp_sta', self.max_mh_sp_static or 0))), 0)
+            if pwd and pwd != (self.mh_api_key or '') and sta == (self.max_mh_sp_static or 0) and not self.mh_api_key:
+                sta = mh_statiques.STA_DEFAUT
+            self.max_mh_sp_static = sta
             self.mh_api_key = pwd
             if self.mh_sp_avant_desactivation is not None and voulu > 0:
                 self.mh_sp_avant_desactivation = voulu   # trõll désactivé : pris en compte à son retour

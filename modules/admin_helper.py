@@ -4,7 +4,7 @@
 # IMPORTS
 from modules.mail_walker import MailWalker
 from modules.mh_caller import MhCaller
-from modules import stats
+from modules import stats, mh_statiques
 from classes.user import User
 from classes.user_mh_call import MhCall
 from watchdog.events import FileSystemEventHandler
@@ -145,6 +145,12 @@ class AdminHelper:
                             called = sg.mc.vue2_sp_call(user)
                         # This routine is heavy load, we keep it cool for a little while
                         if called:
+                            time.sleep(1)
+                    # Scripts statiques : un par tour de boucle et par trõll, dans sa limite (trõll actif, mot de passe bon)
+                    if (user.max_mh_sp_static or 0) > 0 and user.max_mh_sp_dynamic > 0 and user.mh_sp_avant_desactivation is None \
+                            and mh_statiques.compte(user.id) < min(user.max_mh_sp_static, mh_statiques.MAX_STA_SOI):
+                        dus = mh_statiques.dus(user)
+                        if dus and mh_statiques.appelle(user, dus[0]):
                             time.sleep(1)
                 except Exception as e:
                     sg.logger.warning('Error while calling MH SP for user %s : %s' % (user.id, e))

@@ -28,8 +28,12 @@ class Partage(sg.sqlalchemybase):
     pending = Column(Boolean, default=False)
     # Is sharing its events?
     sharingEvents = Column(Boolean, default=True)
-    # Is sharing its profile?
+    # Is sharing its profile? (Profil4, et aussi l'équipement porté, les mouches et les gowaps sans leur chargement)
     sharingProfile = Column(Boolean, default=True)
+    # Partage de l'inventaire : sac, tanière, chargement des gowaps
+    sharingInventaire = Column(Boolean, default=True)
+    # Partage de l'inventaire de guilde : grandes tanières
+    sharingInventaireGuilde = Column(Boolean, default=True)
     # Is sharing its vue?
     sharingView = Column(Boolean, default=True)
     # Are events pushed to hooks?

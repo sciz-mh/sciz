@@ -125,6 +125,15 @@ CONF_FORMULA_BONUS              = 'Bonus'
 
 
 # UTILS
+# Réponse de MountyHall : de l'UTF-8 (parfois avec BOM) même quand l'en-tête annonce ISO-8859-1 ; laisser requests deviner
+# l'encodage donnait par moments « NÃ©cromant ». UTF-8 d'abord, sinon Windows-1252 (un texte latin-1 n'est presque jamais de l'UTF-8 valide).
+def texte_mh(r):
+    try:
+        return r.content.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        return r.content.decode('cp1252', errors='replace')
+
+
 def createDirName(file_path):
     if not os.path.exists(os.path.dirname(file_path)) and os.sep in file_path:
         try:

@@ -82,11 +82,15 @@ const routes = [
   ['GET', /^\/shares\/(\d+)$/, (req, res, [id]) => {
     const list = partagesOf(+id).filter((p) => !p.end)
     if (!myPartage(+id)) return [401, { message: 'Autorisation requise' }]
-    return [200, {
+    return [200, [{
       admins: list.filter((p) => p.admin && !p.pending).map(entry),
       users: list.filter((p) => !p.admin && !p.pending).map(entry),
       pending: list.filter((p) => p.pending).map(entry),
-    }]
+    }].map((x) => (myPartage(+id)?.admin ? Object.fromEntries(Object.entries(x).map(([k, l]) => [k, k === 'pending' ? l : l.map((e, i) => ({ ...e, appels: { profil4: i ? httpDate(Date.now() - 3600e3 * (i + 1)) : null, vue2: httpDate(Date.now() - 600e3), dyn24: 3 + i * 7, limite: 16, limite_sta: 6, sta24: i, cle: i !== 2 } }))])) : x))[0]]
+  }],
+  ['POST', /^\/shares\/(\d+)\/appel\/(\d+)\/(\w+)$/, (req, res, m, body) => {
+    if (!body?.force && +m[1] % 2) return [409, { message: 'Krok : 17/16 appels dynamiques en 24 h.', depasse: true, faits: 1, permis: 4 }]
+    return [200, { message: 'Appel à ' + m[2] + ' effectué', dyn24: 17, quand: httpDate(Date.now()) }]
   }],
   ['GET', /^\/users\/(\d+)$/, (req, res, [id]) => {
     const inside = new Set(partagesOf(+id).filter((p) => !p.end).map((p) => p.user_id))
@@ -133,7 +137,7 @@ const routes = [
           if (!(p.admin && admins.length <= 1)) p.admin = u.partage.admin
           p.hookPropagation = u.partage.hookPropagation
         }
-        if (p.user_id === currentUser.id) Object.assign(p, { sharingEvents: u.partage.sharingEvents, sharingProfile: u.partage.sharingProfile, sharingView: u.partage.sharingView, hookPropagation: u.partage.hookPropagation, ...('filtres' in u.partage ? { filtres: u.partage.filtres } : {}) })
+        if (p.user_id === currentUser.id) Object.assign(p, { sharingEvents: u.partage.sharingEvents, sharingProfile: u.partage.sharingProfile, sharingView: u.partage.sharingView, sharingInventaire: u.partage.sharingInventaire, sharingInventaireGuilde: u.partage.sharingInventaireGuilde, hookPropagation: u.partage.hookPropagation, ...('filtres' in u.partage ? { filtres: u.partage.filtres } : {}) })
       }
     }
     return [200, { message: 'Coterie mise à jour' }]

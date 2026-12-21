@@ -81,7 +81,7 @@ for (const [cid, list] of Object.entries(db.partages)) {
     Object.assign(p, {
       id: pid++, coterie_id: +cid, start: httpDate(parisWall() - 86400000 * 30), end: null,
       admin: !!p.admin, pending: !!p.pending,
-      sharingEvents: p.sharingEvents ?? true, sharingProfile: p.sharingProfile ?? true, sharingView: p.sharingView ?? true,
+      sharingEvents: p.sharingEvents ?? true, sharingProfile: p.sharingProfile ?? true, sharingView: p.sharingView ?? true, sharingInventaire: p.sharingInventaire ?? true, sharingInventaireGuilde: p.sharingInventaireGuilde ?? false,
       hookPropagation: p.hookPropagation ?? true,
     })
   }
@@ -210,7 +210,7 @@ export function bestiaire (name, age) {
 
 export const CALLS = Array.from({ length: 23 }, (_, i) => ({
   user_id: ME.id, nom: i % 3 ? 'Profil4' : 'Vue2', type: 'Dynamique',
-  time: httpDate(parisWall() - i * 3.7 * 3600000), status: i === 4 ? 3 : i === 9 ? 4 : 0, manual: i % 4 === 0,
+  time: httpDate(parisWall() - i * 3.7 * 3600000), status: i === 4 ? 3 : i === 9 ? 4 : 0, manual: i % 4 === 0, ...(i === 1 ? { manual: true, par_id: 104003, par_nom: 'Krok Mâchefer' } : {}),
 }))
 
 // État de départ, pour rejouer les parcours de bout en bout sur des données neuves (POST /api/mock/reset)

@@ -75,7 +75,7 @@ async function act (key, fn, message) {
     busy.value = null
   }
 }
-const accept = (c) => act('accept' + c.id, () => acceptInvite(c.id, { sharingEvents: true, sharingProfile: true, sharingView: true }), `Vous avez rejoint « ${c.nom} »`)
+const accept = (c) => act('accept' + c.id, () => acceptInvite(c.id, { sharingEvents: true, sharingProfile: true, sharingView: true, sharingInventaire: true, sharingInventaireGuilde: true }), `Vous avez rejoint « ${c.nom} »`)
 const decline = (c) => act('decline' + c.id, () => declineInvite(c.id), `Invitation de « ${c.nom} » refusée`)
 </script>
 

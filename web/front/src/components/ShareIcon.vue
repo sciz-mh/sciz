@@ -1,12 +1,12 @@
 <template>
-  <span class="share-icon" :class="{ on }" :aria-label="label + (on ? ' : partagé' : ' : non partagé')" role="img">
+  <component :is="bouton ? 'button' : 'span'" :type="bouton ? 'button' : undefined" class="share-icon" :class="{ on, bouton }" :aria-label="label + (on ? ' : partagé' : ' : non partagé') + (bouton ? ', bouton' : '')" :role="bouton ? undefined : 'img'">
     <v-icon :icon="icon" size="15" />
     <v-tooltip activator="parent">{{ label }} : {{ on ? 'partagé' : 'non partagé' }}</v-tooltip>
-  </span>
+  </component>
 </template>
 
 <script setup>
-defineProps({ on: Boolean, icon: { type: String, required: true }, label: { type: String, required: true } })
+defineProps({ on: Boolean, icon: { type: String, required: true }, label: { type: String, required: true }, bouton: Boolean })
 </script>
 
 <style scoped>
@@ -24,5 +24,8 @@ defineProps({ on: Boolean, icon: { type: String, required: true }, label: { type
   background: currentColor;
   transform: rotate(-35deg);
 }
-.share-icon.on { opacity: 1; color: rgb(var(--v-theme-success)); background: rgba(var(--v-theme-success), 0.12); }
+.share-icon.bouton { cursor: pointer; border: 0; background: none; color: inherit; opacity: 0.6; box-shadow: inset 0 0 0 1px currentColor; width: 28px; height: 24px; }
+.share-icon.bouton:hover { opacity: 1; background: rgba(var(--v-theme-on-surface), 0.08); }
+.share-icon.bouton:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); }
+.share-icon.on, .share-icon.bouton.on { opacity: 1; color: rgb(var(--v-theme-success)); background: rgba(var(--v-theme-success), 0.12); }
 </style>

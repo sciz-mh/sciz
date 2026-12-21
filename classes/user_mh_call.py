@@ -24,6 +24,8 @@ class MhCall(sg.sqlalchemybase):
     status = Column(Integer())
     # Is it a manual call?
     manual = Column(Boolean, default=False)
+    # Admin d'une coterie qui a fait l'appel à la place du trõll (sinon vide)
+    par_id = Column(Integer)
 
     # Associations
     user = relationship('User', back_populates='mh_calls')

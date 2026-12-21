@@ -66,11 +66,10 @@ class MhCaller:
                 sg.db.session.rollback()
         return res
 
-    # Fichier public MH : laisse requests détecter l'encodage (retire le BOM), puis décode les entités HTML (&#337;)
+    # Fichier public MH : UTF-8 avec BOM, puis décode les entités HTML (&#337;)
     def ftp_lines(self, path):
         mh_r = requests.get('https://%s/%s' % (self.ftpURL, path))
-        mh_r.encoding = None
-        return html.unescape(mh_r.text).split('\n')
+        return html.unescape(sg.texte_mh(mh_r)).split('\n')
 
     # Caller to MH Trolls2 FTP
     # See https://ftp.mountyhall.com/help.txt
@@ -254,8 +253,7 @@ class MhCaller:
             mh_call.status = 4
             sg.db.upsert(mh_call)
             return None
-        mh_r.encoding = None    # let request object find the encoding automagicaly
-        res = re.search(r'Erreur\s+(\d)', mh_r.text)
+        res = re.search(r'Erreur\s+(\d)', sg.texte_mh(mh_r))
         if res is None:
             if user.mh_sp_avant_desactivation is not None:
                 sg.logger.info('User %s is back, restoring SP limits' % user.id)
@@ -293,7 +291,7 @@ class MhCaller:
             return False
         # Parse the data
         sg.db.upsert(mh_call)
-        data = mh_r.json()
+        data = json.loads(sg.texte_mh(mh_r))
         # Troll
         troll = Troll()
         troll.id = data['troll']['id']
@@ -435,8 +433,7 @@ class MhCaller:
             return False
         sg.db.upsert(mh_call)
         # Parse the data
-        mh_r.encoding = None    # let request object find the encoding automagicaly
-        lines = html.unescape(mh_r.text).split('\n')  # MH encode certains caractères en entités HTML (&#337;)
+        lines = html.unescape(sg.texte_mh(mh_r)).split('\n')  # MH encode certains caractères en entités HTML (&#337;)
         self.store_vue(user.id, lines, now, 'SV2')
         if verbose:
             print('Vue du troll n°%s mis à jour' % user.id)

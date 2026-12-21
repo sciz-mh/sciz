@@ -22,7 +22,7 @@ from classes.event import Event
 from classes.event_cdm import cdmEvent
 from modules.mh_caller import MhCaller
 from modules.sql_helper import unaccent
-from modules import carte, desktop, diplomatie, stats
+from modules import carte, desktop, diplomatie, mh_statiques, stats
 from functools import wraps
 from flask import Flask, render_template, jsonify, request, make_response, redirect, session
 from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt_identity, get_jwt
@@ -32,6 +32,10 @@ from oauthlib.oauth2 import WebApplicationClient
 import datetime, gzip, re, sys, logging
 import modules.globals as sg
 import traceback
+
+MAX_SP_DYN = 24          # limite de MountyHall, tous outils confondus, en 24 heures glissantes
+MAX_SP_DYN_SOI = 20      # ce que le trõll peut faire lui-même avec SCIZ
+MAX_SP_DYN_ADMIN = 4     # au-delà de sa limite, ce qu'un admin de ses coteries peut ajouter
 import requests
 import secrets
 
@@ -327,7 +331,7 @@ def get_profil():
     res = jsonify(sciz_mail=user.mail, user_mail=user.user_mail,
                   session=user.web_session_duration // 60, pwd_mh=user.mh_api_key,
                   max_sp_dyn=user.appels_par_jour, desactive=user.mh_sp_avant_desactivation is not None, max_sp_sta=user.max_mh_sp_static,
-                  count_sp_dyn=user.nb_calls_today('Dynamique'), count_sp_sta=user.nb_calls_today('Statique'))
+                  count_sp_dyn=user.nb_calls_today('Dynamique'), count_sp_sta=mh_statiques.compte(user.id))
     return res, 200
 
 @webapp.route('/api/maisonnee', endpoint='get_maisonnee', methods=('GET',))
@@ -348,7 +352,7 @@ def set_profil():
     user = sg.db.session.get(User, get_jwt_identity())
     if user.update(**data) is None:
         return jsonify(message='Une erreur est survenue...'), 400
-    return jsonify(message='Profil sauvegardé !', max_sp_dyn=user.appels_par_jour), 200
+    return jsonify(message='Profil sauvegardé !', max_sp_dyn=user.appels_par_jour, max_sp_sta=user.max_mh_sp_static or 0), 200
 
 @webapp.route('/api/profil', endpoint='delete_profil', methods=('DELETE',))
 @user_jwt_check
@@ -372,7 +376,9 @@ def get_mh_calls(page):
     total_calls = sg.db.session.query(MhCall).filter(MhCall.user_id == get_jwt_identity()).count()
     calls = sg.db.session.query(MhCall).filter(MhCall.user_id == get_jwt_identity()).order_by(MhCall.time.desc()).offset(min(total_calls, 10 * (page - 1))).limit(10).all()
     purges = sg.db.session.query(User.nb_mh_calls_purges).filter(User.id == get_jwt_identity()).scalar() or 0
-    return jsonify(total=total_calls, depuis_toujours=total_calls + purges, jours=stats.JOURS_APPELS, calls=[sg.row2dict(c) for c in calls]), 200
+    noms = {i: n for i, n in sg.db.session.query(Troll.id, Troll.nom).filter(Troll.id.in_({c.par_id for c in calls if c.par_id}))}
+    return jsonify(total=total_calls, depuis_toujours=total_calls + purges, jours=stats.JOURS_APPELS,
+                   calls=[dict(sg.row2dict(c), par_nom=noms.get(c.par_id)) for c in calls]), 200
 
 # GROUPS
 @webapp.route('/api/groups/<path:path>', endpoint='get_coteries', methods=('GET',))
@@ -443,6 +449,8 @@ def accept_or_refuse_invite(id):
             partage.sharingEvents = data['sharingEvents']
             partage.sharingProfile = data['sharingProfile']
             partage.sharingView = data['sharingView']
+            partage.sharingInventaire = data.get('sharingInventaire', True)
+            partage.sharingInventaireGuilde = data.get('sharingInventaireGuilde', True)
             message = 'Invitation acceptée'
         else:
             partage.end = now
@@ -471,7 +479,19 @@ def get_partages(id):
             d = sg.row2dict(p)
             if p.user_id != me:
                 d.pop('filtres', None)   # les mots masqués d'un membre ne regardent que lui
-            return {'partage': d, 'nom': p.user.nom, 'blason_uri': p.user.blason_uri}
+            out = {'partage': d, 'nom': p.user.nom, 'blason_uri': p.user.blason_uri}
+            if appels is not None:
+                out['appels'] = {**appels.get(p.user_id, {}), 'limite': p.user.appels_par_jour, 'limite_sta': p.user.max_mh_sp_static or 0, 'cle': bool(p.user.mh_api_key)}
+            return out
+        # Admins : appels MountyHall de chaque membre, pour les rafraîchir à sa place
+        appels = None
+        if coterie.has_partage(me, True):
+            ids = [p.user_id for p in coterie.partages_actifs]
+            appels = {u: {'profil4': p4, 'vue2': v2, 'dyn24': n, 'stocks': st, 'sta24': ns} for u, p4, v2, n, st, ns in sg.db.session.execute(text(
+                "select user_id, max(time) filter (where nom = 'Profil4' and status = 0), max(time) filter (where nom = 'Vue2' and status = 0), "
+                "count(*) filter (where type = 'Dynamique' and status = 0 and time > now() - interval '24 hours'), "
+                "max(time) filter (where type = 'Statique' and status = 0), count(*) filter (where type = 'Statique' and time > now() - interval '24 hours') "
+                "from sciz.user_mh_call where user_id = any(:u) and time > now() - interval '30 days' group by 1"), {'u': ids})}
         return jsonify(admins=[item(p) for p in coterie.partages_admins],
                        users=[item(p) for p in coterie.partages_utilisateurs],
                        pending=[item(p) for p in coterie.partages_invitations]), 200
@@ -544,7 +564,7 @@ def get_carte_communautaire(genre=None, id=None):
     return compresse(carte.communautaire(get_jwt_identity(), jours if jours in carte.JOURS else 7))
 
 @webapp.route('/api/carte/<int:coterie_id>', endpoint='get_carte', methods=('GET',))
-@webapp.route('/api/carte/<int:coterie_id>/<string:genre>/<int:id>', endpoint='get_carte', methods=('GET',))
+@webapp.route('/api/carte/<int:coterie_id>/<string:genre>/<int(signed=True):id>', endpoint='get_carte', methods=('GET',))
 @user_jwt_check
 def get_carte(coterie_id, genre=None, id=None):
     """Carte de la coterie (?jours=1|7|30), ou fiche d'un de ses éléments"""
@@ -811,13 +831,45 @@ def mh_sp_call(script):
     type = 'Dynamique' if script in ['profil4', 'vue2'] else None
     if user is None or type is None:
         return jsonify(message='Une erreur est survenue...'), 400
-    # Limits check
-    if type == 'Dynamique' and user.nb_calls_today('Dynamique') >= 24:
-        return jsonify(message='Maximum de 24 appels aux scripts dynamiques par jour atteint...'), 401
+    # Limits check : 20 pour soi-même, les 4 derniers des 24 de MountyHall restent aux admins de ses coteries
+    if type == 'Dynamique' and user.nb_calls_today('Dynamique') >= MAX_SP_DYN_SOI:
+        return jsonify(message='Maximum de %d appels aux scripts dynamiques en 24 heures atteint' % MAX_SP_DYN_SOI), 401
     # Actual call
     if sg.mc.call(user, [script], False, True):
         return jsonify(message='Appel a %s effectué !' % (script,)), 200
     return jsonify(message='Une erreur est survenue...'), 400
+
+
+# Un admin rafraîchit le profil ou la vue d'un membre à sa place : dans la limite choisie par le trõll, ou jusqu'à 4 de plus
+# après confirmation (force), jamais plus de 24 en 24 heures ; une minute au moins entre deux appels du même script
+@webapp.route('/api/shares/<int:coterie_id>/appel/<int:user_id>/<string:script>', endpoint='appel_membre', methods=('POST',))
+@user_jwt_check
+def appel_membre(coterie_id, user_id, script):
+    coterie = sg.db.session.get(Coterie, coterie_id)
+    if coterie is None or not coterie.grouped or not coterie.has_partage(get_jwt_identity(), True) or not coterie.has_partage(user_id):
+        return jsonify(message='Autorisation requise'), 401
+    nom = {'profil4': 'Profil4', 'vue2': 'Vue2'}.get(script)
+    user = sg.db.session.get(User, user_id)
+    if nom is None or user is None:
+        return jsonify(message='Une erreur est survenue...'), 400
+    if not user.mh_api_key:
+        return jsonify(message="Ce trõll n'a pas donné son mot de passe d'application MountyHall"), 400
+    dernier = sg.db.session.query(func.max(MhCall.time)).filter(MhCall.user_id == user_id, MhCall.nom == nom).scalar()
+    if dernier is not None and (datetime.datetime.now() - dernier).total_seconds() < 60:
+        return jsonify(message='Appel déjà fait il y a moins d\'une minute'), 429
+    n, limite = user.nb_calls_today('Dynamique'), user.appels_par_jour
+    if n >= min(MAX_SP_DYN, limite + MAX_SP_DYN_ADMIN):
+        return jsonify(message='Limite atteinte : %d appels dynamiques en 24 heures' % n), 401
+    if n >= limite and not (request.get_json(silent=True) or {}).get('force'):
+        return jsonify(message='%s : %d/%d appels dynamiques en 24 h.' % (user.nom, n, limite), depasse=True, faits=n - limite, permis=MAX_SP_DYN_ADMIN), 409
+    debut = datetime.datetime.now()
+    ok = sg.mc.call(user, [script], False, True)
+    # Trace : l'appel est à son nom, fait par cet admin
+    sg.db.session.query(MhCall).filter(MhCall.user_id == user_id, MhCall.nom == nom, MhCall.time >= debut).update({'par_id': get_jwt_identity()})
+    sg.db.session.commit()
+    if ok:
+        return jsonify(message='Appel à %s effectué pour %s' % (script, user.nom), dyn24=n + 1, quand=datetime.datetime.now()), 200
+    return jsonify(message='MountyHall n\'a pas répondu, ou a refusé l\'appel'), 400
 
 
 # DEFAULT ROUTE (redirect to VueJS client)
