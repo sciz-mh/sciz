@@ -69,7 +69,8 @@ def _recoivent(ev):
     navs = s.query(Navigateur).filter(Navigateur.coteries.overlap([c.id for c in coteries])).order_by(Navigateur.id).all() if coteries else []
     if not navs:
         return [], ''
-    texte, vus = sg.no.stringify(ev, sg.no.format_for('Desktop')), {}
+    texte, vus = sg.no.stringify(ev, sg.no.format_for('Desktop'), membres=set.intersection(
+        *(set(c.members_list_sharing(None, None, True)) for c in coteries))), {}   # un seul texte : un poseur de piège connu de toutes ces coteries
     for c in coteries:
         partages = {p.user_id: p for p in c.partages_actifs}
         if not texte.strip() or c.masque(ev, texte, CIBLE, partages=partages):

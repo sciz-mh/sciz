@@ -240,24 +240,24 @@ class Coterie(sg.sqlalchemybase):
     # Get the events, version Python "UNION" because Postgresql is too bad
     def get_events(self, limit, offset, last_time, revert=False, types=None, viewer_id=None, numero=None):
         if viewer_id is None and numero is None:
-            return Coterie.render_events(self._events_ids(offset + limit, last_time, revert, types)[offset:])
+            return Coterie.render_events(self._events_ids(offset + limit, last_time, revert, types)[offset:], self.members_list_sharing(None, None, True))
         partages = {p.user_id: p for p in self.partages_actifs or []}
         voit = lambda r: viewer_id is None or not self.masque(_Ev(r['event']), r['repr'], 'voliere', viewer_id, partages)
         if numero is not None:
             owners = list(self.members_list_sharing(None, None, True))
             return Coterie.chercher_numero(numero, offset + limit, last_time, revert, types, owners, voit)[offset:]
-        return Coterie._remplir(lambda n: self._events_ids(n, last_time, revert, types), voit, offset + limit)[offset:]
+        return Coterie._remplir(lambda n: self._events_ids(n, last_time, revert, types), voit, offset + limit, self.members_list_sharing(None, None, True))[offset:]
 
     # Des événements peuvent être masqués (filtres, cibles d'un même effet de zone) : on lit plus loin
     # jusqu'à remplir la page, sinon une page courte passerait pour la fin de la liste.
     @staticmethod
-    def _remplir(lire, garde, want):
+    def _remplir(lire, garde, want, membres=None):
         res, vus, n, groupes = [], set(), want, set()
         while True:
             ids = lire(n)
             nouveaux = [i for i in ids if i not in vus]
             vus.update(nouveaux)
-            for r in Coterie.render_events(nouveaux) if nouveaux else []:
+            for r in Coterie.render_events(nouveaux, membres) if nouveaux else []:
                 cle = (r['event']['owner_id'], r['repr']) if r['event'].get('groupe') else None   # vieux mails lus deux fois : un seul groupe
                 if cle in groupes or not garde(r):
                     continue
@@ -277,7 +277,7 @@ class Coterie(sg.sqlalchemybase):
         def garde(r):
             e = r['event']
             return not e.get('doublon') and (e['owner_id'] == numero or entier.search((r['repr'] or '') + ' ' + (e.get('mail_body') or ''))) and voit(r)
-        return Coterie._remplir(lambda n: Coterie._numero_ids(numero, n, last_time, revert, types, owners), garde, want)
+        return Coterie._remplir(lambda n: Coterie._numero_ids(numero, n, last_time, revert, types, owners), garde, want, owners)
 
     @staticmethod
     def _numero_ids(numero, n, last_time, revert, types, owners):
@@ -338,7 +338,7 @@ class Coterie(sg.sqlalchemybase):
 
     # Events of the given ids, newest first, as the API sends them (also used by the admin page)
     @staticmethod
-    def render_events(page):
+    def render_events(page, membres=None):
         # The page is already selected: no second offset here
         # One query for the events and all their subclass tables, then the related objects in batches:
         # loading them one by one costs a disk read each when the 12 GB event table is not in cache.
@@ -385,7 +385,7 @@ class Coterie(sg.sqlalchemybase):
                 e['arm'] = event.arm
             e['owner_blason_uri'] = event.owner.blason_uri
             e['owner_link'] = event.owner.link
-            obj = {'event': e, 'repr': sg.no.stringify(event), 'icon': event.icon()}
+            obj = {'event': e, 'repr': sg.no.stringify(event, membres=membres), 'icon': event.icon()}
             res.append(obj)
         del preloaded
         return res

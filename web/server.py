@@ -951,7 +951,7 @@ def trollarium(coterie_id, troll_id):
             ids = [i for i in ids if i in vus_membres]
         vus = set()
         for r in q("""select e.id as event_id, e.time, b.type, b.att_id = :t as attaque, case when b.att_id = :t then b.def_nom else b.att_nom end as autre,
-                b.att, b.esq, b.par, b.ref, b.deg, b.pdv, b.vie, b.soin, b.sr, b.resi, b.stab, b.destab
+                b.att, b.esq, b.par, b.ref, b.deg, b.pdv, case when b.att_id is null and b.type like 'Pi%ge %' then '~' || b.vie else b.vie::text end as vie, b.soin, b.sr, b.resi, b.stab, b.destab
             from sciz.event_battle b join sciz.event e on e.id = b.id where b.id = any(:i) order by b.id desc""", i=ids[:150]):
             cle = (r['time'], r['type'], r['att'], r['deg'], r['esq'])
             if cle not in vus and any(r[c] is not None for c in ('att', 'esq', 'par', 'ref', 'deg', 'resi', 'stab', 'destab', 'sr', 'pdv', 'soin')):

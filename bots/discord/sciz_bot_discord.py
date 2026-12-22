@@ -220,7 +220,7 @@ def db_pending_events(hook_id):
     partages = {p.user_id: p for p in coterie.partages_actifs or []}
     for event in events:
         if event.owner_id in users_id_propagation:
-            text = sg.no.stringify(event, sg.no.format_for(hook.type))
+            text = sg.no.stringify(event, sg.no.format_for(hook.type), membres=users_id)
             if coterie.masque(event, text, hook.id, partages=partages):
                 info['events'].append({'id': event.id, 'message': None, 'skip': True})
                 continue
@@ -338,7 +338,7 @@ def db_recap(channel_id, being_id):
         ids = [r[0] for r in s.execute(sql.text(being_events_sql(being_id)), {'b': being_id, 'o': members, 't': debut, 'n': RECAP_MAX, 'd': 0})]
         events = []
         for e in s.query(Event).filter(Event.id.in_(ids)).all() if ids else []:
-            text = sg.no.stringify(e, sg.no.format_for(HOOK_TYPE), regroupe=not e.ligne_seule(being_id))
+            text = sg.no.stringify(e, sg.no.format_for(HOOK_TYPE), regroupe=not e.ligne_seule(being_id), membres=members)
             if text and text.strip() and not coterie.masque(e, text, hook.id, partages=partages, being_id=being_id):
                 events.append(e)
         # Un même coup arrive dans le mail de chaque membre impliqué : une seule fois, de préférence celui de la cible (PV exacts)
@@ -405,7 +405,7 @@ def db_last_events(channel_id, being_id, n, filtre=None):
             ids = [r[0] for r in s.execute(sql.text(query), {'b': being_id, 'o': members, 't': since, 'n': lot, 'd': debut})]
             for event in s.query(Event).filter(Event.id.in_(ids)).all() if ids else []:
                 # La cible d'un effet de zone : sa ligne à elle, pas la liste de toutes les cibles
-                text = sg.no.stringify(event, sg.no.format_for(HOOK_TYPE), regroupe=not event.ligne_seule(being_id))
+                text = sg.no.stringify(event, sg.no.format_for(HOOK_TYPE), regroupe=not event.ligne_seule(being_id), membres=members)
                 if text and text.strip() and not coterie.masque(event, text, hook.id, partages=partages, being_id=being_id):
                     # CdM et AA : la première ligne suffit ici, la fiche est déjà au-dessus
                     line = text.strip().split('\n', 1)[0] if isinstance(event, (cdmEvent, aaEvent)) or getattr(event, 'cibles', None) else ' '.join(text.split())

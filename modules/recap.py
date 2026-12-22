@@ -155,7 +155,7 @@ def faits(being_id, events, vus, debut):
                 if e.soin and not e.pv:
                     f = {'genre': 'soin', 'pdv': e.soin, 'texte': texte}
                 else:   # pv : la perte de PV du mail, sinon les dégâts (rien d'arrêté par l'armure), comme la notification
-                    f = {'genre': 'coup', 'pdv': e.pv, 'v': e.vie, 'mort': e.mort, 'malus': malus_reg(e.mail_body), 'texte': texte}
+                    f = {'genre': 'coup', 'pdv': e.pv, 'v': None if e.vie_estimee else e.vie, 'mort': e.mort, 'malus': malus_reg(e.mail_body), 'texte': texte}
         if f:
             f['t'] = e.time
             # Pouvoir de zone : un mail par membre touché, une seule action « sur X et N autres »

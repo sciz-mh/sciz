@@ -170,7 +170,7 @@ class battleEvent(Event):
         b = (self.autre_being if self.lanceur_percution else self.def_being) if self._percution else self.att_being
         if b is None:
             b = self.def_being if self.sur_soi or (self.type == 'Pistage' and self.def_id == self.owner_id) else None   # on peut se pister soi-même
-        return None if b is None else ('par ' if re.search(r'programm', self.type_texte or '', re.I) else 'de ') + self.nomme(b)
+        return self.poseur_texte if b is None else ('par ' if re.search(r'programm', self.type_texte or '', re.I) else 'de ') + self.nomme(b)
 
     @property
     def def_texte(self):
@@ -216,8 +216,23 @@ class battleEvent(Event):
         return super().pa_texte
 
     @property
+    def vie_estimee(self):
+        """Victime d'un piège : le mail ne donne pas les PV restants, ils viennent de la fiche du trõll (voir upsert_privates)"""
+        return self.vie is not None and 'piège' in (self.type or '').lower() \
+            and not re.search(r'(reste\s+actuellement|avez\s+maintenant)\s+\d+\s+points?\s+de\s+vie', self.mail_body or '', re.I)
+
+    @property
+    def poseur_texte(self):
+        """Poseur du piège, seulement s'il partage ses événements avec la coterie qui lit (membres, donné par Notifier.stringify)"""
+        p = self.lieu if self.att_id is None and self.lieu_id is not None and 'piège' in (self.type or '').lower() else None
+        if not isinstance(p, Piege) or p.owner is None or p.owner_id not in (getattr(self, 'membres', None) or ()) \
+                or (p.piege_type or '').lower() not in self.type.lower():
+            return None
+        return 'de ' + p.owner.nom_complet
+
+    @property
     def vie_texte(self):
-        """PV restants, avec le maximum s'il est connu (mail, sinon fiche du trõll)"""
+        """PV restants, avec le maximum s'il est connu (mail, sinon fiche du trõll) ; « ~ » : estimés"""
         if not self.str_vie:
             return None
         m, maxi = re.search(r'reste\s+actuellement\s+%s\s+points?\s+de\s+vie\s*\((\d+)\)' % self.vie, self.mail_body or ''), None
@@ -227,7 +242,8 @@ class battleEvent(Event):
             qui = self.owner_id if self.owner_id in (self.att_id, self.def_id) else self.def_id or self.att_id   # « Il vous reste… »
             t = sg.db.session.get(TrollPrivate, (qui, self.owner_id))
             maxi = t.pdv_max if t is not None else None
-        return '%s/%s' % (self.vie, maxi) if maxi and maxi >= int(self.vie) else self.vie   # le maximum a pu baisser depuis
+        vie = '~%s' % self.vie if self.vie_estimee else self.vie
+        return '%s/%s' % (vie, maxi) if maxi and maxi >= int(self.vie) else vie   # le maximum a pu baisser depuis
 
     @property
     def lancer_texte(self):
@@ -1098,9 +1114,13 @@ def mark_old_piege_destroyed_and_link(mapper, connection, target):
         pieges = sg.db.session.query(Piege).filter(and_(Piege.pos_x == target.pos_x,
                                                        Piege.pos_y == target.pos_y,
                                                        Piege.pos_n == target.pos_n,
-                                                       Piege.destroyed.isnot(True),
                                                        (Piege.creation_datetime.is_(None)) | (Piege.creation_datetime <= target.time))).all()
         for piege in pieges:
+            if piege.destroyed:   # déjà détruit : le même déclenchement, lu dans le mail d'une autre victime ou du poseur ?
+                minute = datetime.timedelta(minutes=1)
+                if sg.db.session.query(battleEvent.id).filter(battleEvent.lieu_id == piege.id, Event.time.between(target.time - minute, target.time + minute)).first():
+                    target.lieu_id = piege.id
+                continue
             target.lieu_id = piege.id
             piege.destroyed = True
             sg.db.upsert(piege)
@@ -1305,6 +1325,10 @@ def play(mapper, connection, target):
             suivre_course(dt, target.mail_body)
         if target.vie is not None and int(target.vie) > 0 and (target.blessure is None or target.att_id is None or Being.is_mob(target.att_id)):
             dt.pdv = int(target.vie)
+        if 'piège' in t and target.pdv is None and target.deg is not None and dt.pdv is not None:   # le mail d'un piège ne donne que les dégâts
+            dt.pdv = max(0, int(dt.pdv) - int(target.deg))
+            if target.def_id == target.owner_id and target.vie is None and dt.pdv > 0:
+                target.vie = dt.pdv   # voir vie_estimee
         if target.fatigue is not None and int(target.fatigue) > 0 and (target.att_id is None or Being.is_mob(target.att_id)):
             fatigue = dt.fatigue if dt.fatigue is not None else 0
             dt.fatigue = min(127, fatigue + int(target.fatigue))

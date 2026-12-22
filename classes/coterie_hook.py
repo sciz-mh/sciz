@@ -210,7 +210,7 @@ class Hook(sg.sqlalchemybase):
         partages = {p.user_id: p for p in self.coterie.partages_actifs or []}
         for event in events:
             # La cible d'un effet de zone : sa ligne à elle, pas la liste de toutes les cibles
-            message = sg.no.stringify(event, sg.no.format_for(self.type), regroupe=not event.ligne_seule(being_id))
+            message = sg.no.stringify(event, sg.no.format_for(self.type), regroupe=not event.ligne_seule(being_id), membres=self.coterie.members_list_sharing(None, None, True))
             if self.coterie.masque(event, message, self.id, partages=partages, being_id=being_id):
                 continue
             r = {'time': sg.format_time(event.time),
@@ -259,7 +259,7 @@ class Hook(sg.sqlalchemybase):
         for event in events:
             max_id = max(event.id, max_id)
             if event.owner_id in users_id_withHookPropagation:
-                message = sg.no.stringify(event, sg.no.format_for(self.type))
+                message = sg.no.stringify(event, sg.no.format_for(self.type), membres=users_id)
                 if not self.coterie.masque(event, message, self.id, partages=partages):
                     res.append({'id': event.id, 'message': message})
         # Update the hook

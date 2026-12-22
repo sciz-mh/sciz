@@ -31,8 +31,8 @@ Réécritures:
   - ['([-+])\d+D\d+\s*\((\1\d+)\)', '\2']    # « -2D6 (-9) » : seul le résultat du jet est affiché → « -9 »
   - ['([-+])\d+D\d+\s+(?=\1\d+(?!\w))', '']   # même chose quand SCIZ a déjà retiré la parenthèse imbriquée
   - ['(?m)^(.*?-\d+PV\b.*?)\s*\bPV\s*:?\s*-\d+D\d+\b(?!/\d+T)', '\1']   # « -62PV (PV -31D3 …) » : les dés sont redondants avec les PV perdus (pas ceux d'un poison, « PV -26D2/4T »)
-  - ['(?<![\w/.+-])(?<![A-Z]{2} )([-+]?\d+(?:/\d+)?) ?(PA|PV)\b', '\2 \1']   # « 6 PA » « 216/235 PV » « -47PV » → « PA 6 » « PV 216/235 » « PV -47 »
-  - ['\breste PV (\d+(?:/\d+)?)', 'VIE \1']   # « reste PV 180 » → « VIE 180 »
+  - ['(?<![\w/.+-])(?<![A-Z]{2} )([-+~]?\d+(?:/\d+)?) ?(PA|PV)\b', '\2 \1']   # « 6 PA » « 216/235 PV » « -47PV » → « PA 6 » « PV 216/235 » « PV -47 »
+  - ['\breste PV (~?\d+(?:/\d+)?)', 'VIE \1']   # « reste PV 180 » → « VIE 180 »
   - ['\bsoin\s+\+?(\d+)', 'SOIN +\1']        # « soin +20 » → « SOIN +20 »
   - ['(?<!ZONE)(?<!/\dT)(?<!/\d\dT)(?<!\b[A-Z]{3})(?<!\b(?:RM|MM|PV|PA))\s*(?:[,;]|\bet\b)\s+(?=(?:Dé\s+)?(?:(?!ZONE)[A-Z]{2,}\b|[-+]?\d))', ' ']   # pas de séparateur entre caractéristiques : un espace (sauf après une durée ou « Effet de zone »)
   - ['\s+\|\s+', ' ']
