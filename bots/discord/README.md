@@ -49,6 +49,9 @@ elles peuvent mettre jusqu'à une heure à apparaître sur tous les serveurs) :
   (Mundidey, nouveau cycle, Sainte Malchance, Z'nits, fêtes), avec l'icône du jour (`icones/jour-*.png`,
   rendues par `web/front/scripts/icones-jours.py` et `.mjs`). Une fois par salon et par jour (noté dans
   `tmp/calendrier.json`) ; activé par défaut, coupé par un admin dans l'onglet « Messages SCIZ » de la coterie.
+- **Alertes** (`modules/alertes.py`) : une carte ajoutée sous la notification d'un combat, d'une CdM, d'une AA ou d'une DLA ; activées par défaut, réglées dans le même
+  onglet. Aussi envoyées à Miaou (`Hook.trigger`), dans le message de la notification.
+- `@here` : une case par alerte et pour le calendrier. Sur Discord, il faut le droit « Mentionner @everyone, @here et tous les rôles ».
 - `/sciz dla`, `/sciz pv`, `/sciz status` : état des membres qui partagent leur profil. Les DLA
   dépassées depuis plus d'un tour et les profils trop anciens sont seulement nommés en bas.
   - `/sciz dla` : qui peut jouer. PA jouables (« PA 4+6 » si la DLA est passée : PA restants plus les 6
@@ -79,7 +82,7 @@ elles peuvent mettre jusqu'à une heure à apparaître sur tous les serveurs) :
 - `/sciz ping` : test.
 
 Le lien d'invitation doit inclure le scope `applications.commands` :
-`https://discord.com/oauth2/authorize?client_id=531898253210550281&scope=bot+applications.commands&permissions=3072`.
+`https://discord.com/oauth2/authorize?client_id=531898253210550281&scope=bot+applications.commands&permissions=134144`.
 Un serveur qui ne voit pas les commandes `/` doit réinviter le bot avec ce lien
 (sans le retirer : les salons associés sont conservés).
 

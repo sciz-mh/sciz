@@ -16,6 +16,7 @@ from sqlalchemy import Column, Integer, Boolean, String, CheckConstraint, desc, 
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship, with_polymorphic
 from sqlalchemy.dialects.postgresql import JSONB
+from modules.alertes import ALERTES, actives, reglage_valide
 import unicodedata
 import datetime, re
 import modules.globals as sg
@@ -75,7 +76,10 @@ class Coterie(sg.sqlalchemybase):
     filtres = Column(JSONB)
     # Catégories de la diplomatie, si la coterie les a changées : [{'cle', 'label', 'couleur'}] (voir modules/diplomatie.py)
     diplo_statuts = Column(JSONB)
-    # Messages automatiques de SCIZ, par type ({"calendrier": false} pour en couper un) ; absent = activé
+    # Messages automatiques de SCIZ, par type ({"calendrier": false} pour en couper un) ; absent = activé.
+    # Alertes (modules/alertes.py) dans le même dict, true ou un seuil : {"pv_bas": 30} ; absente = active, avec son seuil de départ.
+    # « ici » : ceux qui préviennent le salon avec @here, {"ici": ["calendrier", "pv_bas"]} ; absent = aucun.
+    # « seuils » : ceux des alertes coupées, gardés pour l'écran
     messages = Column(JSONB)
 
     # Associations
@@ -159,6 +163,22 @@ class Coterie(sg.sqlalchemybase):
     def message_actif(self, cle):
         return (self.messages or {}).get(cle, True) is not False
 
+    def message_ici(self, cle):
+        return cle in ((self.messages or {}).get('ici') or [])
+
+    @property
+    def alertes(self):
+        """Réglages des alertes actives"""
+        return actives(self.messages)
+
+    @staticmethod
+    def reglage_message_valide(cle, v):
+        if cle == 'ici':
+            return isinstance(v, list) and len(v) <= len(MESSAGES) + len(ALERTES) and all(isinstance(k, str) and (k in MESSAGES or k in ALERTES) for k in v)
+        if cle == 'seuils':
+            return isinstance(v, dict) and all(k in ALERTES and v[k] not in (True, False) and reglage_valide(k, v[k]) for k in v)
+        return isinstance(v, bool) if cle in MESSAGES else cle in ALERTES and reglage_valide(cle, v)
+
     def has_pending_partage(self, user_id):
         return any(p.user_id == user_id for p in self.partages_invitations)
 
@@ -175,7 +195,7 @@ class Coterie(sg.sqlalchemybase):
                 self.filtres = kwargs.get('filtres')
             if 'messages' in kwargs:
                 m = kwargs.get('messages')
-                if not isinstance(m, dict) or any(k not in MESSAGES or not isinstance(v, bool) for k, v in m.items()):
+                if not isinstance(m, dict) or any(not self.reglage_message_valide(k, v) for k, v in m.items()):
                     raise ValueError('Réglage des messages invalide')
                 self.messages = m
         if 'partages' in kwargs and not self.grouped:

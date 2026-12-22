@@ -268,12 +268,30 @@
         <v-window-item v-if="isAdmin" value="messages">
           <v-card class="card-outlined pa-5">
             <div class="section-title">Messages automatiques</div>
-            <p class="text-body-medium text-medium-emphasis mb-4">SCIZ écrit lui-même dans les salons Discord et Miaou de la coterie. Réglage des administrateurs.</p>
-            <ShareSwitch
-              :model-value="messages.calendrier !== false" :icon="mdiCalendarStarOutline" title="Calendrier"
-              text="À minuit, les jours particuliers : Mundidey, nouveau cycle, Sainte Malchance, Z'nits et fêtes."
-              @update:model-value="saveMessage('calendrier', $event)"
-            />
+            <p class="text-body-medium text-medium-emphasis mb-2">SCIZ écrit lui-même dans les salons Discord et Miaou de la coterie. Les alertes viennent sous la notification. Réglage des administrateurs.</p>
+            <div v-for="a in MESSAGES" :key="a.cle" class="message" :class="{ on: actif(a) }">
+              <label class="message-nom">
+                <input type="checkbox" role="switch" class="bascule" :checked="actif(a)" @change="saveMessage(a, $event.target.checked)">
+                <v-icon :icon="a.icon" size="20" class="message-icone" />
+                <span>
+                  <span class="text-body-medium font-weight-medium">{{ a.titre }}</span>
+                  <span class="d-block text-body-small text-medium-emphasis">{{ a.texte }}</span>
+                </span>
+              </label>
+              <div class="message-reglages text-body-small">
+                <label v-if="a.seuil">
+                  {{ a.avant }}
+                  <input type="number" min="1" :max="a.max" :value="seuil(a)" :aria-label="`${a.titre} : seuil`" @change="saveSeuil(a, $event.target)">
+                  {{ a.unite }}
+                </label>
+                <label v-if="a.cle === 'malus_pv'">
+                  ou de
+                  <input type="number" min="1" max="99" :value="messages.malus_pct || PCT" :aria-label="`${a.titre} : seuil en %`" @change="savePct($event.target)">
+                  % de ses PV
+                </label>
+                <label><input type="checkbox" :checked="ici(a)" :aria-label="`${a.titre} : prévenir avec @here`" @change="saveIci(a, $event.target.checked)"> Prévenir avec @here</label>
+              </div>
+            </div>
           </v-card>
         </v-window-item>
       </v-window>
@@ -321,6 +339,7 @@ import {
   mdiShieldCrownOutline, mdiShieldOffOutline, mdiAccountMultipleOutline, mdiDotsVertical, mdiExitRun, mdiTrashCanOutline,
   mdiEmailOpenHeartOutline, mdiBat, mdiCardAccountDetailsOutline, mdiEyeOutline, mdiBagPersonalOutline, mdiWarehouse, mdiBroadcast, mdiInformationOutline, mdiAccountRemoveOutline,
   mdiAccountSync, mdiEyeRefreshOutline, mdiClockOutline, mdiOpenInNew, mdiContentCopy, mdiKeyChange, mdiKeyPlus, mdiBellRingOutline, mdiCalendarStarOutline,
+  mdiSwordCross, mdiSkullOutline, mdiPaw, mdiWaterOutline, mdiHeartBroken, mdiTarget,
 } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
 import ShareSwitch from './ShareSwitch.vue'
@@ -341,8 +360,8 @@ const props = defineProps({
 })
 const emit = defineEmits(['changed', 'gone', 'create'])
 
-// Bot Discord : voir les salons (1024) + envoyer des messages (2048), et ses commandes /
-const DISCORD_INVITE = 'https://discord.com/oauth2/authorize?client_id=531898253210550281&scope=bot+applications.commands&permissions=3072'
+// Bot Discord : voir les salons (1024), envoyer des messages (2048), @here (131072), et ses commandes /
+const DISCORD_INVITE = 'https://discord.com/oauth2/authorize?client_id=531898253210550281&scope=bot+applications.commands&permissions=134144'
 const HOOKS = {
   Discord: {
     desc: 'Les notifications de la coterie arrivent dans un salon Discord, et la commande /sciz permet d\'interroger SCIZ.',
@@ -485,11 +504,56 @@ function saveCoterieFilters (filtres) {
 
 // Messages automatiques de SCIZ : absent = activé
 const messages = ref({})
-watch(() => props.coterie, (c) => { messages.value = { ...(c.messages || {}) } }, { immediate: true })
-function saveMessage (cle, actif) {
-  messages.value = { ...messages.value, [cle]: actif }
-  const data = { messages: { ...messages.value } }
-  return queued(async () => { if (await persist('messages', data, actif ? 'Calendrier activé' : 'Calendrier coupé')) emit('changed') })
+let enCours = 0   // enregistrements en attente : un rechargement en retard ne doit pas remettre un ancien réglage
+const relitMessages = () => { if (!enCours) messages.value = { ...(props.coterie.messages || {}) } }
+watch(() => props.coterie, relitMessages, { immediate: true })
+// Alertes : mêmes clés et bornes que modules/alertes.py ; absente = active, false = coupée, sinon true ou son seuil. « seuil » : valeur de départ
+const MESSAGES = [
+  { cle: 'calendrier', icon: mdiCalendarStarOutline, titre: 'Calendrier', texte: 'À minuit, les jours particuliers : Mundidey, nouveau cycle, Sainte Malchance, Z\'nits et fêtes.' },
+  { cle: 'frappe_troll', icon: mdiSwordCross, titre: 'Frappe d\'un trõll hors coterie', texte: 'Un membre est attaqué par un trõll qui n\'est pas dans la coterie, même s\'il esquive.' },
+  { cle: 'frappe_mythique', icon: mdiSkullOutline, titre: 'Frappe d\'un mythique', texte: 'Un membre est attaqué par un monstre Mythique.' },
+  { cle: 'attaque_suivant', icon: mdiPaw, titre: 'Attaque d\'un suivant', texte: 'Le suivant d\'un membre est attaqué.' },
+  { cle: 'malus_pv', icon: mdiWaterOutline, titre: 'Grosse perte de PV', texte: 'Un membre perd beaucoup de PV d\'un coup (frappe, piège…), ou va en perdre beaucoup à sa prochaine activation (venin, mortification…).', seuil: 50, max: 999, avant: 'Plus de', unite: 'PV' },
+  { cle: 'pv_bas', icon: mdiHeartBroken, titre: 'PV bas d\'un membre', texte: 'Un membre passe sous le seuil. Une seule alerte tant qu\'il n\'est pas remonté au-dessus.', seuil: 30, max: 99, avant: 'Moins de', unite: '% de ses PV' },
+  { cle: 'blessure', icon: mdiTarget, titre: 'Cible bien blessée', texte: 'Un monstre ou un trõll hors coterie passe le seuil de blessure, vu par une frappe, une CdM ou une AA. Une seule alerte tant qu\'il n\'est pas repassé en dessous. Après une frappe, c\'est une estimation : il faut une CdM ou une AA de la coterie.', seuil: 70, max: 99, avant: 'Blessé à plus de', unite: '%' },
+]
+const actif = (a) => messages.value[a.cle] !== false
+// Seuil : gardé dans « seuils » quand l'alerte est coupée, pour pouvoir le régler avant de l'activer
+const seuil = (a) => messages.value[a.cle] || messages.value.seuils?.[a.cle] || a.seuil
+function saveSeuil (a, champ) {
+  const v = Math.min(a.max, Math.max(1, Math.round(Number(champ.value)) || a.seuil))
+  champ.value = v
+  if (v === seuil(a)) return
+  return enregistreMessages({ ...messages.value, seuils: { ...messages.value.seuils, [a.cle]: v }, ...(actif(a) ? { [a.cle]: v } : {}) }, `${a.titre} : seuil ${v}`)
+}
+// Second seuil de « Grosse perte de PV » : en % des PV max
+const PCT = 25
+function savePct (champ) {
+  const v = Math.min(99, Math.max(1, Math.round(Number(champ.value)) || PCT))
+  champ.value = v
+  if (v !== (messages.value.malus_pct || PCT)) return enregistreMessages({ ...messages.value, malus_pct: v }, `Grosse perte de PV : seuil ${v} %`)
+}
+function saveMessage (a, oui) {
+  const m = { ...messages.value, [a.cle]: oui && (a.seuil ? seuil(a) : true) }
+  if (a.seuil && !oui) m.seuils = { ...m.seuils, [a.cle]: seuil(a) }
+  return enregistreMessages(m, `${a.titre} : ${oui ? 'activé' : 'coupé'}`)
+}
+const listeIci = () => messages.value.ici || []
+const ici = (a) => listeIci().includes(a.cle)
+function saveIci (a, oui) {
+  const liste = listeIci().filter((k) => k !== a.cle)
+  return enregistreMessages({ ...messages.value, ici: oui ? [...liste, a.cle] : liste }, `${a.titre} : ${oui ? 'avec' : 'sans'} @here`)
+}
+function enregistreMessages (m, texte) {
+  messages.value = m
+  const data = { messages: { ...m } }
+  enCours++
+  return queued(async () => {
+    const ok = await persist('messages', data, texte)
+    enCours--
+    if (ok) emit('changed')
+    else relitMessages()
+  })
 }
 
 function canManage (m) { return isAdmin.value && props.coterie.grouped }
@@ -635,6 +699,19 @@ async function renew (h, isRegen = false) {
 </script>
 
 <style scoped>
+.message { padding: 10px 0; border-top: thin solid rgba(var(--v-border-color), var(--v-border-opacity)); }
+.message-nom { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.message-icone { opacity: 0.6; }
+.message.on .message-icone { color: rgb(var(--v-theme-primary)); opacity: 1; }
+.message-reglages { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; padding: 6px 0 0 77px; }
+.message-reglages label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.message-reglages input[type=number] { width: 60px; padding: 2px 6px; border-radius: 6px; border: thin solid rgba(var(--v-border-color), 0.4); color: inherit; background: transparent; }
+.message-reglages input[type=checkbox] { margin: 0; width: 15px; height: 15px; accent-color: rgb(var(--v-theme-primary)); }
+.bascule { appearance: none; flex: 0 0 auto; width: 30px; height: 17px; border-radius: 9px; background: rgba(var(--v-theme-on-surface), 0.3); position: relative; cursor: pointer; transition: background-color 0.15s; }
+.bascule::after { content: ''; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff; transition: left 0.15s; }
+.bascule:checked { background: rgb(var(--v-theme-primary)); }
+.bascule:checked::after { left: 15px; }
+.bascule:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 2px; }
 .detail-head { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
 .detail-title { font-size: 1.5rem; font-weight: 750; line-height: 1.2; word-break: break-word; }
 .min-w-0 { min-width: 0; }

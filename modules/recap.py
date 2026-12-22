@@ -176,6 +176,93 @@ def faits(being_id, events, vus, debut):
     return sorted(out, key=lambda f: f['t'])
 
 
+def being_events_sql(being_id):
+    """Événements des membres (:o) depuis :t où figure ce trõll ou ce monstre (:b), du plus récent au plus ancien (:n, :d)."""
+    from classes.being import Being
+    # « m » : événements récents des membres, lus dans le seul index event_owner_time. Lire chaque événement
+    # du trõll dans la table event (12 Go) prenait jusqu'à 10 s.
+    mob = Being.is_mob(being_id)
+    src = [('event_battle', 'att_id'), ('event_battle', 'def_id'), ('event_battle', 'autre_id'),
+           ('event_cdm', 'mob_id') if mob else ('event_aa', 'troll_id')]
+    query = ' union '.join('select m.id, m.time from %s x join m on m.id = x.id where x.%s = :b' % z for z in src)
+    if not mob:
+        query += ' union select id, time from m where owner_id = :b'
+    return ('with m as materialized (select id, time, owner_id from event where owner_id = any(:o) and time >= :t) '
+            'select id, time from (' + query + ') q order by time desc limit :n offset :d')
+
+
+RECAP_MAX = 400   # événements lus au plus pour /sciz recap
+
+def bilan_pv(hook, being_id, jusqua=None, ligne_membre=None):
+    """Bilan des PV d'un trõll ou d'un monstre pour la coterie de ce hook (dict), None si elle ne sait rien de lui.
+    jusqua : événement à ne pas dépasser (alertes) ; le bestiaire, jusqu'à 30 s de lecture, n'est alors pas consulté.
+    ligne_membre(statut, heure) : ligne de /sciz pv d'un membre."""
+    # Chargées ici : le calcul seul se teste sans base
+    from classes.being import Being
+    from classes.being_mob_private import MobPrivate
+    from classes.being_troll_private import TrollPrivate
+    from classes.event import Event
+    from classes.event_aa import aaEvent
+    from sqlalchemy import text as sql_text
+    import modules.globals as sg, modules.mob_lookup as mob_lookup, modules.troll_lookup as troll_lookup
+    s = sg.db.session
+    being = s.get(Being, being_id)
+    if being is None:
+        return None
+    now = datetime.datetime.now() if jusqua is None else jusqua.time
+    debut = now - datetime.timedelta(days=JOURS)
+    mob = Being.is_mob(being_id)
+    coterie = hook.coterie
+    members = coterie.members_list_sharing(None, None, True, True)
+    if not members:
+        return None
+    partages = {p.user_id: p for p in coterie.partages_actifs or []}
+    ids = [r[0] for r in s.execute(sql_text(being_events_sql(being_id)), {'b': being_id, 'o': members, 't': debut, 'n': RECAP_MAX, 'd': 0})]
+    events = []
+    for e in s.query(Event).filter(Event.id.in_(ids)).all() if ids else []:
+        text = sg.no.stringify(e, sg.no.format_for(hook.type), regroupe=not e.ligne_seule(being_id), membres=members)
+        if text and text.strip() and (jusqua is None or (e.time, e.id) <= (jusqua.time, jusqua.id)) and not coterie.masque(e, text, hook.id, partages=partages, being_id=being_id):
+            events.append(e)
+    # Un même coup arrive dans le mail de chaque membre impliqué : une seule fois, de préférence celui de la cible (PV exacts)
+    uniques = {}
+    for e in sorted(events, key=lambda e: e.owner_id != being_id):
+        uniques.setdefault((e.time, type(e).__name__, (getattr(e, 'type', None) or '').strip(), sans_article(getattr(e, 'att_nom', None)), getattr(e, 'def_id', None)), e)
+    events = sorted(uniques.values(), key=lambda e: (e.time, e.id))
+    events_m, vue = mob_lookup._members(coterie)
+    r = {'nom': being.nom_complet if mob else '%s (%d)' % (being.nom, being_id), 'lien': being.link, 'pv_max': None, 'reg': None, 'tour': None, 'membre': None}
+    if mob:
+        f = mob_lookup.mob_fiche(coterie, being_id) or {}
+        r['pv_max'], r['reg'], r['tour'] = (paire(f.get(k)) for k in ('pdv', 'reg', 'tour'))
+        if jusqua is None and (r['pv_max'] is None or r['reg'] is None or r['tour'] is None):   # sans CdM de la coterie : bestiaire (même nom et même âge)
+            pm, n, _ = sg.req.bestiaire_mob(being.nom, being.age)
+            if n:
+                r['bestiaire'] = True
+                for k, a in (('pv_max', 'pdv'), ('reg', 'reg'), ('tour', 'tour')):
+                    r[k] = r[k] or paire((getattr(pm, a + '_min'), getattr(pm, a + '_max')))
+        rows = s.query(MobPrivate.last_seen_at, MobPrivate.pos_x, MobPrivate.pos_y, MobPrivate.pos_n).filter(
+            MobPrivate.mob_id == being_id, MobPrivate.viewer_id.in_(vue), MobPrivate.last_seen_by == MobPrivate.viewer_id,
+            MobPrivate.last_seen_at >= debut, MobPrivate.pos_x != None).all() if vue else []
+    else:
+        statut = next((x for x in troll_lookup.coterie_status(coterie)[0] if x['id'] == being_id), None)
+        if statut is not None:
+            r['membre'] = ligne_membre and ligne_membre(statut, now) or '**PV** %s/%s, au maximum' % (statut['pdv'], statut['pdv_max'])
+            if statut['pdv_max']:
+                r['pv_max'] = (statut['pdv_max'], statut['pdv_max'])
+        aa = None if statut is not None else next((e for e in reversed(events) if isinstance(e, aaEvent) and e.troll_id == being_id), None)
+        if aa is not None:
+            r['pv_max'], r['reg'] = paire((aa.base_pdv_min, aa.base_pdv_max)), paire((aa.base_reg_min, aa.base_reg_max))
+        r['tour'] = None if statut is not None else TOUR_TROLL
+        rows = s.query(TrollPrivate.last_seen_at, TrollPrivate.pos_x, TrollPrivate.pos_y, TrollPrivate.pos_n).filter(
+            TrollPrivate.troll_id == being_id, TrollPrivate.viewer_id.in_(vue), TrollPrivate.last_seen_by == TrollPrivate.viewer_id,
+            TrollPrivate.last_seen_at >= debut, TrollPrivate.pos_x != None).all() if vue else []
+    fs = faits(being_id, events, [(t, (x, y, n)) for t, x, y, n in rows], debut)
+    if not fs and r['membre'] is None:
+        return None
+    r['lignes'], r['etat'] = estime(fs, r['pv_max'], r['reg'], r['tour'], now)
+    r['mort'] = getattr(being, 'mort', False)
+    return r
+
+
 if __name__ == '__main__':
     T = lambda h, m=0: datetime.datetime(2026, 12, 18, 0, 0) + datetime.timedelta(hours=h, minutes=m)
     assert blessure_vie(90, 350, 370) == (17, 52) and blessure_vie(0, 350, 370) == (350, 370)

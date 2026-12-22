@@ -14,6 +14,7 @@ import modules.troll_lookup as troll_lookup
 import modules.mob_lookup as mob_lookup
 import modules.calendrier as calendrier
 import modules.recap as recap
+import modules.alertes as alertes
 from classes.coterie import Coterie
 from classes.coterie_hook import Hook
 from classes.event import Event
@@ -116,6 +117,7 @@ COLORS = {'moveEvent': 0x27ae60,      # déplacements
           'cpEvent': 0xd35400}        # pièges
 COLOR_AUTRE = 0x95a5a6
 COLOR_CALENDRIER = 0x8c2f39
+COLOR_ALERTE = 0xe67e22
 
 CARAC_RE = re.compile(r'(?<![\w*])(?:(?:Dé )?(?:ATT|ESQ|DEG|REG|VUE|ARM|PV|PVMAX|PA|PX|PI|RM|MM|SR|RESI|REF|STAB|DESTAB|TOUR|SOIN|VIE|FAT|CONC|DURÉE|ZONE|LANCER|DLA(?= (?:[-+]|à )\d))\b)')   # DLA : seulement suivie d'une valeur, pas dans « DLA activée »
 
@@ -197,6 +199,13 @@ def notif_payload(event, text):
         md = re.sub(r'\(\[(\d+)\]\(<[^>]*>\)\)', r'(\1)', md)
     return {'embed': discord.Embed(description=md[:4096], colour=color)}
 
+def alerte_embed(event, alerte):
+    """Carte de l'alerte de cet événement"""
+    icone = EMOJIS.get(emoji_name('alerte.png'), '')
+    return discord.Embed(description=(icone + ' **Alerte** : ' + notif_markdown(event, alerte)).strip()[:1500], colour=COLOR_ALERTE)
+
+ICI = {'content': '@here', 'allowed_mentions': discord.AllowedMentions(everyone=True)}
+
 def db_pending_events(hook_id):
     """Événements à envoyer pour un hook. Reprend Hook.trigger(), mais sans avancer
     last_event_id : il n'est avancé qu'après envoi (db_advance_hook). Le hook Discord
@@ -218,13 +227,17 @@ def db_pending_events(hook_id):
         datetime.datetime.now() - Event.time < EVENTS_MAX_AGE
     ).order_by(asc(Event.time)).all()
     partages = {p.user_id: p for p in coterie.partages_actifs or []}
+    reglages = coterie.alertes
     for event in events:
         if event.owner_id in users_id_propagation:
             text = sg.no.stringify(event, sg.no.format_for(hook.type), membres=users_id)
             if coterie.masque(event, text, hook.id, partages=partages):
                 info['events'].append({'id': event.id, 'message': None, 'skip': True})
                 continue
-            info['events'].append({'id': event.id, 'message': text, 'payload': notif_payload(event, text) if text and text.strip() else None, 'skip': False})
+            payload = notif_payload(event, text) if text and text.strip() else None
+            cles, alerte = alertes.dites(event, hook, reglages, set(partages))
+            info['events'].append({'id': event.id, 'message': text, 'ici': any(coterie.message_ici(k) for k in cles), 'skip': False,
+                                   'embeds': ([payload['embed']] if payload else []) + ([alerte_embed(event, alerte)] if alerte else [])})
         else:
             # pas de propagation vers les hooks pour ce membre : consommé sans envoi (comme trigger())
             info['events'].append({'id': event.id, 'message': None, 'skip': True})
@@ -302,85 +315,13 @@ def db_troll_fiche(channel_id, troll_id):
 LAST_EVENTS_DAYS = 90
 FILTRE_LOT, FILTRE_MAX = 300, 3000   # /sciz event avec un filtre de texte : candidats lus par paquet, et en tout
 
-def being_events_sql(being_id):
-    """Événements des membres (:o) depuis :t où figure ce trõll ou ce monstre (:b), du plus récent au plus ancien (:n, :d)."""
-    # « m » : événements récents des membres, lus dans le seul index event_owner_time. Lire chaque événement
-    # du trõll dans la table event (12 Go) prenait jusqu'à 10 s.
-    mob = Being.is_mob(being_id)
-    src = [('event_battle', 'att_id'), ('event_battle', 'def_id'), ('event_battle', 'autre_id'),
-           ('event_cdm', 'mob_id') if mob else ('event_aa', 'troll_id')]
-    query = ' union '.join('select m.id, m.time from %s x join m on m.id = x.id where x.%s = :b' % z for z in src)
-    if not mob:
-        query += ' union select id, time from m where owner_id = :b'
-    return ('with m as materialized (select id, time, owner_id from event where owner_id = any(:o) and time >= :t) '
-            'select id, time from (' + query + ') q order by time desc limit :n offset :d')
-
-RECAP_MAX = 400   # événements lus au plus pour /sciz recap
-
 def db_recap(channel_id, being_id):
     """Bilan des PV pour /sciz recap (dict), None si personne de la coterie ne le connaît ; False sans coterie."""
-    s = sg.db.session
-    hooks = [h for h in s.query(Hook).filter(Hook.channel_id == str(channel_id), Hook.type == HOOK_TYPE).order_by(Hook.id).all() if h.coterie is not None]
+    hooks = [h for h in sg.db.session.query(Hook).filter(Hook.channel_id == str(channel_id), Hook.type == HOOK_TYPE).order_by(Hook.id).all() if h.coterie is not None]
     if not hooks:
         return False
-    being = s.get(Being, being_id)
-    if being is None:
-        return None
-    now = datetime.datetime.now()
-    debut = now - datetime.timedelta(days=recap.JOURS)
-    mob = Being.is_mob(being_id)
-    for hook in hooks:
-        coterie = hook.coterie
-        members = coterie.members_list_sharing(None, None, True, True)
-        if not members:
-            continue
-        partages = {p.user_id: p for p in coterie.partages_actifs or []}
-        ids = [r[0] for r in s.execute(sql.text(being_events_sql(being_id)), {'b': being_id, 'o': members, 't': debut, 'n': RECAP_MAX, 'd': 0})]
-        events = []
-        for e in s.query(Event).filter(Event.id.in_(ids)).all() if ids else []:
-            text = sg.no.stringify(e, sg.no.format_for(HOOK_TYPE), regroupe=not e.ligne_seule(being_id), membres=members)
-            if text and text.strip() and not coterie.masque(e, text, hook.id, partages=partages, being_id=being_id):
-                events.append(e)
-        # Un même coup arrive dans le mail de chaque membre impliqué : une seule fois, de préférence celui de la cible (PV exacts)
-        uniques = {}
-        for e in sorted(events, key=lambda e: e.owner_id != being_id):
-            uniques.setdefault((e.time, type(e).__name__, (getattr(e, 'type', None) or '').strip(), recap.sans_article(getattr(e, 'att_nom', None)), getattr(e, 'def_id', None)), e)
-        events = sorted(uniques.values(), key=lambda e: (e.time, e.id))
-        events_m, vue = mob_lookup._members(coterie)
-        r = {'nom': being.nom_complet if mob else '%s (%d)' % (being.nom, being_id), 'lien': being.link, 'pv_max': None, 'reg': None, 'tour': None, 'membre': None}
-        if mob:
-            f = mob_lookup.mob_fiche(coterie, being_id) or {}
-            r['pv_max'], r['reg'], r['tour'] = (recap.paire(f.get(k)) for k in ('pdv', 'reg', 'tour'))
-            if r['pv_max'] is None or r['reg'] is None or r['tour'] is None:   # sans CdM de la coterie : bestiaire (même nom et même âge)
-                pm, n, _ = sg.req.bestiaire_mob(being.nom, being.age)
-                if n:
-                    r['bestiaire'] = True
-                    for k, a in (('pv_max', 'pdv'), ('reg', 'reg'), ('tour', 'tour')):
-                        r[k] = r[k] or recap.paire((getattr(pm, a + '_min'), getattr(pm, a + '_max')))
-            rows = s.query(MobPrivate.last_seen_at, MobPrivate.pos_x, MobPrivate.pos_y, MobPrivate.pos_n).filter(
-                MobPrivate.mob_id == being_id, MobPrivate.viewer_id.in_(vue), MobPrivate.last_seen_by == MobPrivate.viewer_id,
-                MobPrivate.last_seen_at >= debut, MobPrivate.pos_x != None).all() if vue else []
-        else:
-            statut = next((x for x in troll_lookup.coterie_status(coterie)[0] if x['id'] == being_id), None)
-            if statut is not None:
-                lignes, _ = pv_lines([statut], now)
-                r['membre'] = lignes[0] if lignes else '**PV** %s/%s, au maximum' % (statut['pdv'], statut['pdv_max'])
-                if statut['pdv_max']:
-                    r['pv_max'] = (statut['pdv_max'], statut['pdv_max'])
-            aa = None if statut is not None else next((e for e in reversed(events) if isinstance(e, aaEvent) and e.troll_id == being_id), None)
-            if aa is not None:
-                r['pv_max'], r['reg'] = recap.paire((aa.base_pdv_min, aa.base_pdv_max)), recap.paire((aa.base_reg_min, aa.base_reg_max))
-            r['tour'] = None if statut is not None else recap.TOUR_TROLL
-            rows = s.query(TrollPrivate.last_seen_at, TrollPrivate.pos_x, TrollPrivate.pos_y, TrollPrivate.pos_n).filter(
-                TrollPrivate.troll_id == being_id, TrollPrivate.viewer_id.in_(vue), TrollPrivate.last_seen_by == TrollPrivate.viewer_id,
-                TrollPrivate.last_seen_at >= debut, TrollPrivate.pos_x != None).all() if vue else []
-        fs = recap.faits(being_id, events, [(t, (x, y, n)) for t, x, y, n in rows], debut)
-        if not fs and r['membre'] is None:
-            continue
-        r['lignes'], r['etat'] = recap.estime(fs, r['pv_max'], r['reg'], r['tour'], now)
-        r['mort'] = getattr(being, 'mort', False)
-        return r
-    return None
+    ligne = lambda statut, now: next(iter(pv_lines([statut], now)[0]), None)
+    return next((r for r in (recap.bilan_pv(h, being_id, ligne_membre=ligne) for h in hooks) if r is not None), None)
 
 def db_last_events(channel_id, being_id, n, filtre=None):
     """Les n derniers événements (Markdown, du plus récent au plus ancien) où figure ce trõll ou ce monstre,
@@ -388,7 +329,7 @@ def db_last_events(channel_id, being_id, n, filtre=None):
     intégrations, filtres de partage appliqués."""
     s = sg.db.session
     since = datetime.datetime.now() - datetime.timedelta(days=LAST_EVENTS_DAYS)
-    query = being_events_sql(being_id)
+    query = recap.being_events_sql(being_id)
     mots = [w for w in (sg.flatten(p) for p in re.split(r'\W+', filtre or '')) if w]
     found = {}
     hooks = s.query(Hook).filter(Hook.channel_id == str(channel_id), Hook.type == HOOK_TYPE).order_by(Hook.id).all()
@@ -578,15 +519,14 @@ async def process_hook(hook_id):
     for event in to_send:
         message = event['message']
         try:
-            if message is None:
-                n_none += 1
-            elif message.strip() == '':
-                n_empty += 1
-            else:
-                payload = event['payload']
-                await channel.send(embed=payload['embed'])
+            if event['embeds']:   # la notification et ses alertes dans un seul message
+                await channel.send(embeds=event['embeds'], **(ICI if event['ici'] else {}))
                 n_sent += 1
                 REFUS.pop(info['channel_id'], None)
+            elif message is None:
+                n_none += 1
+            else:
+                n_empty += 1
             processed.add(event['id'])
         except (discord.NotFound, discord.Forbidden) as e:
             log('envoi refusé par Discord (' + str(e) + '), messages restants abandonnés : ' + tag)
@@ -648,7 +588,11 @@ CALENDRIER_FICHIER = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.
 def db_salons_calendrier():
     rows = sg.db.session.query(Hook.channel_id, Coterie).join(Coterie, Coterie.id == Hook.coterie_id).filter(
         Hook.channel_id != None, Hook.type == HOOK_TYPE, Hook.jwt != None).order_by(Hook.id).all()
-    return list(dict.fromkeys(c for c, coterie in rows if coterie.message_actif('calendrier')))
+    salons = {}   # salon -> avec @here (demandé par au moins une de ses coteries)
+    for c, coterie in rows:
+        if coterie.message_actif('calendrier'):
+            salons[c] = salons.get(c, False) or coterie.message_ici('calendrier')
+    return salons
 
 def salons_envoyes(jour):
     try:
@@ -666,7 +610,7 @@ def note_envoyes(jour, salons):
 def db_miaou_calendrier():
     rows = sg.db.session.query(Hook.id, Hook.jwt, Coterie).join(Coterie, Coterie.id == Hook.coterie_id).filter(
         Hook.type == 'Miaou', Hook.jwt != None).order_by(Hook.id).all()
-    return [('miaou:%d' % i, jwt) for i, jwt, coterie in rows if coterie.message_actif('calendrier')]
+    return [('miaou:%d' % i, jwt, coterie.message_ici('calendrier')) for i, jwt, coterie in rows if coterie.message_actif('calendrier')]
 
 def pousse_miaou(jwt, texte):
     """Comme Hook.trigger : Miaou retrouve la salle par le jeton du hook."""
@@ -681,21 +625,21 @@ async def envoie_calendrier():
         return
     jour = today.isoformat()
     envoyes = salons_envoyes(jour)
-    salons = [c for c in await run_db(db_salons_calendrier) if c not in envoyes]
-    miaou = [(k, jwt) for k, jwt in await run_db(db_miaou_calendrier) if k not in envoyes]
+    salons = {c: ici for c, ici in (await run_db(db_salons_calendrier)).items() if c not in envoyes}
+    miaou = [m for m in await run_db(db_miaou_calendrier) if m[0] not in envoyes]
     if not salons and not miaou:
         return
     icone, texte = msg
     # shortcut: juste après un redémarrage les icônes peuvent ne pas être prêtes, le message part alors sans
     embed = discord.Embed(description=(EMOJIS.get(emoji_name('jour-' + icone + '.png'), '') + ' ' + texte).strip(), colour=COLOR_CALENDRIER)
     n = 0
-    for c in salons:
+    for c, ici in salons.items():
         channel, problem = await resolve_channel(c)
         if problem == 'transient':
             continue
         if channel is not None:
             try:
-                await channel.send(embed=embed)
+                await channel.send(embed=embed, **(ICI if ici else {}))
                 n += 1
             except (discord.NotFound, discord.Forbidden):
                 pass   # salon fermé à SCIZ : on n'insiste pas aujourd'hui
@@ -704,9 +648,9 @@ async def envoie_calendrier():
         envoyes.add(c)
         note_envoyes(jour, envoyes)
     m = 0
-    for k, jwt in miaou:
+    for k, jwt, ici in miaou:
         try:
-            await asyncio.to_thread(pousse_miaou, jwt, texte)
+            await asyncio.to_thread(pousse_miaou, jwt, ('@here ' if ici else '') + texte)
             m += 1
         except requests.RequestException:
             break   # Miaou injoignable : on reprend à la prochaine minute

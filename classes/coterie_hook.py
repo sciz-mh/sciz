@@ -22,6 +22,7 @@ from classes.being_troll_private import TrollPrivate
 from sqlalchemy import Column, Integer, String, Text, ForeignKey, UniqueConstraint, asc, or_, and_
 from sqlalchemy.orm import relationship, aliased
 
+from modules import alertes
 import requests, json, datetime
 import modules.globals as sg
 
@@ -256,11 +257,16 @@ class Hook(sg.sqlalchemybase):
         # Stringify the events
         max_id, res = 0, []
         partages = {p.user_id: p for p in self.coterie.partages_actifs or []}
+        reglages = self.coterie.alertes if self.type == 'Miaou' else {}
         for event in events:
             max_id = max(event.id, max_id)
             if event.owner_id in users_id_withHookPropagation:
                 message = sg.no.stringify(event, sg.no.format_for(self.type), membres=users_id)
                 if not self.coterie.masque(event, message, self.id, partages=partages):
+                    cles, alerte = alertes.dites(event, self, reglages, set(partages))
+                    if alerte:   # sous la notification, dans le même message
+                        ici = '@here ' if any(self.coterie.message_ici(k) for k in cles) else ''
+                        message = '\n'.join(([message] if message else []) + [ici + 'Alerte : ' + alerte])
                     res.append({'id': event.id, 'message': message})
         # Update the hook
         if max_id > 0 and self.last_event_id is not None and max_id > self.last_event_id:
