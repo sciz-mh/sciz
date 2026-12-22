@@ -1452,10 +1452,13 @@ async def slash_recap(interaction: discord.Interaction, qui: str):
     log('command PROCESSED from discord /sciz recap ' + qui)
     await interaction.followup.send(embed=recap_embed(r))
 
+# Réponse de /sciz ping : en image, car un dessin en texte se replie sur téléphone
+PING_IMAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ping.png')
+
 @sciz_group.command(name='ping', description='Vérifier que SCIZ répond')
 async def slash_ping(interaction: discord.Interaction):
     log('command PROCESSED from discord /sciz ping')
-    await interaction.response.send_message('pong', ephemeral=True)
+    await interaction.response.send_message(file=discord.File(PING_IMAGE, description='La chauve-souris SCIZ dit pong'), ephemeral=True)
 
 @sciz_group.error
 async def sciz_group_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
