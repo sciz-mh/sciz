@@ -60,7 +60,7 @@
             <a :href="`https://games.mountyhall.com/mountyhall/View/PJView.php?ai_IDPJ=${r.troll.id}`" target="_blank" rel="noopener">{{ r.troll.nom }}</a>
             <span class="text-medium-emphasis font-weight-regular"> ({{ r.troll.id }})</span>
           </div>
-          <div class="sous">{{ [r.troll.race, r.troll.niv && 'niveau ' + r.troll.niv].filter(Boolean).join(', ') }}</div>
+          <div class="sous">{{ [r.troll.race, r.troll.niv && 'niveau ' + r.troll.niv, r.troll.guilde_id && `guilde ${r.troll.guilde || 'inconnue'} (${r.troll.guilde_id})`].filter(Boolean).join(', ') }}</div>
         </div>
         <div class="sources">
           <div v-if="r.sources.sp4">Profil du {{ date(r.sources.sp4) }}</div>
@@ -102,7 +102,7 @@
 
         <section v-if="r.jets.length" class="bloc large">
           <h2>Jets observés <span class="compte">{{ r.jets.length }}</span></h2>
-          <div class="defile"><table class="tab serre">
+          <div class="defile"><table class="tab jets">
             <thead><tr><th>Date</th><th></th><th>Action</th><th>Contre</th><th v-for="c in colonnesJets" :key="c.k" :title="c.titre">{{ c.l }}</th><th></th></tr></thead>
             <tbody>
               <tr v-for="j in r.jets" :key="j.event_id">
@@ -502,6 +502,9 @@ table { width: 100%; border-collapse: collapse; }
 .defile { overflow-x: auto; }
 .tab.serre { width: auto; min-width: 60%; }
 .tab.serre td, .tab.serre th { padding-right: 22px; white-space: nowrap; }
+.tab.jets { width: 100%; }
+.tab.jets td, .tab.jets th { padding: 3px 5px; }
+.tab.jets td:first-child, .tab.jets th:first-child { padding-left: 10px; }
 @media (max-width: 520px) { .tab.serre td, .tab.serre th { padding: 3px 7px; } .tab.serre tbody th { white-space: normal; } .tab.serre { min-width: 100%; } }
 .absente { opacity: 0.45; }
 .sien { display: inline-block; padding: 0 6px; border-radius: 4px; font-weight: 700; color: rgb(var(--v-theme-info)); box-shadow: inset 0 0 0 1.5px rgb(var(--v-theme-info)); background: rgba(var(--v-theme-info), 0.1); }

@@ -258,7 +258,7 @@ const routes = [
     const profil = [ME, ...MAISONNEE].some((u) => u.id === +id)
     const sec = (d) => httpDate(parisWall(Date.now() - d * 60000))
     return [200, {
-      troll: { id: t.id, nom: t.nom, race: 'Kastar', niv: 32, blason: null },
+      troll: { id: t.id, nom: t.nom, race: 'Kastar', niv: 32, guilde_id: 77, guilde: 'Les Essais', blason: null },
       fiche: { pdv: 187, base_pdv_min: 200, base_pdv_max: 200, bonus_pdv_phy: 10, bonus_pdv_mag: 0, pa: 4, next_dla: sec(-200), fatigue: 3, base_concentration: 5, pos_x: -12, pos_y: 34, pos_n: -40, pi: 8000, pi_disp: 120, gg: 239,
         base_att_min: 12, base_att_max: 12, bonus_att_phy: 4, bonus_att_mag: 2, base_esq_min: 9, base_esq_max: 9, bonus_esq_phy: -1, base_deg_min: 10, base_deg_max: 10, bonus_deg_phy: 6, bonus_deg_mag: 3,
         base_reg_min: 4, base_reg_max: 4, bonus_reg_mag: 2, base_arm_min: 8, base_arm_max: 8, bonus_arm_phy: 9, base_vue_min: 6, base_vue_max: 6, bonus_vue_mag: 1, base_mm_min: 400, base_mm_max: 400, base_rm_min: 450, base_rm_max: 450, bonus_rm_mag: 30,

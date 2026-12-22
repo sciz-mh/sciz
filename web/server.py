@@ -893,14 +893,16 @@ def trollarium_raccourcis(coterie_id):
     if ennemis:
         _, events, _ = troll_lookup.coterie_sharers(coterie)
         ids, o = [e['id'] for e in ennemis], list(events)
-        # Ce que la coterie en sait : une AA ou un combat d'un membre ; sinon la fiche (vu dans une vue)
+        # Ce que la coterie en sait : une AA, un combat d'un membre avec au moins un jet, ou un profil partagé ; une position vue ne compte pas
         # shortcut: lit tous les combats des ennemis (200 000 lignes pour Army Of Dead, environ 1 à 3 s) ; à mettre en cache si ça grossit
         connus = {i for i, in sg.db.session.execute(text("""with b as materialized (
-            select id, att_id as t from sciz.event_battle where att_id = any(:i) union all select id, def_id from sciz.event_battle where def_id = any(:i)
-            union all select id, troll_id from sciz.event_aa where troll_id = any(:i))
-            select distinct b.t from b join sciz.event e on e.id = b.id where e.owner_id = any(:o)"""),
+            select id, att_id, def_id from sciz.event_battle where (att_id = any(:i) or def_id = any(:i))
+                and coalesce(att, esq, par, ref, deg, pdv, soin, sr, resi, stab, destab) is not null),
+            c as materialized (select id, att_id as t from b union all select id, def_id from b
+                union all select id, troll_id from sciz.event_aa where troll_id = any(:i))
+            select distinct c.t from c join sciz.event e on e.id = c.id where c.t = any(:i) and e.owner_id = any(:o)"""),
             dict(i=ids, o=o))} if o else set()
-        connus |= {i for i in ids if i not in connus and troll_lookup.troll_fiche(coterie, i, brut=True)[1] is not None}
+        connus |= {i for i in ids if i not in connus and troll_lookup.troll_fiche(coterie, i, brut=True)[3].get('sp4')}
         ennemis = [e for e in ennemis if e['id'] in connus]
     return jsonify({'membres': [{'id': i, 'nom': n} for i, n in membres], 'ennemis': ennemis,
                     'statuts': [s for s in diplomatie.statuts(coterie.id) if s['type'] == 'ennemi'] if coterie.grouped else []})
@@ -921,7 +923,8 @@ def trollarium(coterie_id, troll_id):
         troll, sources = sg.db.session.get(Troll, troll_id), {'sp4': None, 'aa': None, 'seen': None, 'from_aa': set()}
         if troll is None:
             return jsonify(message='Trõll inconnu'), 404
-    sortie = {'troll': {'id': troll.id, 'nom': troll.nom, 'race': troll.race, 'niv': troll.niv, 'guilde_id': troll.guilde_id, 'blason': troll.blason_uri},
+    guilde = sg.db.session.execute(text('select nom from sciz.guilde where id = :g'), dict(g=troll.guilde_id)).scalar() if troll.guilde_id else None
+    sortie = {'troll': {'id': troll.id, 'nom': troll.nom, 'race': troll.race, 'niv': troll.niv, 'guilde_id': troll.guilde_id, 'guilde': guilde, 'blason': troll.blason_uri},
               'fiche': fiche, 'capacites': capas,
               'sources': {'sp4': sources['sp4'], 'aa': sources['aa'], 'vu': sources['seen'], 'depuis_aa': sorted(sources['from_aa'])},
               'equipement': [], 'mouches': [], 'suivants': [], 'jets': [], 'profil': False}
@@ -939,10 +942,10 @@ def trollarium(coterie_id, troll_id):
             order by m.mob_id, m.last_seen_at desc nulls last""")
     elif events:
         # Sans profil partagé : ses jets vus dans les combats des membres (attaques, défenses, résistances)
-        # Ses 1000 derniers combats ; on garde d'abord ceux vus par les membres (index event_id_owner : sans lire la table event,
-        # 13 Go), puis on lit le détail des 150 plus récents seulement
+        # Tous ses combats ; on garde d'abord ceux vus par les membres (index event_id_owner : sans lire la table event, 13 Go),
+        # puis on lit le détail des 150 plus récents seulement. En deux requêtes : jointes, Postgres choisit un plan de plus de 20 s
         ids = [i for i, in sg.db.session.execute(text("""select id from sciz.event_battle where att_id = :t union
-            select id from sciz.event_battle where def_id = :t order by id desc limit 1000"""), dict(t=troll_id))]
+            select id from sciz.event_battle where def_id = :t order by id desc"""), dict(t=troll_id))]
         if ids and coterie.id != 0:
             vus_membres = {i for i, in sg.db.session.execute(text("select id from sciz.event where id = any(:i) and owner_id = any(:o)"), dict(i=ids, o=list(events)))}
             ids = [i for i in ids if i in vus_membres]
