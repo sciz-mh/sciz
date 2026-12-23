@@ -16,8 +16,9 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from sqlalchemy import asc, func
+from types import SimpleNamespace
 import base64, datetime, functools, json, jwt, os, re, requests, struct, time
-import modules.globals as sg
+import modules.alertes as alertes, modules.globals as sg
 
 PEM = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'confs', 'desktop.pem')
 # Le serveur écrit à une adresse donnée par le client : seulement chez les services de notification des navigateurs
@@ -61,24 +62,29 @@ def message(event_id, texte):
     return {'id': event_id, 'titre': titre[:150], 'corps': corps[:800]}   # 4 ko au plus une fois chiffré
 
 
-def _recoivent(ev):
-    """(navigateurs qui reçoivent cet événement, son texte) : chaque navigateur une seule fois"""
+def _recoivent(ev, tout=False):
+    """[(navigateur, message)] pour cet événement : chaque navigateur une seule fois. tout : aussi l'événement sans alerte à ceux qui ne veulent que les alertes"""
     s = sg.db.session
     coteries = [c for c in s.query(Coterie).filter(Coterie.id.in_(s.query(Partage.coterie_id).filter(Partage.user_id == ev.owner_id)))
                 if ev.owner_id in c.members_list_sharing(None, None, True, True)]
     navs = s.query(Navigateur).filter(Navigateur.coteries.overlap([c.id for c in coteries])).order_by(Navigateur.id).all() if coteries else []
     if not navs:
-        return [], ''
+        return []
     texte, vus = sg.no.stringify(ev, sg.no.format_for('Desktop'), membres=set.intersection(
         *(set(c.members_list_sharing(None, None, True)) for c in coteries))), {}   # un seul texte : un poseur de piège connu de toutes ces coteries
     for c in coteries:
         partages = {p.user_id: p for p in c.partages_actifs}
         if not texte.strip() or c.masque(ev, texte, CIBLE, partages=partages):
             continue
-        for n in navs:
-            if c.id in n.coteries and n.user_id in partages:
-                vus.setdefault(n.endpoint, n)   # l'adresse, pas la ligne : deux trõlls d'un même joueur n'en font qu'une
-    return list(vus.values()), texte
+        ici = [n for n in navs if c.id in n.coteries and n.user_id in partages]
+        seules = [] if tout else [n for n in ici if c.id in n.alertes]
+        alerte = alertes.dites(ev, SimpleNamespace(id=CIBLE, type='Desktop', coterie=c), c.alertes, set(partages))[1] if seules else None
+        for n in ici:   # par adresse, pas par ligne : deux trõlls d'un même joueur n'en font qu'une
+            if n not in seules:
+                vus[n.endpoint] = n, message(ev.id, texte)   # la notification entière passe avant l'alerte seule d'une autre coterie
+            elif alerte:
+                vus.setdefault(n.endpoint, (n, {'id': ev.id, 'titre': 'Alerte SCIZ', 'corps': alerte[:800]}))
+    return list(vus.values())
 
 
 def destinataires(ids):
@@ -87,8 +93,7 @@ def destinataires(ids):
     if not ids or s.query(Navigateur.id).first() is None:
         return out
     for ev in s.query(Event).filter(Event.id.in_(ids), Event.time > datetime.datetime.now() - datetime.timedelta(hours=24)).order_by(asc(Event.time)):
-        navs, texte = _recoivent(ev)
-        out += [((n.endpoint, n.p256dh, n.auth), message(ev.id, texte)) for n in navs]
+        out += [((n.endpoint, n.p256dh, n.auth), msg) for n, msg in _recoivent(ev)]
     return out
 
 
@@ -98,9 +103,9 @@ def derniere(nav):
     membres = {u for c in s.query(Coterie).filter(Coterie.id.in_(nav.coteries)) for u in c.members_list_sharing(None, None, True, True)}
     # shortcut: des filtres qui cachent les 100 derniers événements donnent l'exemple, à revoir si quelqu'un s'en plaint
     for ev in s.query(Event).filter(Event.owner_id.in_(membres), Event.time > datetime.datetime.now() - datetime.timedelta(days=7)).order_by(Event.time.desc(), Event.id.desc()).limit(100):
-        navs, texte = _recoivent(ev)
-        if any(n.endpoint == nav.endpoint for n in navs):
-            return message(ev.id, texte)
+        for n, msg in _recoivent(ev, tout=True):
+            if n.endpoint == nav.endpoint:
+                return msg
     return {'titre': 'SCIZ', 'corps': 'Les notifications desktop fonctionnent. Aucun événement à vous renvoyer pour le moment.'}
 
 
@@ -132,13 +137,13 @@ def envoyer(ids):
 
 
 def etat(user_id, endpoint):
-    """Coteries dont ce navigateur reçoit les notifications pour ce joueur"""
+    """Coteries dont ce navigateur reçoit les notifications pour ce joueur, et celles dont il ne veut que les alertes"""
     n = sg.db.session.query(Navigateur).filter(Navigateur.user_id == user_id, Navigateur.endpoint == endpoint).first()
-    return {'cle': cle_publique(), 'coteries': n.coteries if n else []}
+    return {'cle': cle_publique(), 'coteries': n.coteries if n else [], 'alertes': n.alertes if n else []}
 
 
-def regler(user_id, endpoint, p256dh, auth, coteries):
-    """Règle la liste complète des coteries de ce navigateur ; vide, il est oublié"""
+def regler(user_id, endpoint, p256dh, auth, coteries, seules=()):
+    """Règle la liste complète des coteries de ce navigateur, et celles limitées aux alertes ; vide, il est oublié"""
     s = sg.db.session
     if not (isinstance(endpoint, str) and len(endpoint) <= 1000 and SERVICES.fullmatch(endpoint)):
         raise ValueError('Service de notification inconnu')
@@ -148,6 +153,7 @@ def regler(user_id, endpoint, p256dh, auth, coteries):
     except Exception:
         raise ValueError('Clés du navigateur invalides')
     membre = {c.id for c in s.query(Coterie).filter(Coterie.id.in_([int(c) for c in coteries][:100])) if c.has_partage(user_id)}
+    seules = sorted(membre & set(seules))
     n = s.query(Navigateur).filter(Navigateur.user_id == user_id, Navigateur.endpoint == endpoint).first()
     if not membre:
         if n: s.delete(n)
@@ -155,12 +161,12 @@ def regler(user_id, endpoint, p256dh, auth, coteries):
         if n is None:
             n = Navigateur(user_id=user_id, endpoint=endpoint)
             s.add(n)
-        n.p256dh, n.auth, n.coteries = p256dh, auth, sorted(membre)
+        n.p256dh, n.auth, n.coteries, n.alertes = p256dh, auth, sorted(membre), seules
         s.flush()
         for vieux in s.query(Navigateur).filter(Navigateur.user_id == user_id).order_by(Navigateur.id.desc()).offset(NAVIGATEURS_MAX):
             s.delete(vieux)
     s.commit()
-    return sorted(membre)
+    return {'coteries': sorted(membre), 'alertes': seules}
 
 
 def tester(user_id, endpoint):

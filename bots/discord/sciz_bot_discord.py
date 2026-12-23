@@ -204,7 +204,7 @@ def alerte_embed(event, alerte):
     icone = EMOJIS.get(emoji_name('alerte.png'), '')
     return discord.Embed(description=(icone + ' **Alerte** : ' + notif_markdown(event, alerte)).strip()[:1500], colour=COLOR_ALERTE)
 
-ICI = {'content': '@here', 'allowed_mentions': discord.AllowedMentions(everyone=True)}
+EVERYONE = {'content': '@everyone', 'allowed_mentions': discord.AllowedMentions(everyone=True)}
 
 def db_pending_events(hook_id):
     """Événements à envoyer pour un hook. Reprend Hook.trigger(), mais sans avancer
@@ -236,7 +236,7 @@ def db_pending_events(hook_id):
                 continue
             payload = notif_payload(event, text) if text and text.strip() else None
             cles, alerte = alertes.dites(event, hook, reglages, set(partages))
-            info['events'].append({'id': event.id, 'message': text, 'ici': any(coterie.message_ici(k) for k in cles), 'skip': False,
+            info['events'].append({'id': event.id, 'message': text, 'everyone': any(coterie.message_everyone(k) for k in cles), 'skip': False,
                                    'embeds': ([payload['embed']] if payload else []) + ([alerte_embed(event, alerte)] if alerte else [])})
         else:
             # pas de propagation vers les hooks pour ce membre : consommé sans envoi (comme trigger())
@@ -520,7 +520,7 @@ async def process_hook(hook_id):
         message = event['message']
         try:
             if event['embeds']:   # la notification et ses alertes dans un seul message
-                await channel.send(embeds=event['embeds'], **(ICI if event['ici'] else {}))
+                await channel.send(embeds=event['embeds'], **(EVERYONE if event['everyone'] else {}))
                 n_sent += 1
                 REFUS.pop(info['channel_id'], None)
             elif message is None:
@@ -588,10 +588,10 @@ CALENDRIER_FICHIER = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.
 def db_salons_calendrier():
     rows = sg.db.session.query(Hook.channel_id, Coterie).join(Coterie, Coterie.id == Hook.coterie_id).filter(
         Hook.channel_id != None, Hook.type == HOOK_TYPE, Hook.jwt != None).order_by(Hook.id).all()
-    salons = {}   # salon -> avec @here (demandé par au moins une de ses coteries)
+    salons = {}   # salon -> avec @everyone (demandé par au moins une de ses coteries)
     for c, coterie in rows:
         if coterie.message_actif('calendrier'):
-            salons[c] = salons.get(c, False) or coterie.message_ici('calendrier')
+            salons[c] = salons.get(c, False) or coterie.message_everyone('calendrier')
     return salons
 
 def salons_envoyes(jour):
@@ -610,7 +610,7 @@ def note_envoyes(jour, salons):
 def db_miaou_calendrier():
     rows = sg.db.session.query(Hook.id, Hook.jwt, Coterie).join(Coterie, Coterie.id == Hook.coterie_id).filter(
         Hook.type == 'Miaou', Hook.jwt != None).order_by(Hook.id).all()
-    return [('miaou:%d' % i, jwt, coterie.message_ici('calendrier')) for i, jwt, coterie in rows if coterie.message_actif('calendrier')]
+    return [('miaou:%d' % i, jwt, coterie.message_everyone('calendrier')) for i, jwt, coterie in rows if coterie.message_actif('calendrier')]
 
 def pousse_miaou(jwt, texte):
     """Comme Hook.trigger : Miaou retrouve la salle par le jeton du hook."""
@@ -625,7 +625,7 @@ async def envoie_calendrier():
         return
     jour = today.isoformat()
     envoyes = salons_envoyes(jour)
-    salons = {c: ici for c, ici in (await run_db(db_salons_calendrier)).items() if c not in envoyes}
+    salons = {c: tous for c, tous in (await run_db(db_salons_calendrier)).items() if c not in envoyes}
     miaou = [m for m in await run_db(db_miaou_calendrier) if m[0] not in envoyes]
     if not salons and not miaou:
         return
@@ -633,13 +633,13 @@ async def envoie_calendrier():
     # shortcut: juste après un redémarrage les icônes peuvent ne pas être prêtes, le message part alors sans
     embed = discord.Embed(description=(EMOJIS.get(emoji_name('jour-' + icone + '.png'), '') + ' ' + texte).strip(), colour=COLOR_CALENDRIER)
     n = 0
-    for c, ici in salons.items():
+    for c, tous in salons.items():
         channel, problem = await resolve_channel(c)
         if problem == 'transient':
             continue
         if channel is not None:
             try:
-                await channel.send(embed=embed, **(ICI if ici else {}))
+                await channel.send(embed=embed, **(EVERYONE if tous else {}))
                 n += 1
             except (discord.NotFound, discord.Forbidden):
                 pass   # salon fermé à SCIZ : on n'insiste pas aujourd'hui
@@ -648,9 +648,9 @@ async def envoie_calendrier():
         envoyes.add(c)
         note_envoyes(jour, envoyes)
     m = 0
-    for k, jwt, ici in miaou:
+    for k, jwt, tous in miaou:
         try:
-            await asyncio.to_thread(pousse_miaou, jwt, ('@here ' if ici else '') + texte)
+            await asyncio.to_thread(pousse_miaou, jwt, ('@room ' if tous else '') + texte)
             m += 1
         except requests.RequestException:
             break   # Miaou injoignable : on reprend à la prochaine minute

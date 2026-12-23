@@ -177,8 +177,8 @@ const routes = [
   }],
 
   // Notifications desktop (clé d'exemple)
-  ['POST', /^\/desktop\/etat$/, () => [200, { cle: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', coteries: db.desktop || [] }]],
-  ['POST', /^\/desktop$/, (req, res, m, body) => [200, { coteries: db.desktop = body.coteries }]],
+  ['POST', /^\/desktop\/etat$/, () => [200, { cle: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', coteries: db.desktop || [], alertes: db.desktopAlertes || [] }]],
+  ['POST', /^\/desktop$/, (req, res, m, body) => [200, { coteries: db.desktop = body.coteries, alertes: db.desktopAlertes = body.alertes }]],
   ['POST', /^\/desktop\/test$/, () => [200, {}]],
   ['POST', /^\/desktop\/oublier$/, () => { db.desktop = []; return [200, {}] }],
 

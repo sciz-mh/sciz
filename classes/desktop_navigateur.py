@@ -23,6 +23,8 @@ class Navigateur(sg.sqlalchemybase):
     auth = Column(String(50), nullable=False)
     # Coteries dont il veut les notifications
     coteries = Column(ARRAY(Integer), nullable=False)
+    # Celles dont il ne veut que les alertes (modules/alertes.py)
+    alertes = Column(ARRAY(Integer), nullable=False, server_default='{}')
     # Creation date
     creation_datetime = Column(DateTime, nullable=False, server_default=func.now())
 

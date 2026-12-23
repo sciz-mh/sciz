@@ -180,7 +180,7 @@ def _dites(event, hook, reglages, membres):
             return None
         reg, pv = troll_lookup.reg_pv_tours(r, 1)[0][:2]
         lo, _ = troll_lookup.pv_reactivation(r['pdv'], r['pdv_max'], r['reg_de'], reg, pv)
-        cle, activation_, perdra = (hook.id, tid), r.get('activation'), max(0, -pv)
+        cle, activation_, perdra = (hook.id, hook.coterie.id, tid), r.get('activation'), max(0, -pv)
         if grosse_perte(perdra, reglages, r['pdv_max']):
             avant = MALUS_DITS.get(cle)
             if avant is not None and avant[0] == activation_ and avant[1] >= perdra:
@@ -195,7 +195,7 @@ def _dites(event, hook, reglages, membres):
         return (r['etat']['lo'], r['etat']['hi']) + tuple(r['pv_max'])
 
     def annonce(cle, being_id, au_dela):
-        return passage((hook.id, cle, being_id), au_dela, event.id)
+        return passage((hook.id, hook.coterie.id, cle, being_id), au_dela, event.id)
 
     if isinstance(event, battleEvent):
         return combat(event, reglages, membres, Being.is_mob, pv_max, prochaine_perte, bilan, annonce)
@@ -253,6 +253,6 @@ if __name__ == '__main__':   # python3 -m modules.alertes
     assert activation(u, tout, {1}, lambda c, b, a: a) == [('pv_bas', 'Ana (1) sous 40 % de ses PV : 30/100')] and activation(u, {'pv_bas': 30}, {1}, lambda c, b, a: a) == [] and activation(u, {}, {1}, None) == []
     assert reglage_valide('pv_bas', 30) and reglage_valide('pv_bas', False) and not reglage_valide('pv_bas', True) and not reglage_valide('pv_bas', 100)
     assert actives(None) == {'frappe_troll': True, 'frappe_mythique': True, 'attaque_suivant': True, 'malus_pv': 50, 'malus_pct': 25, 'pv_bas': 30, 'blessure': 70}
-    assert actives({'calendrier': False, 'frappe_troll': False, 'pv_bas': 45, 'blessure': False, 'seuils': {'malus_pv': 50}, 'ici': []}) == {'frappe_mythique': True, 'attaque_suivant': True, 'malus_pv': 50, 'malus_pct': 25, 'pv_bas': 45}
+    assert actives({'calendrier': False, 'frappe_troll': False, 'pv_bas': 45, 'blessure': False, 'seuils': {'malus_pv': 50}, 'avec_everyone': []}) == {'frappe_mythique': True, 'attaque_suivant': True, 'malus_pv': 50, 'malus_pct': 25, 'pv_bas': 45}
     assert reglage_valide('frappe_troll', True) and not reglage_valide('frappe_troll', 1.5)
     print('OK')

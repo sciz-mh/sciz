@@ -265,8 +265,8 @@ class Hook(sg.sqlalchemybase):
                 if not self.coterie.masque(event, message, self.id, partages=partages):
                     cles, alerte = alertes.dites(event, self, reglages, set(partages))
                     if alerte:   # sous la notification, dans le même message
-                        ici = '@here ' if any(self.coterie.message_ici(k) for k in cles) else ''
-                        message = '\n'.join(([message] if message else []) + [ici + 'Alerte : ' + alerte])
+                        tous = '@room ' if any(self.coterie.message_everyone(k) for k in cles) else ''   # l'équivalent de @everyone sur Miaou
+                        message = '\n'.join(([message] if message else []) + [tous + 'Alerte : ' + alerte])
                     res.append({'id': event.id, 'message': message})
         # Update the hook
         if max_id > 0 and self.last_event_id is not None and max_id > self.last_event_id:

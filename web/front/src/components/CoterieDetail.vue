@@ -232,7 +232,11 @@
               <p class="text-body-medium text-medium-emphasis hook-desc">Un événement partagé dans plusieurs de vos coteries ne s'affiche qu'une fois.</p>
               <p v-if="!desktop.possible" class="text-body-medium text-warning">Ce navigateur ne sait pas recevoir ces notifications.</p>
               <p v-else-if="desktop.bloque" class="text-body-medium text-warning">Les notifications de SCIZ sont bloquées. Autorisez-les pour ce site dans votre navigateur, puis rechargez la page.</p>
-              <div v-else class="d-flex flex-wrap ga-2 mt-auto pt-3">
+              <label v-if="surDesktop && desktop.possible && !desktop.bloque" class="d-flex align-center ga-2 text-body-medium">
+                <input type="checkbox" :checked="desktop.alertes.includes(coterie.id)" :disabled="busy === 'desktop'" @change="alertesSeules($event.target)">
+                <span>Seulement les alertes de SCIZ<v-tooltip activator="parent">Celles activées dans l'onglet « Messages SCIZ » de cette coterie</v-tooltip></span>
+              </label>
+              <div v-if="desktop.possible && !desktop.bloque" class="d-flex flex-wrap ga-2 mt-auto pt-3">
                 <v-btn v-if="surDesktop" variant="tonal" :loading="busy === 'desktop'" @click="changeDesktop(desktop.coteries.filter((id) => id !== coterie.id))">Désactiver</v-btn>
                 <v-btn v-if="surDesktop" variant="tonal" :loading="busy === 'desktop-test'" @click="essaieDesktop">Tester<v-tooltip activator="parent">Renvoie votre dernière notification sur ce navigateur</v-tooltip></v-btn>
                 <v-btn v-if="!surDesktop" color="primary" variant="flat" :loading="busy === 'desktop'" @click="changeDesktop([...desktop.coteries, coterie.id])">Activer</v-btn>
@@ -289,7 +293,7 @@
                   <input type="number" min="1" max="99" :value="messages.malus_pct || PCT" :aria-label="`${a.titre} : seuil en %`" @change="savePct($event.target)">
                   % de ses PV
                 </label>
-                <label><input type="checkbox" :checked="ici(a)" :aria-label="`${a.titre} : prévenir avec @here`" @change="saveIci(a, $event.target.checked)"> Prévenir avec @here</label>
+                <label><input type="checkbox" :checked="everyone(a)" :aria-label="`${a.titre} : prévenir avec @everyone`" @change="saveEveryone(a, $event.target.checked)"> Prévenir avec @everyone</label>
               </div>
             </div>
           </v-card>
@@ -538,11 +542,12 @@ function saveMessage (a, oui) {
   if (a.seuil && !oui) m.seuils = { ...m.seuils, [a.cle]: seuil(a) }
   return enregistreMessages(m, `${a.titre} : ${oui ? 'activé' : 'coupé'}`)
 }
-const listeIci = () => messages.value.ici || []
-const ici = (a) => listeIci().includes(a.cle)
-function saveIci (a, oui) {
-  const liste = listeIci().filter((k) => k !== a.cle)
-  return enregistreMessages({ ...messages.value, ici: oui ? [...liste, a.cle] : liste }, `${a.titre} : ${oui ? 'avec' : 'sans'} @here`)
+// @everyone : décoché par défaut, on garde la liste des messages cochés
+const avecEveryone = () => messages.value.avec_everyone || []
+const everyone = (a) => avecEveryone().includes(a.cle)
+function saveEveryone (a, oui) {
+  const liste = avecEveryone().filter((k) => k !== a.cle)
+  return enregistreMessages({ ...messages.value, avec_everyone: oui ? [...liste, a.cle] : liste }, `${a.titre} : ${oui ? 'avec' : 'sans'} @everyone`)
 }
 function enregistreMessages (m, texte) {
   messages.value = m
@@ -631,6 +636,15 @@ async function changeDesktop (coteries) {
     await regleDesktop(coteries)
     notify.success(surDesktop.value ? 'Notifications desktop activées' : 'Notifications desktop désactivées')
   } catch (e) { notify.error(e.message) } finally { busy.value = null }
+}
+
+async function alertesSeules (champ) {
+  const id = props.coterie.id, autres = desktop.alertes.filter((c) => c !== id)
+  busy.value = 'desktop'
+  try {
+    await regleDesktop(desktop.coteries, champ.checked ? [...autres, id] : autres)
+    notify.success(champ.checked ? 'Desktop : seulement les alertes' : 'Desktop : toutes les notifications')
+  } catch (e) { champ.checked = desktop.alertes.includes(id); notify.error(e.message) } finally { busy.value = null }
 }
 
 async function essaieDesktop () {

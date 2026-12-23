@@ -78,7 +78,7 @@ class Coterie(sg.sqlalchemybase):
     diplo_statuts = Column(JSONB)
     # Messages automatiques de SCIZ, par type ({"calendrier": false} pour en couper un) ; absent = activé.
     # Alertes (modules/alertes.py) dans le même dict, true ou un seuil : {"pv_bas": 30} ; absente = active, avec son seuil de départ.
-    # « ici » : ceux qui préviennent le salon avec @here, {"ici": ["calendrier", "pv_bas"]} ; absent = aucun.
+    # « avec_everyone » : ceux qui préviennent tout le salon, {"avec_everyone": ["calendrier"]} ; absent = aucun.
     # « seuils » : ceux des alertes coupées, gardés pour l'écran
     messages = Column(JSONB)
 
@@ -163,8 +163,8 @@ class Coterie(sg.sqlalchemybase):
     def message_actif(self, cle):
         return (self.messages or {}).get(cle, True) is not False
 
-    def message_ici(self, cle):
-        return cle in ((self.messages or {}).get('ici') or [])
+    def message_everyone(self, cle):
+        return cle in ((self.messages or {}).get('avec_everyone') or [])
 
     @property
     def alertes(self):
@@ -173,7 +173,7 @@ class Coterie(sg.sqlalchemybase):
 
     @staticmethod
     def reglage_message_valide(cle, v):
-        if cle == 'ici':
+        if cle == 'avec_everyone':
             return isinstance(v, list) and len(v) <= len(MESSAGES) + len(ALERTES) and all(isinstance(k, str) and (k in MESSAGES or k in ALERTES) for k in v)
         if cle == 'seuils':
             return isinstance(v, dict) and all(k in ALERTES and v[k] not in (True, False) and reglage_valide(k, v[k]) for k in v)
@@ -195,6 +195,8 @@ class Coterie(sg.sqlalchemybase):
                 self.filtres = kwargs.get('filtres')
             if 'messages' in kwargs:
                 m = kwargs.get('messages')
+                if isinstance(m, dict):
+                    m = {k: v for k, v in m.items() if k not in ('ici', 'sans_everyone')}   # anciens réglages, remplacés par avec_everyone
                 if not isinstance(m, dict) or any(not self.reglage_message_valide(k, v) for k, v in m.items()):
                     raise ValueError('Réglage des messages invalide')
                 self.messages = m

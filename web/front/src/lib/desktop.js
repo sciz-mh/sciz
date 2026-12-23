@@ -4,7 +4,7 @@ import { reactive } from 'vue'
 import { etatDesktop, oublierDesktop, reglerDesktop, testerDesktop } from './api'
 
 const possible = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
-export const desktop = reactive({ possible, pret: false, bloque: false, coteries: [] })
+export const desktop = reactive({ possible, pret: false, bloque: false, coteries: [], alertes: [] })
 
 const abonnement = async () => (possible ? (await (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription()) || null : null)
 let cle = null
@@ -13,11 +13,11 @@ export async function chargeDesktop () {
   desktop.pret = false
   const etat = await etatDesktop((await abonnement())?.endpoint || '')
   cle = etat.cle
-  Object.assign(desktop, { pret: true, bloque: possible && Notification.permission === 'denied', coteries: possible && Notification.permission === 'granted' ? etat.coteries : [] })
+  Object.assign(desktop, { pret: true, bloque: possible && Notification.permission === 'denied', coteries: possible && Notification.permission === 'granted' ? etat.coteries : [], alertes: etat.alertes || [] })
 }
 
-/** Règle la liste complète des coteries de ce navigateur. À appeler depuis un clic : le navigateur demande l'autorisation */
-export async function regleDesktop (coteries) {
+/** Règle la liste complète des coteries de ce navigateur, et celles dont il ne veut que les alertes. À appeler depuis un clic : le navigateur demande l'autorisation */
+export async function regleDesktop (coteries, alertes = desktop.alertes) {
   let ab = await abonnement()
   if (coteries.length) {
     const reponse = await Notification.requestPermission()
@@ -35,7 +35,8 @@ export async function regleDesktop (coteries) {
   }
   if (!ab) { desktop.coteries = []; return }
   const { endpoint, keys } = ab.toJSON()
-  desktop.coteries = (await reglerDesktop({ endpoint, ...keys, coteries })).coteries
+  const regle = await reglerDesktop({ endpoint, ...keys, coteries, alertes })
+  Object.assign(desktop, { coteries: regle.coteries, alertes: regle.alertes || [] })
 }
 
 /** Renvoie la dernière notification sur ce navigateur */

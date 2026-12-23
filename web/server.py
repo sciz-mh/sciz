@@ -707,7 +707,7 @@ def regler_desktop():
         return jsonify(message='Indisponible en étant connecté comme un autre trõll'), 403
     data = request.get_json() or {}
     try:
-        return jsonify(coteries=desktop.regler(get_jwt_identity(), data.get('endpoint'), data.get('p256dh'), data.get('auth'), data.get('coteries') or [])), 200
+        return jsonify(desktop.regler(get_jwt_identity(), data.get('endpoint'), data.get('p256dh'), data.get('auth'), data.get('coteries') or [], [int(c) for c in data.get('alertes') or []])), 200
     except ValueError as e:
         return jsonify(message=str(e)), 400
 
