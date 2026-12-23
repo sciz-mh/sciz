@@ -49,6 +49,8 @@ elles peuvent mettre jusqu'à une heure à apparaître sur tous les serveurs) :
   (Mundidey, nouveau cycle, Sainte Malchance, Z'nits, fêtes), avec l'icône du jour (`icones/jour-*.png`,
   rendues par `web/front/scripts/icones-jours.py` et `.mjs`). Une fois par salon et par jour (noté dans
   `tmp/calendrier.json`) ; activé par défaut, coupé par un admin dans l'onglet « Messages SCIZ » de la coterie.
+- **Couleurs** (`modules/couleurs.py`) : couleur du bandeau selon le type d'événement, épées ou bouclier selon que
+  la coterie agit ou est visée. Texte pour les joueurs : `web/front/src/components/CouleursDialog.vue`, à garder d'accord.
 - **Alertes** (`modules/alertes.py`) : une carte ajoutée sous la notification d'un combat, d'une CdM, d'une AA ou d'une DLA ; activées par défaut, réglées dans le même
   onglet. Aussi envoyées à Miaou (`Hook.trigger`), dans le message de la notification.
 - `@everyone` (`@room` sur Miaou) : une case par alerte et pour le calendrier, décochée par défaut. Sur Discord, il faut le droit « Mentionner @everyone, @here et tous les rôles ».

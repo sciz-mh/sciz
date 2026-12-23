@@ -20,7 +20,7 @@ def blessure_vie(b, pmin, pmax):
     if b == 0:
         return pmin, pmax
     return (math.floor(pmin * (100 - min(100, b + 5)) / 100) if pmin is not None else None,
-            math.ceil(pmax * (100 - max(1, b - 4)) / 100) if pmax is not None else None)
+            pmax if pmax in (None, math.inf) else math.ceil(pmax * (100 - max(1, b - 4)) / 100))
 
 
 def paire(p):
@@ -28,6 +28,16 @@ def paire(p):
     a, b = p or (None, None)
     a, b = (a if a is not None else b), (b if b is not None else a)
     return (a, b) if a is not None else None
+
+
+def paire_pv(p):
+    """PV max (min, max) : « supérieurs à 200 » n'a pas de maximum, il ne faut pas lire « 200 »"""
+    a, b = p or (None, None)
+    return None if a is None and b is None else (a or 0, math.inf if b is None else b)
+
+
+def fourchette(lo, hi):
+    return '>%d' % lo if hi == math.inf else '%d' % lo if lo == hi else '%d-%d' % (lo, hi)
 
 
 def malus_reg(body):
@@ -117,7 +127,7 @@ def estime(faits, pv_max, reg, tour, now):
         if g == 'coup' and not (f.get('pdv') or f.get('malus') or f.get('mort') or f.get('v') is not None) or g == 'soin' and not f['pdv']:
             continue   # coup sans effet connu (esquivé, effet sans perte de PV) : rien sur les PV
         if lo is not None and ((lo, hi) != avant or g in ('blessure', 'vie') or (g in ('coup', 'soin') and f.get('pdv'))):
-            texte += ' => %d' % lo if lo == hi else ' => %d-%d' % (lo, hi)
+            texte += ' => ' + fourchette(lo, hi)
         lignes.append((f['t'], texte))
     etat = {'lo': lo, 'hi': hi, 'suppose': suppose, 'mort': mort, 'derniere': last, 'malus': sum(v for v, _ in malus)}
     if last is not None and tour is not None and not mort:
@@ -125,6 +135,22 @@ def estime(faits, pv_max, reg, tour, now):
         if reg:
             etat['gain'], _ = gain()
     return lignes, etat
+
+
+def ajoute_bestiaire(lignes, lignes_b):
+    """Même calcul fait avec les PV du bestiaire : « => >115 (~115-285) »"""
+    return [(t, a + (' (~%s)' % b.rsplit(' => ', 1)[1] if a != b and ' => ' in b else '')) for (t, a), (_, b) in zip(lignes, lignes_b)]
+
+
+def pv_bestiaire(nom, age, plus_de):
+    """(PV max min, PV max max, nombre de monstres) des monstres de ce nom et de cet âge dont les PV sont connus et dépassent
+    plus_de ; None s'il n'y en a pas"""
+    from sqlalchemy import text as sql_text
+    import modules.globals as sg
+    a, b, n = sg.db.session.execute(sql_text(
+        'select min(a), max(b), count(*) from (select max(pdv_min) a, min(pdv_max) b from event_cdm where mob_nom = :nom and mob_age = :age '
+        'and pdv_min is not null and pdv_max is not null group by mob_id) q where a <= b and b > :p'), {'nom': nom, 'age': age, 'p': plus_de}).fetchone()
+    return (max(a, plus_de), b, n) if n else None
 
 
 def faits(being_id, events, vus, debut):
@@ -232,13 +258,13 @@ def bilan_pv(hook, being_id, jusqua=None, ligne_membre=None):
     r = {'nom': being.nom_complet if mob else '%s (%d)' % (being.nom, being_id), 'lien': being.link, 'pv_max': None, 'reg': None, 'tour': None, 'membre': None}
     if mob:
         f = mob_lookup.mob_fiche(coterie, being_id) or {}
-        r['pv_max'], r['reg'], r['tour'] = (paire(f.get(k)) for k in ('pdv', 'reg', 'tour'))
+        r['pv_max'], r['reg'], r['tour'] = paire_pv(f.get('pdv')), paire(f.get('reg')), paire(f.get('tour'))
         if jusqua is None and (r['pv_max'] is None or r['reg'] is None or r['tour'] is None):   # sans CdM de la coterie : bestiaire (même nom et même âge)
             pm, n, _ = sg.req.bestiaire_mob(being.nom, being.age)
             if n:
                 r['bestiaire'] = True
                 for k, a in (('pv_max', 'pdv'), ('reg', 'reg'), ('tour', 'tour')):
-                    r[k] = r[k] or paire((getattr(pm, a + '_min'), getattr(pm, a + '_max')))
+                    r[k] = r[k] or (paire_pv if k == 'pv_max' else paire)((getattr(pm, a + '_min'), getattr(pm, a + '_max')))
         rows = s.query(MobPrivate.last_seen_at, MobPrivate.pos_x, MobPrivate.pos_y, MobPrivate.pos_n).filter(
             MobPrivate.mob_id == being_id, MobPrivate.viewer_id.in_(vue), MobPrivate.last_seen_by == MobPrivate.viewer_id,
             MobPrivate.last_seen_at >= debut, MobPrivate.pos_x != None).all() if vue else []
@@ -250,7 +276,7 @@ def bilan_pv(hook, being_id, jusqua=None, ligne_membre=None):
                 r['pv_max'] = (statut['pdv_max'], statut['pdv_max'])
         aa = None if statut is not None else next((e for e in reversed(events) if isinstance(e, aaEvent) and e.troll_id == being_id), None)
         if aa is not None:
-            r['pv_max'], r['reg'] = paire((aa.base_pdv_min, aa.base_pdv_max)), paire((aa.base_reg_min, aa.base_reg_max))
+            r['pv_max'], r['reg'] = paire_pv((aa.base_pdv_min, aa.base_pdv_max)), paire((aa.base_reg_min, aa.base_reg_max))
         r['tour'] = None if statut is not None else TOUR_TROLL
         rows = s.query(TrollPrivate.last_seen_at, TrollPrivate.pos_x, TrollPrivate.pos_y, TrollPrivate.pos_n).filter(
             TrollPrivate.troll_id == being_id, TrollPrivate.viewer_id.in_(vue), TrollPrivate.last_seen_by == TrollPrivate.viewer_id,
@@ -260,6 +286,12 @@ def bilan_pv(hook, being_id, jusqua=None, ligne_membre=None):
         return None
     r['lignes'], r['etat'] = estime(fs, r['pv_max'], r['reg'], r['tour'], now)
     r['mort'] = getattr(being, 'mort', False)
+    # CdM trop vague (« supérieurs à 200 ») : seconde estimation avec les PV des mêmes monstres dans le bestiaire
+    best = pv_bestiaire(being.nom, being.age, r['pv_max'][0]) if mob and jusqua is None and r['pv_max'] and r['pv_max'][1] == math.inf else None
+    if best:
+        lignes_b, etat_b = estime(fs, best[:2], r['reg'], r['tour'], now)
+        r['lignes'] = ajoute_bestiaire(r['lignes'], lignes_b)
+        r['estimation'] = (etat_b['lo'], etat_b['hi']) + best
     return r
 
 
@@ -291,6 +323,16 @@ if __name__ == '__main__':
     # Valeur exacte (trõll membre) et soin plafonné au maximum
     lignes, e = estime([{'t': T(1), 'texte': 'x', 'genre': 'coup', 'pdv': 11, 'v': 188}, {'t': T(2), 'texte': 's', 'genre': 'soin', 'pdv': 80}], (235, 235), None, None, T(3))
     assert (e['lo'], e['hi']) == (235, 235) and lignes[0][1] == 'x : -11 => 188', lignes
+    # « PV supérieurs à 200 » (CdM de niveau 1) : un minimum, jamais une valeur exacte ; une CdM plus précise reprend la main
+    assert paire_pv((200, None)) == (200, math.inf) and paire_pv((None, 50)) == (0, 50) and paire_pv((None, None)) is None
+    coups = [{'t': T(1 + i), 'texte': 'x', 'genre': 'coup', 'pdv': p} for i, p in enumerate((85, 34, 34, 62, 78))]
+    lignes, e = estime(coups, (200, math.inf), None, None, T(9))
+    assert [l for _, l in lignes] == ['x : -85 => >115', 'x : -34 => >81', 'x : -34 => >47', 'x : -62 => >0', 'x : -78 => >0'], lignes
+    lignes, e = estime(coups + [{'t': T(8), 'texte': 'CdM', 'genre': 'blessure', 'b': 95, 'pdv': (370, 390)}], (200, math.inf), None, None, T(9))
+    assert (e['lo'], e['hi']) == (0, 36), e
+    # Avec les PV du bestiaire à côté
+    a, b = estime(coups, (200, math.inf), None, None, T(9))[0], estime(coups, (200, 370), None, None, T(9))[0]
+    assert [l for _, l in ajoute_bestiaire(a, b)][::4] == ['x : -85 => >115 (~115-285)', 'x : -78 => >0 (~0-77)'], ajoute_bestiaire(a, b)
     # Sans PV max ni CdM : seulement les dégâts
     lignes, e = estime([{'t': T(1), 'texte': 'x', 'genre': 'coup', 'pdv': 5}], None, None, None, T(2))
     assert e['lo'] is None and lignes[0][1] == 'x : -5'

@@ -195,6 +195,7 @@
                   <div class="font-weight-bold">{{ h.type }}</div>
                   <div class="text-body-small" :class="hookStatus(h).cls">{{ hookStatus(h).text }}</div>
                 </div>
+                <v-btn v-if="h.type === 'Discord'" icon variant="text" size="small" aria-label="Comprendre les couleurs des notifications" @click="couleurs = true"><v-icon :icon="mdiInformationOutline" /><v-tooltip activator="parent" text="Comprendre les couleurs des notifications" /></v-btn>
                 <v-menu v-if="isAdmin && h.jwt" location="bottom end">
                   <template #activator="{ props: p }">
                     <v-btn v-bind="p" icon variant="text" size="small" :aria-label="'Options ' + h.type"><v-icon :icon="mdiDotsVertical" /></v-btn>
@@ -332,6 +333,7 @@
       @update:model-value="depasse = null"
       @confirm="appelle(depasse.m, depasse.script, true)"
     />
+    <CouleursDialog v-model="couleurs" />
     <ConfirmDialog v-model="leaveDialog" title="Quitter la coterie ?" :text="`Vous ne verrez plus les événements partagés dans « ${coterie.nom} », et ses membres ne verront plus les vôtres.`" confirm="Quitter" :loading="busy === 'leave'" @confirm="leave" />
     <ConfirmDialog v-model="deleteDialog" title="Supprimer la coterie ?" :text="`« ${coterie.nom} » sera supprimée pour tous ses membres. Les informations déjà partagées resteront accessibles à ceux qui les ont reçues.`" confirm="Supprimer" :loading="busy === 'delete'" @confirm="remove" />
   </div>
@@ -350,6 +352,7 @@ import ShareSwitch from './ShareSwitch.vue'
 import ShareFilters from './ShareFilters.vue'
 import ShareIcon from './ShareIcon.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
+import CouleursDialog from './CouleursDialog.vue'
 import { appelMembre, getPartages, getInvitableUsers, setGroup, acceptInvite, declineInvite, deleteOwnShare, deleteGroup, renewHook } from '../lib/api'
 import { session } from '../lib/session'
 import { copyText, notify } from '../lib/notify'
@@ -401,6 +404,7 @@ const draft = reactive({ nom: '', blason_uri: '', desc: '' })
 const savedIdentity = ref('')
 const excludeTarget = ref(null)
 const regenHook = ref(null)
+const couleurs = ref(false)
 const leaveDialog = ref(false)
 const deleteDialog = ref(false)
 

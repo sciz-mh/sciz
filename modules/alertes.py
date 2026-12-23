@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """Alertes de SCIZ : messages ajoutés sous la notification d'un combat, d'une CdM, d'une AA ou d'une DLA, selon les réglages de la coterie (Coterie.messages)."""
 
+import math
 import os.path, re, traceback
 
 # Réglage de chaque alerte : None (oui ou non), ou (seuil minimum, seuil maximum, seuil de départ). Absente : active ; False : coupée.
@@ -191,6 +192,8 @@ def _dites(event, hook, reglages, membres):
     def bilan(being_id):
         r = recap.bilan_pv(hook, being_id, event)
         if r is None or r['mort'] or not r['pv_max'] or not r['pv_max'][1] or r['etat']['mort'] or r['etat']['lo'] is None:
+            return None
+        if r['pv_max'][1] == math.inf:   # « PV supérieurs à 200 » : pas de pourcentage possible
             return None
         return (r['etat']['lo'], r['etat']['hi']) + tuple(r['pv_max'])
 

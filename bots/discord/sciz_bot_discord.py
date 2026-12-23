@@ -15,6 +15,7 @@ import modules.mob_lookup as mob_lookup
 import modules.calendrier as calendrier
 import modules.recap as recap
 import modules.alertes as alertes
+import modules.couleurs as couleurs
 from classes.coterie import Coterie
 from classes.coterie_hook import Hook
 from classes.event import Event
@@ -104,20 +105,8 @@ def db_list_hook_ids():
     return [r[0] for r in rows]
 
 # MISE EN FORME DES NOTIFICATIONS
-COLOR_ATTAQUE = 0xc0392b   # un membre attaque
-COLOR_DEFENSE = 0x2e86c1   # un membre est attaqué
-COLOR_FICHE = 0x8c2f39     # CdM et AA, comme /sciz bestiaire et /sciz troll
-# Couleur de la barre des autres notifications, par type d'événement
-COLORS = {'moveEvent': 0x27ae60,      # déplacements
-          'userEvent': 0x7f8c8d,      # DLA et divers
-          'tresorEvent': 0xd4ac0d,    # trésors
-          'champiEvent': 0x935116,    # champignons
-          'followerEvent': 0x16a085,  # suivants
-          'tpEvent': 0x8e44ad,        # portails
-          'cpEvent': 0xd35400}        # pièges
+COLOR_FICHE = 0x8c2f39     # réponses aux commandes /sciz
 COLOR_AUTRE = 0x95a5a6
-COLOR_CALENDRIER = 0x8c2f39
-COLOR_ALERTE = 0xe67e22
 
 CARAC_RE = re.compile(r'(?<![\w*])(?:(?:Dé )?(?:ATT|ESQ|DEG|REG|VUE|ARM|PV|PVMAX|PA|PX|PI|RM|MM|SR|RESI|REF|STAB|DESTAB|TOUR|SOIN|VIE|FAT|CONC|DURÉE|ZONE|LANCER|DLA(?= (?:[-+]|à )\d))\b)')   # DLA : seulement suivie d'une valeur, pas dans « DLA activée »
 
@@ -154,10 +143,10 @@ def notif_markdown(event, text):
         text = CARAC_RE.sub(lambda m: '**' + m.group(0) + '**', text)
     return text
 
-def fiche_embed(md_head, text):
+def fiche_embed(md_head, text, colour):
     """CdM et AA en fiche, comme /sciz bestiaire : 1re ligne en description, une caractéristique par champ."""
     lines = [l.strip() for l in text.split('\n') if l.strip()]
-    embed = discord.Embed(description=md_head[:4096], colour=COLOR_FICHE)
+    embed = discord.Embed(description=md_head[:4096], colour=colour)
     px = re.search(r"\s*\(((?:[^()]* ; )?(?:PX [-+]?\d+(?: PA -?\d+)?|PA -?\d+))\)\s*$", lines[-1]) if lines else None
     if px:   # PA et PX ajoutés en fin de dernière ligne par le format
         lines[-1] = lines[-1][:px.start()]
@@ -186,15 +175,14 @@ def emoji_name(icon):
     return os.path.splitext(icon)[0].replace('-', '_') + ICONES_VERSION
 
 def notif_payload(event, text):
-    """Carte colorée selon le type d'événement ; CdM et AA en fiche."""
-    md = (''.join(EMOJIS.get(emoji_name(i), '') for i in event.icons()) + ' ' + notif_markdown(event, text)).lstrip()
+    """Carte colorée selon modules/couleurs.py, épées ou bouclier devant l'icône de l'action ; CdM et AA en fiche."""
+    color, sens = couleurs.classer(event)
+    icones = event.icons()
+    if sens:   # l'attaque simple a déjà ces icônes : pas deux fois
+        icones = [sens] + [i for i in icones if i not in (couleurs.EPEES, couleurs.BOUCLIER)]
+    md = (''.join(EMOJIS.get(emoji_name(i), '') for i in icones) + ' ' + notif_markdown(event, text)).lstrip()
     if isinstance(event, (cdmEvent, aaEvent)):
-        return {'embed': fiche_embed(md.split('\n', 1)[0], text)}
-    if isinstance(event, battleEvent):
-        attaque = event.att_id is not None and event.att_id == event.owner_id
-        color = COLOR_ATTAQUE if attaque else COLOR_DEFENSE
-    else:
-        color = COLORS.get(type(event).__name__, COLOR_AUTRE)
+        return {'embed': fiche_embed(md.split('\n', 1)[0], text, color)}
     if len(md) > 4096:   # effet de zone sur des dizaines de cibles : sans les liens, pour toutes les garder
         md = re.sub(r'\(\[(\d+)\]\(<[^>]*>\)\)', r'(\1)', md)
     return {'embed': discord.Embed(description=md[:4096], colour=color)}
@@ -202,7 +190,7 @@ def notif_payload(event, text):
 def alerte_embed(event, alerte):
     """Carte de l'alerte de cet événement"""
     icone = EMOJIS.get(emoji_name('alerte.png'), '')
-    return discord.Embed(description=(icone + ' **Alerte** : ' + notif_markdown(event, alerte)).strip()[:1500], colour=COLOR_ALERTE)
+    return discord.Embed(description=(icone + ' **Alerte** : ' + notif_markdown(event, alerte)).strip()[:1500], colour=couleurs.ROUGE)
 
 EVERYONE = {'content': '@everyone', 'allowed_mentions': discord.AllowedMentions(everyone=True)}
 
@@ -631,7 +619,7 @@ async def envoie_calendrier():
         return
     icone, texte = msg
     # shortcut: juste après un redémarrage les icônes peuvent ne pas être prêtes, le message part alors sans
-    embed = discord.Embed(description=(EMOJIS.get(emoji_name('jour-' + icone + '.png'), '') + ' ' + texte).strip(), colour=COLOR_CALENDRIER)
+    embed = discord.Embed(description=(EMOJIS.get(emoji_name('jour-' + icone + '.png'), '') + ' ' + texte).strip(), colour=couleurs.GRIS)
     n = 0
     for c, tous in salons.items():
         channel, problem = await resolve_channel(c)
@@ -762,7 +750,7 @@ async def slash_mundidey(interaction: discord.Interaction):
     jour = calendrier.prochain_mundidey(datetime.date.today())[1]
     icone = EMOJIS.get(emoji_name('jour-' + ('cycle' if jour == 0 else 'mundidey') + '.png'), '')
     texte = (icone + ' ' + calendrier.texte_prochain_mundidey(datetime.date.today())).strip()
-    await interaction.response.send_message(embed=discord.Embed(description=texte, colour=COLOR_CALENDRIER))
+    await interaction.response.send_message(embed=discord.Embed(description=texte, colour=COLOR_FICHE))
 
 @sciz_group.command(name='unregister', description='Ne plus recevoir les notifications SCIZ dans ce salon')
 @app_commands.checks.has_permissions(manage_channels=True)
@@ -1345,8 +1333,11 @@ def recap_embed(r):
     elif r['membre']:
         out.append(r['membre'])
     elif e['lo'] is not None:
-        rng = lambda a, b: str(a) if a == b else '%d-%d' % (a, b)
-        out.append('**%s**%s PV' % (rng(e['lo'], e['hi']), '/' + rng(*m) if m else '') + (' (%s%%)' % rng(100 * e['lo'] // m[1], min(100, -(-100 * e['hi'] // m[0])) if m[0] else 100) if m else ''))
+        rng = recap.fourchette
+        out.append('**%s**%s PV' % (rng(e['lo'], e['hi']), '/' + rng(*m) if m else '') + (' (%s%%)' % rng(100 * e['lo'] // m[1], min(100, -(-100 * e['hi'] // m[0])) if m[0] else 100) if m and m[1] != float('inf') else ''))
+        if r.get('estimation'):
+            lo, hi, m0, m1, n = r['estimation']
+            out.append('Bestiaire : ~%s/%s PV (%d monstre%s)' % (rng(lo, hi), rng(m0, m1), n, 's' if n > 1 else ''))
         if e.get('prochaine'):
             p0, p1 = e['prochaine']
             out.append('DLA %s | Prochaine %s-%s (%s)' % (_h(e['derniere'], now), _h(p0, now), _h(p1, now), rng(*r['tour']) + 'h'))
