@@ -11,9 +11,9 @@ NOIR, ROUGE, ORANGE, VERT, VIOLET, ROSE, BLEU, JAUNE, MARRON, GRIS = (
 ORDRE = (NOIR, ROUGE, ORANGE, VERT, VIOLET, ROSE, BLEU, JAUNE, MARRON, GRIS)   # la première l'emporte
 EPEES, BOUCLIER = 'fight-icon.svg', 'shield.svg'
 
-RATE = re.compile(r'\brat[ée]e?\b|sans résultat')
+RATE = re.compile(r'\brat[ée]e?\b|\bannulée?\b|sans résultat')
 # Combats : [couleur, début ou morceau du type en minuscules], le premier qui correspond
-ATTAQUES = re.compile(r"""^(attaque(r|\ précise|\ parée|\ annulée)?$|clone\ n|contre-attaque|projectile|vampirisme|coup\ de\ butoir|botte\ secr|coup\ perforant|charge$|frénésie|rotobaffe
+ATTAQUES = re.compile(r"""^(attaque(r|\ précise|\ parée)?$|clone\ n|contre-attaque|projectile|vampirisme|coup\ de\ butoir|botte\ secr|coup\ perforant|charge$|frénésie|rotobaffe
     |siphon|griffe\ du\ sorcier|rafale\ psychique|explosion$|rune\ explosive|hypnotisme|fracassage|balayage|abordement|percution|sortilège\ d.obsidienne|lancer\ de\ cr
     |saisie|projection|piège|déclenchement)""", re.X)
 NOMMES = (
@@ -53,6 +53,7 @@ def effet(body):
 
 def combat(type_, mort=False, pv=False, monstre=False, consommable=False, body=''):
     t = re.sub(r' +', ' ', re.sub(r'^Utilisation : ', '', type_ or '')).strip().lower()
+    t = re.sub(r'^(piège[^(]*) \(.*', r'\1', t)   # « Piège à glue (charge annulée sur …) » : c'est le piège subi qui compte
     if mort:
         return NOIR
     if pv:
@@ -104,8 +105,8 @@ if __name__ == '__main__':   # python3 -m modules.couleurs
     for attendu, args in (
             (NOIR, dict(type_='Explosion', mort=True, pv=True)), (ROUGE, dict(type_='Attaque  ')), (ROUGE, dict(type_='Contre-attaquer')), (ROUGE, dict(type_='Griffe du sorcier : venin insidieux')),
             (ROUGE, dict(type_='Fracassage')), (ORANGE, dict(type_='Attaque paralysante', monstre=True)), (ROUGE, dict(type_='Attaque paralysante', monstre=True, pv=True)),
-            (ORANGE, dict(type_='Glue')), (ORANGE, dict(type_='Piège à glue')), (ROUGE, dict(type_='Piège à feu')), (ORANGE, dict(type_='Baroufle')), (ORANGE, dict(type_='Vol de mouches', monstre=True)),
-            (VERT, dict(type_='Contre-attaque programmée')), (GRIS, dict(type_='Programmation ratée')), (VERT, dict(type_='Bulle anti-magie')), (VERT, dict(type_='Augmentation de l´attaque')),
+            (ORANGE, dict(type_='Glue')), (ORANGE, dict(type_='Piège à glue')), (ORANGE, dict(type_='Piège à glue (charge annulée sur Mohrg)')), (ROUGE, dict(type_='Piège à feu (charge annulée sur Mohrg)')), (ROUGE, dict(type_='Piège à feu')), (ORANGE, dict(type_='Baroufle')), (ORANGE, dict(type_='Vol de mouches', monstre=True)),
+            (VERT, dict(type_='Contre-attaque programmée')), (GRIS, dict(type_='Programmation ratée')), (GRIS, dict(type_='Charge annulée')), (VERT, dict(type_='Bulle anti-magie')), (VERT, dict(type_='Augmentation de l´attaque')),
             (VIOLET, dict(type_='Roulade')), (ROUGE, dict(type_='Roulade', pv=True)), (VIOLET, dict(type_='Pistage')), (ROSE, dict(type_='Marquage')), (VERT, dict(type_='Bénédiction du Furgolin', monstre=True)),
             (GRIS, dict(type_='Lancer de boule de neige')), (GRIS, dict(type_='Lancer de potions raté', consommable=True, body=potion % 'PV : -2 D3')),
             (ROUGE, dict(type_='Toxine violente', consommable=True, body=potion % '\nEffet immédiat : PV : -2 D3')),

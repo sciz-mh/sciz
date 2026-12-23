@@ -9,7 +9,7 @@ from classes.being_troll import Troll
 from classes.being_troll_private import TrollPrivate
 from classes.tresor import Tresor
 from classes.tresor_private import TresorPrivate
-from classes.event import Event, evenements, sortilege_texte, subir_evenements, suivre_course
+from classes.event import PIEGE, Event, evenements, sortilege_texte, subir_evenements, suivre_course
 from classes.lieu_piege import Piege
 from classes.capa_meta import MetaCapa
 from sqlalchemy import event, inspect, and_, Column, Integer, String, Boolean, ForeignKey
@@ -544,8 +544,8 @@ class battleEvent(Event):
 
     def cout_pa(self, capa):
         """Coût de l'action quand le mail ne le dit pas (mails d'attaque) ; None si l'action est payée ailleurs."""
-        t, sujet, corps = (self.type or '').lower(), self.mail_subject or '', self.mail_body or ''
-        if self.att_id is None or self.att_id != self.owner_id or not re.search(r'\]\s*(Attaquant|Compétence\s*:)', sujet):
+        t, sujet, corps = (self.action_annulee or self.type or '').lower(), self.mail_subject or '', self.mail_body or ''
+        if (self.def_id if self.att_id is None and self.action_annulee else self.att_id) != self.owner_id or not re.search(r'\]\s*(Attaquant|Compétence\s*:)', sujet):
             return None   # effet reçu, piège déclenché…
         if t.startswith(('contre-attaqu', 'percution', 'programmation')):
             return None   # payés à la programmation, ou par la Saisie
@@ -827,6 +827,24 @@ class battleEvent(Event):
         if hasattr(self, 'flag_dead') and self.flag_dead is not None: self.vie = 0
         if hasattr(self, 'flag_dead_mult') and self.flag_dead_mult is not None: self.vie = 0
         if hasattr(self, 'massacre') and self.massacre is not None: self.massacre = True
+        self.lire_annulation()
+
+    def lire_annulation(self):
+        """« Votre attaque a été interrompue » : pas de jets. Si c'est par un piège, les dégâts sont pour l'attaquant, pas pour la cible."""
+        if not re.search(r'attaque\s+a\s+été\s+interrompue', self.mail_body or '') or 'annulé' in self.type:
+            return
+        self.type = self.type.strip() + (' annulé' if re.match('projectile|coup', self.type, re.I) else ' annulée')
+        piege = PIEGE.search(self.mail_body)
+        if piege and self.att_id is not None and str(self.att_id) == str(self.owner_id):
+            cible = re.sub(r"^(?:une?|d'une?|l[ea])\s+", '', self.def_nom or '', flags=re.I)
+            self.type = ('%s (%s sur %s)' % (piege.group(1).strip().capitalize(), self.type[0].lower() + self.type[1:], cible))[:250]
+            self.att_id, self.att_nom, self.def_id, self.def_nom = None, None, self.att_id, self.att_nom
+
+    @property
+    def action_annulee(self):
+        """Nom de l'attaque annulée (« Charge »), None sinon"""
+        m = re.match(r'(?:Piège[^(]*\()?(.+?) annulée?(?: sur |$)', self.type or '')
+        return m.group(1).capitalize() if m else None
 
     # Mails qui ne donnent qu'un événement, même si une expression y trouve plusieurs résultats
     ONE_EVENT_PER_MAIL = ('build_prog2', 'build_percussion', 'build_utiliser')
@@ -1192,7 +1210,7 @@ def deduce_positions(mapper, connection, target):
             if p.pos_x is None or p.last_seen_at is None or p.last_seen_at < target.time:
                 _place(p, (target.pos_x, target.pos_y, target.pos_n), target.time, target.owner_id, 'Piège')
         return
-    if target.att_id is None or target.def_id is None or 'programm' in t.lower() or 'distance' in t.lower():
+    if target.att_id is None or target.def_id is None or 'programm' in t.lower() or 'distance' in t.lower() or target.action_annulee:
         return
     a, d = _private(target.att_id, target.owner_id), _private(target.def_id, target.owner_id)
     # interposition exécutée : celui qui s'interpose (défenseur) finit sur la case de la cible défendue
@@ -1232,7 +1250,7 @@ def play(mapper, connection, target):
         sg.db.upsert(dm)
     # Link metacapa
     # Programmation de deux actions : le coût en PA vient du mail, pas d'une compétence
-    capa = None if t.startswith('programmation') else MetaCapa.find_by_name(target.type)
+    capa = None if t.startswith('programmation') else MetaCapa.find_by_name(target.action_annulee or target.type)
     if capa is not None:
         target.capa_meta_id = capa.id
     du_mail = target.pa is not None
@@ -1325,9 +1343,9 @@ def play(mapper, connection, target):
             suivre_course(dt, target.mail_body)
         if target.vie is not None and int(target.vie) > 0 and (target.blessure is None or target.att_id is None or Being.is_mob(target.att_id)):
             dt.pdv = int(target.vie)
-        if 'piège' in t and target.pdv is None and target.deg is not None and dt.pdv is not None:   # le mail d'un piège ne donne que les dégâts
+        if 'piège' in t and target.pdv is None and target.vie is None and target.deg is not None and dt.pdv is not None:   # le mail d'un piège ne donne que les dégâts
             dt.pdv = max(0, int(dt.pdv) - int(target.deg))
-            if target.def_id == target.owner_id and target.vie is None and dt.pdv > 0:
+            if target.def_id == target.owner_id and dt.pdv > 0:
                 target.vie = dt.pdv   # voir vie_estimee
         if target.fatigue is not None and int(target.fatigue) > 0 and (target.att_id is None or Being.is_mob(target.att_id)):
             fatigue = dt.fatigue if dt.fatigue is not None else 0
@@ -1335,6 +1353,8 @@ def play(mapper, connection, target):
         if target.rm is not None and int(target.rm) > 0:
             dt.base_rm_min = (dt.base_rm_min if dt.base_rm_min is not None else 0) + int(target.rm)
             dt.base_rm_max = (dt.base_rm_max if dt.base_rm_max is not None else 0) + int(target.rm)
+        if target.att_id is None and target.action_annulee and target.pa and dt.pa is not None:   # attaque annulée par un piège : payée quand même
+            dt.pa = max(0, int(dt.pa) - int(target.pa))
         dt.immobile = 'glue' in t
         dt.terre = 'balayage' in t and not target.esquive
         sg.db.upsert(dt)
