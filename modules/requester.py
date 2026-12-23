@@ -21,6 +21,14 @@ import re, datetime, dateutil.relativedelta
 import modules.globals as sg
 
 
+def etendue(fourchettes):
+    """[(min, max)] de plusieurs monstres -> (min, max) qui les couvre tous. Les fourchettes incomplètes (« supérieurs à 200 »)
+    ne comptent que si aucune n'est complète ; celles qui se contredisent (min > max) qu'en dernier recours."""
+    completes = [(a, b) for a, b in fourchettes if a is not None and b is not None and a <= b]
+    gardees = completes or [(a, b) for a, b in fourchettes if (a is None) != (b is None)] or [(b, a) for a, b in fourchettes]
+    return min((a for a, _ in gardees if a is not None), default=None), max((b for _, b in gardees if b is not None), default=None)
+
+
 # CLASS DEFINITION
 class Requester:
 
@@ -385,37 +393,20 @@ class Requester:
         for attr in ['niv', 'pdv', 'att', 'esq', 'deg', 'reg', 'arm_phy', 'arm_mag', 'vue', 'mm', 'rm', 'tour']:
             attr_min = attr + '_min'
             attr_max = attr + '_max'
-            aggregated_cdm_list = []
-            flag_min_max = False
-            # Compute real min/max for a same mob then add its final cdm to the aggregated list
-            for cdm_by_mob_id in list_of_cdm_by_mob_id:
-                aggregated_cdm = cdmEvent()
-                list_attr_min = list(filter(None.__ne__, (getattr(cdm, attr_min) for cdm in list_of_cdm_by_mob_id[cdm_by_mob_id])))
-                list_attr_max = list(filter(None.__ne__, (getattr(cdm, attr_max) for cdm in list_of_cdm_by_mob_id[cdm_by_mob_id])))
-                if len(list_attr_min) > 0:
-                    setattr(aggregated_cdm, attr_min, sg.do_unless_none(max, list_attr_min))
-                if len(list_attr_max) > 0:
-                    setattr(aggregated_cdm, attr_max, sg.do_unless_none(min, list_attr_max))
-                aggregated_cdm_list.append(aggregated_cdm)
-            # Compute the final value (excluding min or max only cdm if any cdm for a mob has both)
-            list_attr_min = []
-            list_attr_max = []
-            for cdm in aggregated_cdm_list:
-                _min = getattr(cdm, attr_min)
-                _max = getattr(cdm, attr_max)
-                if _min is not None and _max is not None:
-                    flag_min_max = True
-                    list_attr_min = []
-                    list_attr_max = []
-                if _min is not None:
-                    if not flag_min_max or _max is not None:
-                        list_attr_min.append(_min)
-                if _max is not None:
-                    if not flag_min_max or _min is not None:
-                        list_attr_max.append(_max)
-            if len(list_attr_min) > 0:
-                setattr(pm, attr_min, min(list_attr_min))
-            if len(list_attr_max) > 0:
-                setattr(pm, attr_max, max(list_attr_max))
+            # Fourchette de chaque monstre (ses CdM se recoupent), puis de tous les monstres ensemble
+            fourchettes = []
+            for cdms in list_of_cdm_by_mob_id.values():
+                mins = [v for v in (getattr(cdm, attr_min) for cdm in cdms) if v is not None]
+                maxs = [v for v in (getattr(cdm, attr_max) for cdm in cdms) if v is not None]
+                fourchettes.append((max(mins, default=None), min(maxs, default=None)))
+            _min, _max = etendue(fourchettes)
+            if _min is not None: setattr(pm, attr_min, _min)
+            if _max is not None: setattr(pm, attr_max, _max)
         return pm, len(res), len(unique)
 
+
+if __name__ == '__main__':   # python3 -m modules.requester
+    assert etendue([(190, 210), (350, 370), (320, 340), (200, None)]) == (190, 370)
+    assert etendue([(200, None), (400, None)]) == (200, None) and etendue([(None, 50)]) == (None, 50)
+    assert etendue([(300, 250), (200, 220)]) == (200, 220) and etendue([(20, 18), (None, None)]) == (18, 20) and etendue([(None, None)]) == (None, None) == etendue([])
+    print('OK')
