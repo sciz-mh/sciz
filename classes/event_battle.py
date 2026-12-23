@@ -1057,7 +1057,7 @@ class battleEvent(Event):
 
 
 def vue_du_mail(body):
-    """Vue donnée par le mail de Vision lointaine, au format du SP Vue2 (« #DEBUT MONSTRES », « id;nom;x;y;n »…)"""
+    """Vue donnée par le mail de Vision lointaine ou de Voir le caché à distance, au format du SP Vue2 (« #DEBUT MONSTRES », « id;nom;x;y;n »…)"""
     body = body or ''
     out = []
     centre = re.search(r'Zone centrale ciblée : X = (-?\d+) \| Y = (-?\d+) \| N = (-?\d+)\s*\[(\d+)\]\s*([^\n]+)', body)   # lieu sur la case visée (cachette…)
@@ -1342,12 +1342,14 @@ def play(mapper, connection, target):
 
 @event.listens_for(battleEvent, 'after_insert')
 def store_vision_lointaine(mapper, connection, target):
-    if not (target.type or '').startswith('Vision lointaine'):
+    t = target.type or ''
+    vlc = t.startswith('Voir le caché en ')   # à distance : le mail donne la vue, éléments cachés compris
+    if not vlc and not t.startswith('Vision lointaine'):
         return
     try:
-        MhCaller.store_vue(target.owner_id, vue_du_mail(target.mail_body), target.time, 'VL')
+        MhCaller.store_vue(target.owner_id, vue_du_mail(target.mail_body), target.time, 'VLC' if vlc else 'VL')
     except Exception as e:   # la vue est un complément : l'événement est gardé
-        sg.logger.error('Vision lointaine de %s non enregistrée' % target.owner_id, exc_info=True)
+        sg.logger.error('%s de %s non enregistrée' % (t, target.owner_id), exc_info=True)
 
 
 @event.listens_for(battleEvent, 'after_insert')

@@ -19,10 +19,17 @@
         <div v-if="desktop" class="poignee" role="separator" aria-orientation="vertical" aria-label="Largeur du panneau" :aria-valuenow="largeur" tabindex="0" title="Glisser pour changer la largeur"
              @pointerdown="tireLargeur" @keydown.left.prevent="largeur = borneLargeur(largeur - 20)" @keydown.right.prevent="largeur = borneLargeur(largeur + 20)" />
         <v-card class="card-outlined pa-3 reglages-carte">
-          <details open>
-            <summary class="section-title">Recherche<v-btn v-if="trouves" size="x-small" variant="text" class="efface" @click.prevent="effaceRecherche">Effacer</v-btn></summary>
+          <form role="search" @submit.prevent="cherche">
+            <label class="section-title" for="carte-cible">Recherche</label>
             <div class="rang mt-2">
-              <input v-model="recherche" type="search" class="champ large" placeholder="Nom, âge, guilde, numéro" aria-label="Chercher : Entrée ajoute le critère" autocomplete="off" @keydown.enter.prevent="ajouteCritere">
+              <input id="carte-cible" v-model="cible" type="search" class="champ large" placeholder="Numéro ou nom, puis Entrée" autocomplete="off" enterkeyhint="search" :disabled="!donnees">
+            </div>
+          </form>
+
+          <details open class="mt-3">
+            <summary class="section-title">Filtre<v-btn v-if="trouves" size="x-small" variant="text" class="efface" @click.prevent="effaceRecherche">Effacer</v-btn></summary>
+            <div class="rang mt-2">
+              <input v-model="recherche" type="search" class="champ large" placeholder="Nom, âge, guilde, numéro" aria-label="Filtrer : Entrée ajoute le critère" autocomplete="off" @keydown.enter.prevent="ajouteCritere">
             </div>
             <div v-if="liste.length" class="bulles mt-1" aria-label="Critères : tous les mots de l'un d'eux">
               <template v-for="(c, i) in liste" :key="c">
@@ -59,7 +66,7 @@
             </div>
             <div v-if="donnees && !surveilles.length" class="text-body-small text-medium-emphasis">{{ donnees.diplomatie.length ? 'Personne de la liste n\'est en vue.' : 'Aucun ennemi, ami ou monstre à surveiller n\'est inscrit.' }}</div>
             <div v-else-if="surveilles.length" class="rang">
-              <span class="text-body-small flex-grow-1">{{ fmt(surveilles.length) }} en vue</span>
+              <span class="text-body-small flex-grow-1">{{ [enVue && `${fmt(enVue)} en vue`, surveilles.length > enVue && `${fmt(surveilles.length - enVue)} plus visible${surveilles.length - enVue > 1 ? 's' : ''}`].filter(Boolean).join(', ') }}</span>
               <v-btn size="x-small" variant="text" @click="fenetre = 'diplo'">Consulter</v-btn>
             </div>
           </template>
@@ -96,7 +103,7 @@
 
       <div class="zone">
         <div class="barre">
-          <v-btn v-if="!desktop" size="small" variant="tonal" :prepend-icon="mdiTune" @click="tiroir = true">Filtres</v-btn>
+          <v-btn v-if="!desktop" size="small" variant="tonal" :prepend-icon="mdiTune" @click="tiroir = true">Recherche et filtres</v-btn>
           <v-btn v-if="donnees?.moi" size="small" variant="tonal" :prepend-icon="mdiCrosshairsGps" @click="surMoi">Mon trõll</v-btn>
           <v-btn size="small" variant="tonal" @click="vue = { x: 0, y: 0, z: VUE_MAX }">0 / 0</v-btn>
           <form class="aller" @submit.prevent="aller"><input v-model="saisie" aria-label="Aller à une position X / Y" placeholder="X / Y" maxlength="12"><v-btn size="small" variant="text" type="submit">Aller</v-btn></form>
@@ -106,30 +113,30 @@
           <v-btn icon size="small" variant="text" aria-label="Copier l'image de la carte" @click="copieImage"><v-icon :icon="mdiImageOutline" /><v-tooltip activator="parent">Copier l'image</v-tooltip></v-btn>
         </div>
         <div ref="toile" class="toile">
-          <CarteCanvas ref="canvas" v-model:vue="vue" v-model:zones="zones" :cases="cases" :trous="cats.includes('danger') ? trous : VIDE" :moi="donnees?.moi || null" :marques="marques" :trajet="trajet" :choix="choix" :liens="liensChoix" class="fill-height" @choisir="choisir" @double="doubleClic" />
-          <v-card v-if="choix && desktop" class="card-outlined detail" :style="place" @pointerdown="saisit"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" @zoom="approche" @aller="allerA" /></v-card>
+          <CarteCanvas ref="canvas" v-model:vue="vue" v-model:zones="zones" :cases="cases" :trous="cats.includes('danger') ? trous : VIDE" :moi="donnees?.moi || null" :heure="(!commune && donnees?.heure) || null" :marques="marques" :trajet="trajet" :choix="choix" :liens="liensChoix" class="fill-height" @choisir="choisir" @double="doubleClic" />
+          <v-card v-if="choix && desktop" class="card-outlined detail" :style="place" @pointerdown="saisit"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" @zoom="approche" @aller="allerA" @montrer="va" @resultats="choix = resultats" /></v-card>
         </div>
         <div class="text-body-small text-medium-emphasis mt-2">
           <template v-if="donnees && commune">Monstres vus par les inscrits, au jour près, chargés à {{ donnees.heure.slice(11, 16).replace(':', 'h') }}. Niveaux du bestiaire.</template>
           <template v-else-if="donnees && !donnees.partagent">Aucun membre ne partage sa vue dans cette coterie : seuls les lieux sont affichés.</template>
-          <template v-else-if="donnees">{{ coterieId ? `Vue de ${donnees.partagent} membre${donnees.partagent > 1 ? 's' : ''}` : 'Vue de tous les inscrits' }}, chargée à {{ donnees.heure.slice(11, 16).replace(':', 'h') }}. Plus un élément est pâle, plus il a été vu il y a longtemps.</template>
+          <template v-else-if="donnees">{{ coterieId ? `Vue de ${donnees.partagent} membre${donnees.partagent > 1 ? 's' : ''}` : 'Vue de tous les inscrits' }}, chargée à {{ donnees.heure.slice(11, 16).replace(':', 'h') }}. Plus un élément est pâle, plus il a été vu il y a longtemps. <v-icon :icon="mdiGhost" size="14" /> Fantôme : plus visible, dessiné là où on l'a vu la dernière fois (parti, ou caché).</template>
           <template v-else>Chargement de la carte…</template>
         </div>
       </div>
     </div>
 
     <v-bottom-sheet v-if="!desktop" :model-value="!!choix" scrollable @update:model-value="choix = null">
-      <v-card v-if="choix" class="detail-mobile"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" @zoom="approche" @aller="allerA" /></v-card>
+      <v-card v-if="choix" class="detail-mobile"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" @zoom="approche" @aller="allerA" @montrer="va" @resultats="choix = resultats" /></v-card>
     </v-bottom-sheet>
-    <!-- Résultats de la recherche, ou éléments de la diplomatie en vue : un clic montre l'élément sur la carte -->
+    <!-- Résultats du filtre, ou éléments de la diplomatie en vue : un clic montre l'élément sur la carte -->
     <v-dialog :model-value="!!fenetre" max-width="560" scrollable @update:model-value="fenetre = null">
       <v-card class="card-outlined">
-        <v-card-title class="pt-4 d-flex align-center">{{ fenetre === 'diplo' ? 'Diplomatie : en vue' : 'Résultats de la recherche' }}<v-spacer /><v-btn icon variant="text" size="small" aria-label="Fermer" @click="fenetre = null"><v-icon :icon="mdiClose" /></v-btn></v-card-title>
+        <v-card-title class="pt-4 d-flex align-center">{{ fenetre === 'diplo' ? 'Diplomatie : en vue' : 'Résultats du filtre' }}<v-spacer /><v-btn icon variant="text" size="small" aria-label="Fermer" @click="fenetre = null"><v-icon :icon="mdiClose" /></v-btn></v-card-title>
         <v-card-text>
           <div class="text-body-small text-medium-emphasis mb-2">{{ fmt(lignesListe.length) }} élément{{ lignesListe.length > 1 ? 's' : '' }}{{ lignesListe.length > LISTE_MAX ? ` (les ${LISTE_MAX} premiers)` : '' }}, du plus proche au plus loin {{ donnees?.moi ? 'de votre trõll' : 'du centre' }}</div>
           <!-- Texte sélectionnable (copier-coller) : un clic sans sélection montre l'élément -->
           <div v-for="{ e, l } in lignesListe.slice(0, LISTE_MAX)" :key="e.genre + e.id" role="button" tabindex="0" class="trouve copiable" @click="choisitLigne(e)" @keydown.enter="fenetre = null; montre(e)">
-            <span v-if="l" class="marque" :style="{ borderColor: STATUTS[l.statut].color }" :class="l.statut" :title="STATUTS[l.statut].label" /><span v-else class="pastille" :style="{ background: couleurDe(e) }" />
+            <span v-if="l" class="marque" :style="{ borderColor: STATUTS[l.statut].color }" :class="l.statut" :title="STATUTS[l.statut].label" /><v-icon v-if="e.fantome" :icon="mdiGhost" size="14" :color="couleurDe(e)" :title="'Plus visible, vu ici ' + vuParLe(donnees.heure, e)" /><span v-else-if="!l" class="pastille" :style="{ background: couleurDe(e) }" />
             <span class="text-truncate flex-grow-1">{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template><template v-if="e.id"> ({{ e.id }})</template></span><span class="pos">{{ e.x }}/{{ e.y }}/{{ e.n }}</span>
           </div>
         </v-card-text>
@@ -142,18 +149,18 @@
 
 <script setup>
 // Carte 2D de la coterie. La position, le zoom, la profondeur et la recherche sont dans l'adresse : le lien se partage.
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 import { VBottomSheet } from 'vuetify/components'
-import { mdiContentCopy, mdiCheckboxBlankOutline, mdiCheckboxMarked, mdiClose, mdiCrosshairsGps, mdiImageOutline, mdiLinkVariant, mdiLock, mdiMapMarkerOffOutline, mdiRefresh, mdiTune } from '@mdi/js'
+import { mdiContentCopy, mdiCheckboxBlankOutline, mdiCheckboxMarked, mdiClose, mdiCrosshairsGps, mdiGhost, mdiImageOutline, mdiLinkVariant, mdiLock, mdiMapMarkerOffOutline, mdiRefresh, mdiTune } from '@mdi/js'
 import CarteCanvas from '../components/CarteCanvas.vue'
 import CarteCase from '../components/CarteCase.vue'
 import DiplomatieDialog from '../components/DiplomatieDialog.vue'
 import CoterieSelect from '../components/CoterieSelect.vue'
 import TrajetPanel from '../components/TrajetPanel.vue'
 import { getCarte, getCarteLieux } from '../lib/api'
-import { CAT, CATEGORIES, COMMUNES, COULEUR_COTERIE, N_MIN, STATUTS, appliqueStatuts, VUE_DEPART, VUE_MAX, cle, couleurDe, diplomate, elementsCoterie, elementsLieux, filtre, lieuCommun, parCase, plat, trousDe } from '../lib/carte'
+import { CAT, CATEGORIES, COMMUNES, COULEUR_COTERIE, N_MIN, STATUTS, appliqueStatuts, VUE_DEPART, VUE_MAX, vuParLe, chercheDans, cle, couleurDe, diplomate, elementsCoterie, elementsLieux, filtre, lieuCommun, parCase, plat, trousDe } from '../lib/carte'
 import { COMMUNE, allMemberCoteries, loadGroups } from '../lib/coteries'
 import { copyText, notify } from '../lib/notify'
 import { prefs, read } from '../lib/prefs'
@@ -197,7 +204,7 @@ const reglages = { ...ORIGINE, ...(q.z === undefined ? gardes() : {
   ...(typeof q.t === 'string' ? { trajet: { de: q.t.includes('d'), tgv: q.t.includes('t'), budget: q.gg ?? '' } } : {}),
 }) }
 const n = ref(reglages.n)
-// Recherche : chaque saisie validée (Entrée, ou quelques secondes sans taper) devient un critère, une bulle
+// Filtre : chaque saisie validée (Entrée, ou quelques secondes sans taper) devient un critère, une bulle
 const recherche = ref('')
 const liste = ref(reglages.criteres.filter((c) => typeof c === 'string' && c.trim()))
 function ajouteCritere () {
@@ -295,13 +302,15 @@ const toutN = computed(() => n.value[0] <= N_MIN && n.value[1] >= 0)
 // La saisie en cours compte déjà, comme un critère de plus
 const criteres = computed(() => ({ n: n.value, criteres: [...liste.value, recherche.value], figees: new Set(figees.value), nivMin: nombre(nivMin.value, null), nivMax: nombre(nivMax.value, null), familles: familles.value }))
 const filtres = computed(() => tous.value.filter(filtre({ ...criteres.value, cats: new Set(cats.value) })))
-// Mon trõll reste sur la carte quels que soient les filtres, sans entrer pour autant dans les résultats de recherche
-// Toujours affichés, quels que soient les filtres : soi-même, et ce qui est au départ et à l'arrivée du trajet
+// Mon trõll reste sur la carte quels que soient les filtres, sans entrer pour autant dans les résultats du filtre
+// Toujours affichés, quels que soient les filtres : soi-même, ce qui est au départ et à l'arrivée du trajet, et l'élément qu'on a cherché
+const vise = computed(() => choix.value?.element || null)
 const affiches = computed(() => {
   const moi = elements.value.find((e) => e.genre === 'trolls' && e.id === session.user?.id)
   const et = trajet.value?.etapes
   const bouts = et?.length ? [et[0].de, et.at(-1).a] : []
-  const enPlus = [moi, ...tous.value.filter((e) => bouts.some((p) => p.x === e.x && p.y === e.y && p.n === e.n))]
+  const v = vise.value
+  const enPlus = [moi, v && tous.value.find((e) => e.genre === v.genre && e.id === v.id), ...tous.value.filter((e) => bouts.some((p) => p.x === e.x && p.y === e.y && p.n === e.n))]
   const deja = new Set(filtres.value)
   const ajout = [...new Set(enPlus)].filter((e) => e && !deja.has(e))
   return ajout.length ? [...filtres.value, ...ajout] : filtres.value
@@ -339,6 +348,7 @@ const surveilles = computed(() => {
   const loin = distance()
   return elements.value.map((e) => ({ e, l: diplo.value(e) })).filter((s) => s.l).sort((a, b) => STATUTS[a.l.statut].rang - STATUTS[b.l.statut].rang || loin(a.e) - loin(b.e))
 })
+const enVue = computed(() => surveilles.value.filter((s) => !s.e.fantome).length)
 const marques = computed(() => {
   const out = new Map()
   if (!surveilles.value.length) return out
@@ -347,7 +357,7 @@ const marques = computed(() => {
   return out
 })
 const diploOuverte = ref(false)
-// Fenêtre de liste : 'trouves' (recherche) ou 'diplo' (diplomatie en vue)
+// Fenêtre de liste : 'trouves' (filtre) ou 'diplo' (diplomatie en vue)
 const fenetre = ref(null)
 
 // Largeur du panneau sur grand écran : la poignée à sa droite se tire, la largeur est gardée
@@ -369,7 +379,7 @@ function choisitLigne (e) {
   fenetre.value = null; montre(e)
 }
 async function copieListe () {
-  const t = lignesListe.value.map(({ e }) => `${e.nom}${e.age ? ` [${e.age}]` : ''}${e.id ? ` (${e.id})` : ''} ${e.x}/${e.y}/${e.n}`).join('\n')
+  const t = lignesListe.value.map(({ e }) => `${e.nom}${e.age ? ` [${e.age}]` : ''}${e.id ? ` (${e.id})` : ''} ${e.x}/${e.y}/${e.n}${e.fantome ? ` plus visible, vu ${vuParLe(donnees.value.heure, e)}` : ''}`).join('\n')
   await copyText(t, fmt(lignesListe.value.length) + ' lignes copiées')
 }
 const lignesListe = computed(() => (fenetre.value === 'diplo' ? surveilles.value : fenetre.value === 'trouves' ? (trouves.value || []).map((e) => ({ e, l: null })) : []))
@@ -378,13 +388,13 @@ function ouvreDiplo (depart) { diploDepart.value = depart; diploOuverte.value = 
 
 // --- Trajet ---
 const trajetDe = ref(q.de || '')
-// Zones annotées (clic droit sur la carte) : venues d'un lien partagé, sinon aucune
-const zones = ref((() => { try { return JSON.parse(q.zn || '[]').filter((z) => z.length >= 5 && z.slice(0, 4).every(Number.isInteger)).map(([x0, y0, x1, y1, texte, couleur]) => ({ x0, y0, x1, y1, texte: String(texte || '').slice(0, 200), ...(/^#[0-9a-f]{6}$/i.test(couleur) ? { couleur } : {}) })) } catch { return [] } })())
+// Zones et flèches (clic droit, ou Shift + glisser sur la carte) : venues d'un lien partagé, sinon aucune
+const zones = ref((() => { try { return JSON.parse(q.zn || '[]').filter((z) => z.length >= 5 && z.slice(0, 4).every(Number.isInteger)).map(([x0, y0, x1, y1, texte, couleur, fleche]) => ({ x0, y0, x1, y1, texte: String(texte || '').slice(0, 200), ...(/^#[0-9a-f]{6}$/i.test(couleur) ? { couleur } : {}), ...(fleche ? { fleche: true } : {}) })) } catch { return [] } })())
 const trajetVers = ref(q.vers || '')
 const trajet = shallowRef(null)
 const blocTrajet = ref(null)
 // Tout ce que la coterie connaît compte, même caché par les filtres ; au-delà d'un jour, on ne sait plus si la case est occupée
-const leTerrain = () => terrain(elements.value.filter((e) => ['trolls', 'monstres'].includes(e.genre) && e.vu < 1440 && e.id !== session.user?.id),
+const leTerrain = () => terrain(elements.value.filter((e) => ['trolls', 'monstres'].includes(e.genre) && e.vu < 1440 && !e.fantome && e.id !== session.user?.id),
   tous.value.filter((e) => CAT[e.cat].danger), lieux.value.trous)
 function traceTrajet (t, cadre) {
   trajet.value = t
@@ -432,16 +442,17 @@ function approche () {
 }
 const choix = ref(null)
 // Recliquer sur la case (ou le tas) déjà choisie la désélectionne
-const choisir = (c) => { choix.value = choix.value && !choix.value.element && choix.value.x === c.x && choix.value.y === c.y && !!choix.value.cases === !!c.cases ? null : c }
+const choisir = (c) => { resultats.value = null; choix.value = choix.value && !choix.value.element && choix.value.x === c.x && choix.value.y === c.y && !!choix.value.cases === !!c.cases ? null : c }
 const fond = computed(() => (n.value[0] === n.value[1] ? n.value[0] : donnees.value?.moi?.n ?? 0)) // profondeur proposée pour une case vide
 const detail = computed(() => {
   const c = choix.value
+  if (c.recherche) return { diplo: diplo.value, heure: donnees.value?.heure || '', coterieId: coterieId.value, choix: c, els: c.els }
   if (c.cases) {
     const cles = new Set(c.cases)
-    return { diplo: diplo.value, admin: !!donnees.value?.admin, coterieId: coterieId.value, choix: c, els: affiches.value.filter((e) => !CAT[e.cat].danger && cles.has(cle(e.x, e.y))) }
+    return { diplo: diplo.value, admin: !!donnees.value?.admin, heure: donnees.value?.heure || '', coterieId: coterieId.value, choix: c, els: affiches.value.filter((e) => !CAT[e.cat].danger && cles.has(cle(e.x, e.y))) }
   }
   const k = cle(c.x, c.y)
-  return { diplo: diplo.value, admin: !!donnees.value?.admin, coterieId: coterieId.value, choix: choix.value, els: cases.value.get(k)?.els || [], trous: (cats.value.includes('danger') && trous.value.get(k)) || null, fond: fond.value }
+  return { diplo: diplo.value, admin: !!donnees.value?.admin, heure: donnees.value?.heure || '', coterieId: coterieId.value, choix: choix.value, retour: !!resultats.value && !!c.element, els: cases.value.get(k)?.els || [], trous: (cats.value.includes('danger') && trous.value.get(k)) || null, fond: fond.value }
 })
 function effaceRecherche () { recherche.value = ''; liste.value = []; nivMin.value = ''; nivMax.value = ''; familles.value = [] }
 
@@ -460,8 +471,28 @@ function saisit (e) {
   carte.addEventListener('pointermove', bouge)
   carte.addEventListener('lostpointercapture', () => carte.removeEventListener('pointermove', bouge), { once: true })
 }
-function montre (e) {
+// --- Recherche --- tout ce qui est connu, même hors filtre : un seul élément, on y va ; plusieurs, la liste dans la fenêtre de case
+const cible = ref('')
+const resultats = shallowRef(null)
+function cherche () {
+  const texte = cible.value.trim()
+  if (!texte) return
+  const loin = distance()
+  const l = chercheDans(tous.value, texte).sort((a, b) => loin(a) - loin(b))
+  resultats.value = null
+  if (l.length === 1) return va(l[0])
   tiroir.value = false
+  choix.value = resultats.value = { recherche: texte, cases: [], total: l.length, els: l.slice(0, LISTE_MAX) }
+}
+/** Choisit la case d'un élément sans toucher aux filtres ; la carte ne bouge que si la case n'est pas sous les yeux */
+async function va (e) {
+  tiroir.value = false
+  choix.value = { x: e.x, y: e.y, element: e }
+  await nextTick()
+  if (!canvas.value.voit(e.x, e.y, toile.value.querySelector('.detail')?.getBoundingClientRect())) vue.value = { ...vue.value, x: e.x, y: e.y }
+}
+function montre (e) {
+  tiroir.value = false; resultats.value = null
   if (!affiches.value.includes(e)) { // caché par les filtres : on les enlève pour le montrer
     effaceRecherche(); n.value = [N_MIN, 0]
     if (!cats.value.includes(e.cat)) cats.value = [...cats.value, e.cat]
@@ -540,7 +571,7 @@ function adresse () {
   return { path: route.path, query: o }
 }
 // Les zones ne vont pas dans l'adresse affichée (un rechargement les efface), seulement dans le lien copié
-const lien = () => { const a = adresse(); if (zones.value.length) a.query.zn = JSON.stringify(zones.value.map((z) => [z.x0, z.y0, z.x1, z.y1, z.texte, ...(z.couleur ? [z.couleur] : [])])); return location.origin + router.resolve(a).href }
+const lien = () => { const a = adresse(); if (zones.value.length) a.query.zn = JSON.stringify(zones.value.map((z) => [z.x0, z.y0, z.x1, z.y1, z.texte, ...(z.couleur || z.fleche ? [z.couleur || ''] : []), ...(z.fleche ? [1] : [])])); return location.origin + router.resolve(a).href }
 let attente = null
 watch([vue, n, liste, figees, jours, nivMin, nivMax, familles, cats, trajetOpts, trajetDe, trajetVers], () => {
   clearTimeout(attente)

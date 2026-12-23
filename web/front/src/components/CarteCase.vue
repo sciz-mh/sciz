@@ -5,11 +5,14 @@
       <div class="d-flex align-center ga-1">
         <v-btn v-if="element" icon variant="text" size="x-small" aria-label="Retour à la case" @click="element = null"><v-icon :icon="mdiArrowLeft" /></v-btn>
         <TrollAvatar v-if="element && fiche?.blason" :src="fiche.blason" :name="element.nom" :seed="element.id" :size="32" rounded="md" fit="contain" />
-        <div class="titre flex-grow-1">{{ element ? fiche?.titre || element.nom : choix.cases ? `${els.length} éléments` : `Case ${choix.x} / ${choix.y}` }}</div>
+        <div class="titre flex-grow-1">{{ element ? fiche?.titre || element.nom : choix.recherche ? `${choix.total || 'Aucun'} résultat${choix.total > 1 ? 's' : ''} : ${choix.recherche}` : choix.cases ? `${els.length} éléments` : `Case ${choix.x} / ${choix.y}` }}</div>
         <v-btn icon variant="text" size="x-small" aria-label="Fermer" @click="$emit('fermer')"><v-icon :icon="mdiClose" /></v-btn>
       </div>
-      <div v-if="element" class="sous">{{ element.x }} / {{ element.y }} / {{ element.n }}<template v-if="element.genre !== 'lieux' && element.genre !== 'pieges'">, vu {{ depuis(element) }}</template></div>
-      <div class="boutons">
+      <div v-if="element" class="sous">{{ element.x }} / {{ element.y }} / {{ element.n }}<template v-if="element.genre !== 'lieux' && element.genre !== 'pieges'">, vu {{ fiche?.vu ? `le ${formatDateTime(fiche.vu.quand + 'Z')}${fiche.vu.par ? ' par ' + fiche.vu.par : ''}` : depuis(element) }}</template></div>
+      <div v-if="element?.fantome" class="fantome"><v-icon :icon="mdiGhost" size="15" /> Plus visible : une vue plus récente ne le montre plus ici. Il est parti, ou caché.</div>
+      <div v-if="choix.recherche && !element" class="sous">{{ !choix.total ? 'Rien de ce nom ou de ce numéro parmi ce qui est connu sur la période choisie.' : choix.total > els.length ? `Les ${els.length} plus proches. Cliquez pour y aller.` : 'Cliquez pour y aller.' }}</div>
+      <div v-else class="boutons">
+        <v-btn v-if="retour" size="x-small" variant="tonal" @click="$emit('resultats')">Résultats</v-btn>
         <v-btn v-if="!element && choix.cases" size="x-small" variant="tonal" @click="$emit('zoom')">Zoomer ici</v-btn>
         <template v-else>
         <label v-if="!element" class="sous">N <input v-model.number="n" type="number" min="-125" max="0" class="champ-n" aria-label="Profondeur pour le trajet"></label>
@@ -26,12 +29,12 @@
 
     <!-- Contenu de la case, de la surface vers le fond -->
     <div v-if="!element" class="corps">
-      <div v-if="dangers" class="danger"><v-icon :icon="mdiAlert" size="14" /> Case dangereuse : {{ dangers }}</div>
-      <div v-if="!els.length && !trous" class="sous">Rien de connu ici avec les filtres choisis.</div>
+      <div v-if="dangers && !choix.recherche" class="danger"><v-icon :icon="mdiAlert" size="14" /> Case dangereuse : {{ dangers }}</div>
+      <div v-if="!els.length && !trous && !choix.recherche" class="sous">Rien de connu ici avec les filtres choisis.</div>
       <details v-for="sec in sections" :key="sec.key" class="section" :open="!replies.has(sec.key)" @toggle="replies[$event.target.open ? 'delete' : 'add'](sec.key)">
         <summary>{{ sec.label }} <span class="sous">{{ sec.els.length }}</span></summary>
-        <button v-for="e in sec.els" :key="e.genre + e.id" type="button" class="element" @click="element = e">
-          <span class="pastille" :style="{ background: couleurDe(e) }" :title="CAT[e.cat].un" />
+        <button v-for="e in sec.els" :key="e.genre + e.id" type="button" class="element" @click="choix.recherche ? $emit('montrer', e) : element = e">
+          <v-icon v-if="e.fantome" :icon="mdiGhost" size="14" :color="couleurDe(e)" class="spectre" title="Plus visible" /><span v-else class="pastille" :style="{ background: couleurDe(e) }" :title="CAT[e.cat].un" />
           <span class="min-w-0 flex-grow-1">
             <b>{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template><template v-if="e.tag"> {{ e.tag }}</template></b><b v-if="diplo(e)" :style="{ color: STATUTS[diplo(e).statut].color }"> {{ STATUTS[diplo(e).statut].label }}</b>
             <span class="sous"> {{ sous(e) }}</span>
@@ -71,9 +74,9 @@ const replies = reactive(new Set())
 
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { mdiAlert, mdiArrowLeft, mdiClose } from '@mdi/js'
+import { mdiAlert, mdiArrowLeft, mdiClose, mdiGhost } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
-import { CAT, STATUTS, anciennete, couleurDe, niveau, resume } from '../lib/carte'
+import { CAT, STATUTS, anciennete, couleurDe, niveau, resume, vuParLe } from '../lib/carte'
 import { getCarteFiche, getEvents } from '../lib/api'
 import { COMMUNE } from '../lib/coteries'
 import { normalizeEvent } from '../lib/events'
@@ -86,14 +89,16 @@ const props = defineProps({
   trous: { type: Number, default: null }, // fond du puits de météorite de la case
   diplo: { type: Function, required: true }, // élément -> ligne de diplomatie ou null
   admin: Boolean,
+  heure: { type: String, required: true }, // du chargement de la carte
+  retour: Boolean, // on vient d'une liste de résultats
   fond: { type: Number, default: 0 }, // profondeur proposée pour un trajet depuis une case vide
 })
-defineEmits(['fermer', 'marquer', 'trajet', 'zoom', 'aller'])
+defineEmits(['fermer', 'marquer', 'trajet', 'zoom', 'aller', 'montrer', 'resultats'])
 // « Destination » et « Origine » d'un portail : on va voir l'autre bout
 const position = (k, v) => { const m = (k === 'Destination' || k === 'Origine') && v.match(/^(-?\d+) \/ (-?\d+) \/ (-?\d+)$/); return m ? { x: +m[1], y: +m[2], n: +m[3] } : null }
 
 const commune = computed(() => props.coterieId === COMMUNE.id)
-const depuis = (e) => (commune.value && e.vu < 1440 ? 'il y a moins de 24 h' : anciennete(e.vu)) // la carte communautaire ne dit que le jour
+const depuis = (e) => (commune.value && e.vu < 1440 ? 'il y a moins de 24 h' : commune.value ? anciennete(e.vu) : vuParLe(props.heure, e)) // la carte communautaire ne dit que le jour
 const element = ref(null)
 const n = ref(props.fond)
 const fiche = ref(null)
@@ -111,12 +116,12 @@ const marquables = computed(() => {
   return []
 })
 // Tas : d'abord la diplomatie, puis par catégorie
-const tries = computed(() => props.choix.cases
+const tries = computed(() => props.choix.recherche ? props.els : props.choix.cases // résultats : déjà du plus proche au plus loin
   ? props.els.map((e) => [e, props.diplo(e) ? STATUTS[props.diplo(e).statut].rang : 99]).sort(([a, p], [b, q]) => p - q || CAT[a.cat].rang - CAT[b.cat].rang || b.n - a.n).map(([e]) => e)
   : [...props.els].sort((a, b) => b.n - a.n || CAT[a.cat].rang - CAT[b.cat].rang))
 const sections = computed(() => SECTIONS.map(([key, label]) => ({ key, label, els: tries.value.filter((e) => (e.genre === 'pieges' ? 'lieux' : e.genre) === key) })).filter((sec) => sec.els.length))
 const dangers = computed(() => [resume(props.els.filter((e) => CAT[e.cat].danger)), props.trous && `trou de météorite (jusqu'à N ${props.trous})`].filter(Boolean).join(', '))
-const sous = (e) => [e.genre === 'trolls' ? (e.membre ? 'membre de la coterie' : 'trõll') : '', e.race, niveau(e), e.guilde, e.vu || (commune.value && e.genre === 'monstres') ? depuis(e) : ''].filter(Boolean).join(', ')
+const sous = (e) => [e.fantome ? 'plus visible, vu ici ' + depuis(e) : '', e.genre === 'trolls' ? (e.membre ? 'membre de la coterie' : 'trõll') : '', e.race, niveau(e), e.guilde, !e.fantome && !['lieux', 'pieges'].includes(e.genre) ? 'vu ' + depuis(e) : ''].filter(Boolean).join(', ')
 
 watch(element, async (e) => {
   fiche.value = null; events.value = []; erreur.value = ''
@@ -150,6 +155,8 @@ watch(element, async (e) => {
 .champ-n { width: 50px; height: 20px; padding: 0 2px 0 5px; color: inherit; background: transparent; border: thin solid rgba(var(--v-border-color), 0.4); border-radius: 5px; }
 .danger { margin-bottom: 3px; font-weight: 600; color: rgb(var(--v-theme-error)); }
 .diplo { margin-bottom: 4px; padding: 2px 6px; border-left: 3px solid; border-radius: 3px; background: rgba(var(--v-theme-on-surface), 0.05); overflow-wrap: anywhere; }
+.fantome { margin-top: 3px; font-size: 0.74rem; font-weight: 600; }
+.spectre { flex: none; align-self: center; margin-inline: -3px; }
 .min-w-0 { min-width: 0; }
 .lignes { margin: 0; display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: dense; column-gap: 14px; font-size: 0.78rem; }
 .lignes > div { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; border-bottom: thin solid rgba(var(--v-border-color), var(--v-border-opacity)); }

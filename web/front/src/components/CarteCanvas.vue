@@ -9,18 +9,18 @@
     <div v-if="survol" class="bulle" :style="{ left: survol.px + 'px', top: survol.py + 'px', transform: survol.haut ? 'translateY(-100%)' : undefined }">
       <b>{{ survol.titre }}</b><div v-if="survol.trous">Trou de météorite (jusqu'à N {{ survol.trous }})</div>
       <template v-for="[k, l] in survol.groupes" :key="k">
-        <div class="cat"><span class="rond" :style="{ background: CAT[k].color }" />{{ CAT[k].des[0].toUpperCase() + CAT[k].des.slice(1) }}</div>
-        <div v-for="e in l" :key="e.genre + e.id" class="el">{{ ligne(e) }}, <span class="pos">{{ survol.tas ? `${e.x} / ${e.y} / ${e.n}` : `N ${e.n}` }}</span></div>
+        <div class="cat"><v-icon v-if="k.endsWith(FANTOME)" :icon="mdiGhost" size="13" :color="CAT[k].color" class="mr-1" /><span v-else class="rond" :style="{ background: CAT[k].color }" />{{ CAT[k].des[0].toUpperCase() + CAT[k].des.slice(1) }}</div>
+        <div v-for="e in l" :key="e.genre + e.id" class="el">{{ ligne(e) }}, <span class="pos">{{ survol.tas ? `${e.x} / ${e.y} / ${e.n}` : `N ${e.n}` }}</span><template v-if="heure && !SANS_DATE.has(e.genre)">, vu {{ vuParLe(heure, e) }}</template></div>
       </template>
       <div v-if="survol.reste" class="cat">et {{ survol.reste }} de plus</div>
     </div>
-    <!-- Texte d'une zone (clic droit glissé pour tracer, clic droit sur une zone pour la reprendre) -->
+    <!-- Texte d'une zone (clic droit glissé) ou d'une flèche (Shift + glisser) ; clic droit dessus pour la reprendre -->
     <form v-if="edition" class="note-zone" :style="{ left: edition.px + 'px', top: edition.py + 'px' }" @submit.prevent="valideZone" @keydown.esc.prevent="fermeZone(true)">
-      <input ref="saisieZone" v-model="edition.texte" maxlength="200" placeholder="Texte de la zone (facultatif)" aria-label="Texte de la zone">
+      <input ref="saisieZone" v-model="edition.texte" maxlength="200" placeholder="Texte (facultatif)" aria-label="Texte de l'annotation">
       <v-btn type="submit" size="x-small" variant="flat" color="primary">OK</v-btn>
       <v-btn size="x-small" variant="text" color="error" @click="retireZone">Retirer</v-btn>
     </form>
-    <div class="astuce" aria-hidden="true">Clic droit : annoter la carte | double clic droit : couleur</div>
+    <div class="astuce" aria-hidden="true">Double clic : trajet | clic droit : zone | Shift + glisser : flèche | double clic droit : couleur</div>
     <div class="zoom">
       <v-btn icon size="small" elevation="2" aria-label="Zoomer" @click="zoome(1.5)"><v-icon :icon="mdiPlus" /></v-btn>
       <v-btn icon size="small" elevation="2" aria-label="Dézoomer" @click="zoome(1 / 1.5)"><v-icon :icon="mdiMinus" /></v-btn>
@@ -32,8 +32,8 @@
 // Dessin de la carte. La vue : { x, y } au centre, { z } cases visibles dans la plus petite dimension.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useTheme } from 'vuetify'
-import { mdiMinus, mdiPlus } from '@mdi/js'
-import { CAT, CATEGORIES, STATUTS, VUE_MAX, amas, cle, groupes, niveau } from '../lib/carte'
+import { mdiGhost, mdiMinus, mdiPlus } from '@mdi/js'
+import { CAT, CATEGORIES, FANTOME, STATUTS, VUE_MAX, amas, cle, groupes, niveau, vuParLe } from '../lib/carte'
 import { image } from '../lib/images'
 
 const vue = defineModel('vue', { type: Object, required: true })
@@ -41,13 +41,14 @@ const props = defineProps({
   cases: { type: Map, required: true },
   trous: { type: Map, required: true },
   moi: { type: Object, default: null },
+  heure: { type: String, default: null }, // du chargement ; absente sur la carte communautaire, qui ne dit que le jour
   trajet: { type: Object, default: null }, // { etapes } de lib/trajet.js
   marques: { type: Map, required: true }, // clé de case -> statut de diplomatie
   choix: { type: Object, default: null }, // case { x, y } ou tas { x, y, cases } sélectionné
   liens: { type: Array, default: () => [] }, // [[x, y, n, xd, yd, nd]] : portails de la case choisie et leur sortie
 })
 const emit = defineEmits(['choisir', 'double'])
-// Zones annotées : [{ x0, y0, x1, y1, texte, couleur? }], cases incluses
+// Annotations : [{ x0, y0, x1, y1, texte, couleur?, fleche? }]. Zone : cases incluses. Flèche : de la case 0 à la case 1
 const zones = defineModel('zones', { type: Array, default: () => [] })
 const ZONE = '#7b3fe4'
 const TEINTES = [ZONE, '#e4572e', '#1b998b', '#2e86de', '#d89a00', '#c2185b', '#5c8001', '#8d6e63', '#00838f', '#f06292']
@@ -59,7 +60,9 @@ function autreTeinte (actuelle) {
   return choix[Math.floor(Math.random() * choix.length)]
 }
 
+const SANS_DATE = new Set(['lieux', 'pieges'])
 const REGLE = 22
+const FORME_FANTOME = new Path2D(mdiGhost)
 const TRAJET = '#1565d8'
 const PORTAIL = '#8e5bb5' // le violet des icônes de portail
 const Z_MIN = 8
@@ -117,7 +120,7 @@ let depart = null
 let premier = null // premier clic d'un éventuel double clic
 const pos = (e) => { const r = toile.value.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] }
 // --- Zones : clic droit glissé pour tracer, clic droit sur une zone pour changer son texte ou la retirer ---
-let trace = null // { id, a, b } en cases, pendant le tracé
+let trace = null // { id, a, b, fleche } en cases, pendant le tracé
 let droitPremier = null // premier clic droit sur une zone : un second, vite, change sa couleur
 let redim = null // { id, i, z, cotes } : bord de la zone ouverte tiré à la souris
 const edition = ref(null) // { i, texte, nouvelle, px, py }
@@ -125,10 +128,23 @@ const saisieZone = ref(null)
 const caseSous = (p) => { const { x, y } = ici(...p); return { x: Math.round(x), y: Math.round(y) } }
 const zoneDe = (a, b) => ({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) })
 const pixelsDe = (z) => [(z.x0 - vue.value.x - 0.5) * pas() + taille.value.w / 2, (vue.value.y - z.y1 - 0.5) * pas() + taille.value.h / 2]
+const cadreDe = (z) => (z.fleche ? zoneDe({ x: z.x0, y: z.y0 }, { x: z.x1, y: z.y1 }) : z)
+const centreDe = (x, y) => [(x - vue.value.x) * pas() + taille.value.w / 2, (vue.value.y - y) * pas() + taille.value.h / 2]
+/** Annotation sous un point : les flèches d'abord (à 8 pixels près), dessinées par-dessus les zones */
+function annotationSous (p) {
+  const f = zones.value.findLastIndex((z) => {
+    if (!z.fleche) return false
+    const [ax, ay] = centreDe(z.x0, z.y0); const [bx, by] = centreDe(z.x1, z.y1)
+    const k = borne(((p[0] - ax) * (bx - ax) + (p[1] - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1), 0, 1)
+    return Math.hypot(p[0] - ax - k * (bx - ax), p[1] - ay - k * (by - ay)) <= 8
+  })
+  const { x, y } = caseSous(p)
+  return f >= 0 ? f : zones.value.findLastIndex((z) => !z.fleche && x >= z.x0 && x <= z.x1 && y >= z.y0 && y <= z.y1)
+}
 // La zone est passée telle quelle : un modèle du parent ne se met à jour qu'au rendu suivant
 function ouvreZone (i, nouvelle, zone = zones.value[i]) {
   if (!zone) { edition.value = null; return }
-  const [px, py] = pixelsDe(zone)
+  const [px, py] = pixelsDe(cadreDe(zone))
   edition.value = { i, texte: edition.value?.i === i ? edition.value.texte : zone.texte || '', nouvelle, px: borne(px, 4, taille.value.w - 300), py: borne(py - 36, 4, taille.value.h - 40) }
   nextTick(() => saisieZone.value?.focus())
 }
@@ -139,17 +155,21 @@ function valideZone () {
 }
 function fermeZone (annule) { if (annule && edition.value?.nouvelle) retireZone(); else edition.value = null }
 function retireZone () { const { i } = edition.value; zones.value = zones.value.filter((_, j) => j !== i); edition.value = null }
-// Bords de la zone ouverte sous ce point (à 7 pixels près) : { g, d, h, b }, ou null
+// Bords de la zone ouverte sous ce point (à 7 pixels près) : { g, d, h, b }, ou null. Flèche : son bout, { bout: 0 ou 1 }
 function bordsSous (p) {
   const z = edition.value && zones.value[edition.value.i]
   if (!z) return null
+  if (z.fleche) {
+    const bout = [1, 0].find((k) => Math.hypot(...centreDe(z['x' + k], z['y' + k]).map((v, i) => v - p[i])) <= 9)
+    return bout === undefined ? null : { bout }
+  }
   const [gx, hy] = pixelsDe(z); const dx = gx + (z.x1 - z.x0 + 1) * pas(); const by = hy + (z.y1 - z.y0 + 1) * pas()
   if (p[0] < gx - 7 || p[0] > dx + 7 || p[1] < hy - 7 || p[1] > by + 7) return null
   const c = { g: Math.abs(p[0] - gx) <= 7, d: Math.abs(p[0] - dx) <= 7, h: Math.abs(p[1] - hy) <= 7, b: Math.abs(p[1] - by) <= 7 }
   return c.g || c.d || c.h || c.b ? c : null
 }
 const CURSEURS = { g: 'ew-resize', d: 'ew-resize', h: 'ns-resize', b: 'ns-resize', gh: 'nwse-resize', db: 'nwse-resize', dh: 'nesw-resize', gb: 'nesw-resize' }
-const curseurDe = (c) => (c ? CURSEURS[(c.g ? 'g' : c.d ? 'd' : '') + (c.h ? 'h' : c.b ? 'b' : '')] : '')
+const curseurDe = (c) => (c?.bout !== undefined ? 'move' : c ? CURSEURS[(c.g ? 'g' : c.d ? 'd' : '') + (c.h ? 'h' : c.b ? 'b' : '')] : '')
 function appuie (e) {
   const cotes = e.button === 0 && bordsSous(pos(e))
   if (cotes) {
@@ -157,9 +177,10 @@ function appuie (e) {
     redim = { id: e.pointerId, i: edition.value.i, z: { ...zones.value[edition.value.i] }, cotes }
     return
   }
-  if (e.button === 2) {
+  if (e.button === 2 || (e.button === 0 && e.shiftKey)) {
     toile.value.setPointerCapture(e.pointerId)
-    trace = { id: e.pointerId, p: pos(e), a: caseSous(pos(e)), b: caseSous(pos(e)), glisse: false }
+    trace = { id: e.pointerId, p: pos(e), a: caseSous(pos(e)), b: caseSous(pos(e)), glisse: false, fleche: e.button === 0 }
+    survol.value = null
     return
   }
   if (e.button > 0) return
@@ -175,6 +196,7 @@ function bouge (e) {
   }
   if (redim?.id === e.pointerId) {
     const { x, y } = caseSous(p); const z = { ...redim.z }; const c = redim.cotes
+    if (c.bout !== undefined) { z['x' + c.bout] = x; z['y' + c.bout] = y }
     if (c.g) z.x0 = Math.min(x, z.x1)
     if (c.d) z.x1 = Math.max(x, z.x0)
     if (c.h) z.y1 = Math.max(y, z.y0)
@@ -204,9 +226,10 @@ function relache (e) {
   if (redim?.id === e.pointerId) { redim = null; return nextTick(() => saisieZone.value?.focus()) }
   if (trace?.id === e.pointerId) {
     const t = trace; trace = null
-    // Clic droit sans glisser sur une zone : simple, l'ouvrir (texte, retrait, redimensionnement) ; double, changer sa couleur.
+    if (t.fleche && t.a.x === t.b.x && t.a.y === t.b.y) return dessine() // pas de flèche dans une seule case
+    // Clic droit sans glisser sur une zone ou une flèche : simple, l'ouvrir (texte, retrait, redimensionnement) ; double, changer sa couleur.
     // Ailleurs, ou en glissant : nouvelle zone (une seule case si on n'a pas glissé)
-    const sur = t.glisse ? -1 : zones.value.findLastIndex((z) => t.a.x >= z.x0 && t.a.x <= z.x1 && t.a.y >= z.y0 && t.a.y <= z.y1)
+    const sur = t.glisse || t.fleche ? -1 : annotationSous(t.p)
     if (sur >= 0) {
       if (droitPremier?.i === sur) {
         clearTimeout(droitPremier.minuteur); droitPremier = null
@@ -217,7 +240,7 @@ function relache (e) {
       droitPremier = { i: sur, minuteur: setTimeout(() => { droitPremier = null; ouvreZone(sur, false) }, DOUBLE) }
       return
     }
-    const z = { ...zoneDe(t.a, t.b), texte: '', couleur: autreTeinte() }
+    const z = { ...(t.fleche ? { x0: t.a.x, y0: t.a.y, x1: t.b.x, y1: t.b.y, fleche: true } : zoneDe(t.a, t.b)), texte: '', couleur: autreTeinte() }
     const i = zones.value.length
     zones.value = [...zones.value, z]
     return ouvreZone(i, true, z)
@@ -337,26 +360,40 @@ function peint () {
   for (const v of visibles) if (v.danger === 'pieges' || (v.danger && !props.trous.has(cle(v.x, v.y)))) hachure(g, X(v.x), Y(v.y), t, v.danger)
 
   g.textAlign = 'center'; g.textBaseline = 'middle'
+  // Fantôme de la couleur de sa catégorie, dans un rond pointillé
+  const fantome = (c, cx, cy, m, rond) => {
+    g.strokeStyle = CAT[c].color
+    if (rond) { g.lineWidth = Math.max(1.2, rond / 14); g.setLineDash([3, 2.5]); g.beginPath(); g.arc(cx, cy, rond, 0, 7); g.stroke(); g.setLineDash([]) }
+    g.save()
+    g.translate(cx - m / 2, cy - m / 2); g.scale(m / 24, m / 24)
+    g.fillStyle = CAT[c].color; g.fill(FORME_FANTOME)
+    g.restore()
+  }
   // Pastille d'un groupe d'éléments, dans un carré de s pixels ; son nombre va dans le coin d'un carré de b pixels
   const pastille = (c, els, cx, cy, s, b = s) => {
     const alpha = opacite(els.reduce((m, e) => Math.min(m, e.vu ?? 0), Infinity))
     const ic = (c === 'portails' || c === 'portailsCoterie') && els.every(entree) ? icones.entree : icones[c]
     g.fillStyle = CAT[c].color
-    if (s < 12 || !icone(ic, cx, cy, s * 0.72, () => {
+    if (c.endsWith(FANTOME)) {
+      g.globalAlpha = alpha
+      if (s < 12) { g.strokeStyle = CAT[c].color; g.lineWidth = 1.2; g.beginPath(); g.arc(cx, cy, Math.max(1.6, s * 0.36), 0, 7); g.stroke() } else fantome(c, cx, cy, s * 0.66, s * 0.46)
+      if (els.length > 1 && b >= 18) nombre(c, els.length, cx, cy, s, b)
+    } else if (s < 12 || !icone(ic, cx, cy, s * 0.72, () => {
       g.globalAlpha = (c === 'membres' || c.endsWith('Coterie') ? 0.5 : 0.22) * alpha
       g.beginPath(); g.arc(cx, cy, s * 0.46, 0, 7); g.fill()
       g.globalAlpha = alpha
     })) {
       g.globalAlpha = alpha
       g.beginPath(); g.arc(cx, cy, Math.max(1.6, s * (els.length > 1 ? 0.46 : 0.36)), 0, 7); g.fill()
-    } else if (els.length > 1 && b >= 18) {
-      const f = Math.max(9, Math.min(13, s * 0.36))
-      g.font = `700 ${f}px 'Inter Variable', sans-serif`
-      const l = g.measureText(els.length).width + 6
-      g.fillStyle = CAT[c].color; g.beginPath(); g.roundRect(cx + b / 2 - l - 1, cy + b / 2 - f - 3, l, f + 3, 4); g.fill()
-      g.fillStyle = '#fff'; g.fillText(els.length, cx + b / 2 - l / 2 - 1, cy + b / 2 - f / 2 - 1)
-    }
+    } else if (els.length > 1 && b >= 18) nombre(c, els.length, cx, cy, s, b)
     g.globalAlpha = 1
+  }
+  const nombre = (c, combien, cx, cy, s, b) => {
+    const f = Math.max(9, Math.min(13, s * 0.36))
+    g.font = `700 ${f}px 'Inter Variable', sans-serif`
+    const l = g.measureText(combien).width + 6
+    g.fillStyle = CAT[c].color; g.beginPath(); g.roundRect(cx + b / 2 - l - 1, cy + b / 2 - f - 3, l, f + 3, 4); g.fill()
+    g.fillStyle = '#fff'; g.fillText(combien, cx + b / 2 - l / 2 - 1, cy + b / 2 - f / 2 - 1)
   }
   const icone = (ic, cx, cy, m, avant) => {
     if (!ic?.complete || !ic.naturalWidth) return false
@@ -393,7 +430,10 @@ function peint () {
       g.strokeStyle = CAT[c].color; g.beginPath(); g.arc(cx, cy, a.r - trait / 2, angle, fin); g.stroke()
       angle = fin
     }
-    const avecIcone = a.r >= 16 && icone(icones[[...a.gr].sort((p, q) => q[1].length - p[1].length)[0][0]], cx, cy - a.r * 0.27, 14)
+    const premierGenre = [...a.gr].sort((p, q) => q[1].length - p[1].length)[0][0]
+    const spectre = premierGenre.endsWith(FANTOME)
+    const avecIcone = a.r >= 16 && (spectre || icone(icones[premierGenre], cx, cy - a.r * 0.27, 14))
+    if (avecIcone && spectre) fantome(premierGenre, cx, cy - a.r * 0.27, 14)
     const f = avecIcone ? Math.max(10, a.r * 0.46) : Math.max(10, a.r * 0.78)
     g.font = `700 ${f}px 'Inter Variable', sans-serif`
     g.fillStyle = encre; g.fillText(total, cx, avecIcone ? cy + a.r * 0.36 : cy + 0.5)
@@ -451,9 +491,33 @@ function peint () {
     })
   }
 
-  // Zones annotées, et celle en cours de tracé
+  // Annotations, et celle en cours de tracé : les flèches par-dessus les zones
+  const fleche = (z) => {
+    const [ax, ay] = centreDe(z.x0, z.y0); const [bx, by] = centreDe(z.x1, z.y1)
+    const a = Math.atan2(by - ay, bx - ax); const r = 13; const teinte = z.couleur || ZONE
+    const pointe = () => { g.beginPath(); g.moveTo(bx, by); g.lineTo(bx - Math.cos(a - 0.45) * r, by - Math.sin(a - 0.45) * r); g.lineTo(bx - Math.cos(a + 0.45) * r, by - Math.sin(a + 0.45) * r); g.closePath() }
+    g.globalAlpha = 1; g.lineCap = 'round'
+    for (const [c, l] of [[coul.surface, 7], [teinte, 3.5]]) {
+      g.strokeStyle = g.fillStyle = c; g.lineWidth = l
+      g.setLineDash(z.texte === undefined && c === teinte ? [8, 7] : [])
+      g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx - Math.cos(a) * r * 0.7, by - Math.sin(a) * r * 0.7); g.stroke(); g.setLineDash([])
+      pointe(); if (c !== teinte) { g.lineWidth = 4; g.stroke() } g.fill()
+    }
+    if (z.texte) {
+      g.textAlign = 'center'; g.textBaseline = 'middle'
+      const mx = (ax + bx) / 2; const my = (ay + by) / 2
+      g.strokeStyle = coul.surface; g.lineWidth = 5; g.strokeText(z.texte, mx, my); g.fillStyle = teinte; g.fillText(z.texte, mx, my)
+      g.textAlign = 'left'; g.textBaseline = 'top'
+    }
+    if (edition.value && z === zones.value[edition.value.i]) { // poignées : les bouts se tirent
+      g.fillStyle = coul.surface; g.strokeStyle = teinte; g.lineWidth = 2
+      for (const [hx, hy] of [[ax, ay], [bx, by]]) { g.fillRect(hx - 4, hy - 4, 8, 8); g.strokeRect(hx - 4, hy - 4, 8, 8) }
+    }
+  }
+  const enCours = trace && (trace.fleche ? { x0: trace.a.x, y0: trace.a.y, x1: trace.b.x, y1: trace.b.y, fleche: true } : zoneDe(trace.a, trace.b))
   g.save(); g.textAlign = 'left'; g.textBaseline = 'top'; g.font = "700 12px 'Inter Variable', sans-serif"; g.lineJoin = 'round'
-  for (const z of [...zones.value, ...(trace ? [zoneDe(trace.a, trace.b)] : [])]) {
+  const annotations = [...zones.value, ...(enCours && (!trace.fleche || trace.a.x !== trace.b.x || trace.a.y !== trace.b.y) ? [enCours] : [])]
+  for (const z of annotations.filter((z) => !z.fleche)) {
     const zx = X(z.x0); const zy = Y(z.y1); const zw = (z.x1 - z.x0 + 1) * t; const zh = (z.y1 - z.y0 + 1) * t
     const teinte = z.couleur || ZONE
     g.globalAlpha = 0.12; g.fillStyle = teinte; g.fillRect(zx, zy, zw, zh)
@@ -464,6 +528,7 @@ function peint () {
       for (const [hx, hy] of [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [1, 0.5], [0, 1], [0.5, 1], [1, 1]]) { g.fillRect(zx + hx * zw - 4, zy + hy * zh - 4, 8, 8); g.strokeRect(zx + hx * zw - 4, zy + hy * zh - 4, 8, 8) }
     }
   }
+  annotations.filter((z) => z.fleche).forEach(fleche)
   g.restore()
 
   // Sur un tas, on entoure le tas entier
@@ -501,7 +566,14 @@ function png (legende) {
   g.fillText(legende, 10, taille.value.h + 14, taille.value.w - 20)
   return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('image vide'))), 'image/png'))
 }
-defineExpose({ png })
+/** La case est-elle sous les yeux ? Pas hors du cadre, ni dans la colonne que couvre la fenêtre de case (`fenetre`, son cadre à l'écran) */
+function voit (x, y, fenetre) {
+  const [px, py] = centreDe(x, y)
+  const b = boite.value.getBoundingClientRect()
+  return px > REGLE + 10 && px < taille.value.w && py > REGLE && py < taille.value.h &&
+    !(fenetre && b.left + px >= fenetre.left && b.left + px <= fenetre.right && b.top + py >= fenetre.top)
+}
+defineExpose({ png, voit })
 
 let observe = null
 onMounted(() => {

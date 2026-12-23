@@ -25,7 +25,10 @@ CAT.membres = { ...CAT.trolls, un: 'trõll de la coterie', des: 'trõlls de la c
 CAT.portailsCoterie = { ...CAT.portails, un: 'portail de la coterie', des: 'portails de la coterie', color: CAT.membres.color, rang: CAT.portails.rang - 0.5 }
 CAT.piegesCoterie = { ...CAT.pieges, un: 'piège de la coterie', des: 'pièges de la coterie', color: CAT.membres.color, rang: CAT.pieges.rang - 0.5 }
 export const COULEUR_COTERIE = { trolls: CAT.membres.color, portails: CAT.membres.color, pieges: CAT.membres.color }
-const genreDe = (e) => (e.membre ? 'membres' : e.coterie && CAT[e.cat + 'Coterie'] ? e.cat + 'Coterie' : e.cat)
+// Plus visible là où on l'a vu (parti, ou caché) : un fantôme de la couleur de sa catégorie, à part des autres
+export const FANTOME = 'Fantome'
+for (const k of ['trolls', 'membres', 'monstres', 'uniques', 'suivants']) CAT[k + FANTOME] = { ...CAT[k], un: CAT[k].un + ' plus visible', des: CAT[k].des + ' plus visibles', rang: CAT[k].rang + 20 }
+const genreDe = (e) => (e.membre ? 'membres' : e.coterie && CAT[e.cat + 'Coterie'] ? e.cat + 'Coterie' : e.cat) + (e.fantome ? FANTOME : '')
 export const couleurDe = (e) => CAT[genreDe(e)].color
 const CAT_LIEU = { lieu: 'lieux', transport: 'portails', repaire: 'repaires', danger: 'danger' }
 
@@ -62,7 +65,7 @@ export const lieuCommun = (e) => !/^(Portail(?! Démoniaque)|Sortie de Portail)/
 
 /** Éléments de la coterie (réponse de /carte/<id>) */
 export function elementsCoterie (d) {
-  const el = (genre, cat) => (o) => ({ ...o, genre, cat: typeof cat === 'function' ? cat(o) : cat, cherche: plat([o.nom, o.age, o.tag, o.guilde, o.race, o.type, o.id].filter(Boolean).join(' ')) })
+  const el = (genre, cat) => (o) => ({ ...o, genre, par: d.noms?.[o.par] || null, cat: typeof cat === 'function' ? cat(o) : cat, cherche: plat([o.nom, o.age, o.tag, o.guilde, o.race, o.type, o.id, o.fantome && 'fantome'].filter(Boolean).join(' ')) })
   return [
     ...d.trolls.map(el('trolls', 'trolls')),
     ...d.monstres.map(el('monstres', (o) => (o.suivant ? 'suivants' : estUnique(o.nom) ? 'uniques' : 'monstres'))),
@@ -97,6 +100,15 @@ export function filtre ({ cats, figees = new Set(), n, criteres = [], nivMin, ni
     (e.genre !== 'monstres' || (
       (!parNiveau || (e.niv !== null && e.niv[1] >= (nivMin ?? -Infinity) && e.niv[0] <= (nivMax ?? Infinity))) &&
       (!familles.length || familles.includes(e.famille))))))
+}
+
+/** Recherche : un numéro entier désigne son élément ; sinon tous les mots, comme dans le filtre */
+export function chercheDans (els, texte) {
+  const id = Number(texte.trim().match(/^#?(\d+)$/)?.[1])
+  const exact = id ? els.filter((e) => e.id === id) : []
+  if (exact.length) return exact
+  const mots = motsDe(texte)
+  return mots.length ? els.filter((e) => mots.every((m) => m(e.cherche))) : []
 }
 
 /** Puits de météorite qui traversent la tranche de profondeur : Map(clé -> N du fond). En surface, ils sont recouverts */
@@ -174,6 +186,13 @@ export function amas (cases, t, echelle = 1) {
 export const niveau = (e) => (e.niv == null ? '' : 'niv. ' + (Array.isArray(e.niv) ? (e.niv[0] === e.niv[1] ? e.niv[0] : `${e.niv[0]} à ${e.niv[1]}`) : e.niv))
 export const resume = (els) => groupes(els).map(([k, l]) => `${l.length} ${l.length > 1 ? CAT[k].des : CAT[k].un}`).join(', ')
 
+/** Heure exacte d'une observation : `heure` est celle du chargement (sans fuseau, comme le serveur), `vu` les minutes écoulées */
+export function vuLe (heure, vu) {
+  const [, m, j, h, mn] = new Date(Date.parse(heure.slice(0, 16) + ':00Z') - vu * 60000).toISOString().match(/-(\d\d)-(\d\d)T(\d\d):(\d\d)/)
+  return `le ${j}/${m} à ${h}h${mn}`
+}
+/** La même, et par qui si on le sait */
+export const vuParLe = (heure, e) => vuLe(heure, e.vu) + (e.par ? ' par ' + e.par : '')
 export function anciennete (min) {
   if (min < 60) return `il y a ${min} min`
   if (min < 1440) return `il y a ${Math.floor(min / 60)} h`

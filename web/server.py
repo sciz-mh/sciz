@@ -573,6 +573,8 @@ def get_carte(coterie_id, genre=None, id=None):
         return jsonify(message='Autorisation requise'), 401
     if genre is not None:
         fiche = carte.fiche(coterie, genre, id)
+        if fiche:
+            fiche['vu'] = carte.vu_par(coterie, genre, id, get_jwt_identity())
         return (jsonify(fiche), 200) if fiche else (jsonify(message='La coterie ne sait rien de plus.'), 404)
     jours = request.args.get('jours', 7, type=int)
     return compresse(carte.carte(coterie, get_jwt_identity(), jours if jours in carte.JOURS else 7))
