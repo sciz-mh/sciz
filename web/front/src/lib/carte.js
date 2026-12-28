@@ -14,7 +14,7 @@ export const CATEGORIES = [
   { key: 'champignons', label: 'Champignons', un: 'champignon', des: 'champignons', color: '#a443c4', icon: 'mushroom-map-icon' },
   { key: 'pieges', label: 'Pièges', un: 'piège', des: 'pièges', color: '#e8590c', icon: 'trap', danger: true },
   { key: 'danger', label: 'Trous, puits, geysers, fissures', un: 'puits ou geyser', des: 'puits ou geysers', color: '#d62828', icon: 'place-map-icon', danger: true },
-  { key: 'portails', label: 'Gares T.G.V., portails, téléporteurs', un: 'gare ou portail', des: 'gares ou portails', color: '#0f8f98', icon: 'saut-de-portail', off: true },
+  { key: 'portails', label: 'Gares T.G.V., portails, téléporteurs', un: 'gare ou portail', des: 'gares ou portails', color: '#6d3bd8', icon: 'saut-de-portail', off: true },
   { key: 'repaires', label: 'Repaires de monstres', un: 'repaire de monstres', des: 'repaires de monstres', color: '#7b8d1f', icon: 'place-map-icon', off: true },
   { key: 'lieux', label: 'Autres lieux', un: 'lieu', des: 'lieux', color: '#5b6b75', icon: 'place-map-icon', off: true },
 ]

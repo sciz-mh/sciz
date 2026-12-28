@@ -70,12 +70,49 @@ const dark = {
   },
 }
 
+// Couleurs de MountyHall (paquet « parchemin ») : liens rouge sang, parchemin, toile ; textures dans styles/mh.css
+const mh = {
+  dark: false,
+  colors: {
+    background: '#bbaa9a',
+    surface: '#e9e2cf',
+    'surface-bright': '#f3eddc',
+    'surface-light': '#d1cbb3',
+    'surface-variant': '#3a302a',
+    'on-surface-variant': '#ffffcc',
+    'on-background': '#221a15',
+    'on-surface': '#221a15',
+    primary: '#8a0000',
+    'primary-darken-1': '#550000',
+    secondary: '#5a5a2b',
+    error: '#a3140c',
+    info: '#17507a',
+    success: '#1f6324',
+    warning: '#854600',
+    'ev-combat': '#a32a1e',
+    'ev-cdm': '#854221',
+    'ev-aa': '#62429e',
+    'ev-tresor': '#755500',
+    'ev-champi': '#1f6324',
+    'ev-tp': '#17578f',
+    'ev-cp': '#9a3e00',
+    'ev-suivant': '#00665b',
+    'ev-move': '#46558a',
+    'ev-user': '#455a64',
+  },
+  variables: {
+    'border-color': '#33261c',
+    'border-opacity': 0.45,
+    'medium-emphasis-opacity': 0.8,
+  },
+}
+
 export default createVuetify({
   locale: { locale: 'fr', messages: { fr } },
   icons: { defaultSet: 'mdi', aliases, sets: { mdi } },
   theme: {
     defaultTheme: 'system',
-    themes: { light, dark },
+    themes: { light, dark, mh },
   },
   defaults: {
     VCard: { rounded: 'lg' },

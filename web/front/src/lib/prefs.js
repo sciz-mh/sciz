@@ -13,9 +13,9 @@ export function read (key, fallback) {
 // Compatibilité avec l'ancienne interface : 'mode' valait 'light' ou 'dark' (chaîne brute)
 function readMode () {
   const raw = localStorage.getItem('mode')
-  if (raw === 'light' || raw === 'dark' || raw === 'system') return raw
-  if (raw === '"light"' || raw === '"dark"' || raw === '"system"') return JSON.parse(raw)
-  return 'system'
+  if (raw === 'light' || raw === 'dark' || raw === 'mh') return raw
+  if (raw === '"light"' || raw === '"dark"') return JSON.parse(raw)
+  return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light' // aucun choix enregistré : celui du navigateur
 }
 
 // Rythmes d'actualisation automatique proposés (Volière)
@@ -28,7 +28,7 @@ export const REFRESH_OPTIONS = [
 ]
 
 export const prefs = reactive({
-  mode: readMode(), // 'system' | 'light' | 'dark'
+  mode: readMode(), // 'light' | 'dark' | 'mh'
   coterieId: read('coterieID', -1),
   eventFilters: read('sciz.eventFilters', []),
   menuReplie: read('sciz.menuReplie', false), // menu latéral réduit aux icônes (ordinateur)

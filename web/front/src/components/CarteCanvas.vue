@@ -78,6 +78,7 @@ const survol = shallowRef(null)
 const taille = ref({ w: 0, h: 0 })
 const theme = useTheme()
 const couleurs = computed(() => theme.current.value.colors)
+const parchemin = computed(() => theme.name.value === 'mh')
 const borne = (v, a, b) => Math.min(b, Math.max(a, v))
 // Pixels par case : z × z cases autour du centre, entières, sans ce que les règles recouvrent
 const pas = (z = vue.value.z) => Math.max(1, Math.min(taille.value.w - 2 * (REGLE + 10), taille.value.h - 2 * REGLE)) / z
@@ -379,8 +380,13 @@ function peint () {
       if (s < 12) { g.strokeStyle = CAT[c].color; g.lineWidth = 1.2; g.beginPath(); g.arc(cx, cy, Math.max(1.6, s * 0.36), 0, 7); g.stroke() } else fantome(c, cx, cy, s * 0.66, s * 0.46)
       if (els.length > 1 && b >= 18) nombre(c, els.length, cx, cy, s, b)
     } else if (s < 12 || !icone(ic, cx, cy, s * 0.72, () => {
-      g.globalAlpha = (c === 'membres' || c.endsWith('Coterie') ? 0.5 : 0.22) * alpha
-      g.beginPath(); g.arc(cx, cy, s * 0.46, 0, 7); g.fill()
+      const sien = c === 'membres' || c.endsWith('Coterie')
+      g.beginPath(); g.arc(cx, cy, s * 0.46, 0, 7)
+      if (sien && parchemin.value) {   // sur le parchemin, une teinte pleine noie l'icône : fond clair cerclé de la couleur
+        g.globalAlpha = alpha
+        g.save(); g.fillStyle = '#fffdf5'; g.fill(); g.restore()
+        g.strokeStyle = CAT[c].color; g.lineWidth = Math.max(2, s * 0.09); g.stroke()
+      } else { g.globalAlpha = (sien ? 0.5 : 0.22) * alpha; g.fill() }
       g.globalAlpha = alpha
     })) {
       g.globalAlpha = alpha

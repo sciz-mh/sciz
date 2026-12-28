@@ -1,0 +1,40 @@
+/* Thème « MountyHall » : textures et polices du paquet « parchemin » du jeu (couleurs dans plugins/vuetify.js) */
+.v-theme--mh { --sciz-font: 'Trebuchet MS', 'Trebuchet', 'Fira Sans', 'Segoe UI', sans-serif; }
+
+.v-application.v-theme--mh,
+.v-application.v-theme--mh .landing,
+.v-application.v-theme--mh .day-header { background: rgb(var(--v-theme-background)) url('../assets/mh/toile.webp'); }
+
+/* Blocs, menus et fenêtres en parchemin */
+.v-card.v-theme--mh:not(.v-card--variant-tonal, .v-card--variant-text, .v-card--variant-plain),
+.v-overlay__content > .v-list.v-theme--mh,
+.v-expansion-panel.v-theme--mh,
+.v-application.v-theme--mh .bloc { background-image: url('../assets/mh/parchemin.webp'); }
+.v-application.v-theme--mh .bloc { border-radius: 2px; border-color: rgba(var(--v-border-color), var(--v-border-opacity)); }
+
+/* Titres de blocs et en-têtes de tableaux */
+.v-application.v-theme--mh .bloc h2,
+.v-application.v-theme--mh .tab thead th,
+.v-application.v-theme--mh .v-table thead th { background: rgb(var(--v-theme-surface-light)) url('../assets/mh/entete.webp'); }
+
+/* Menu : cuir sombre et lacet du jeu. Chaque composant Vuetify redéfinit les couleurs du thème, d'où les deux sélecteurs */
+.shell-drawer.v-theme--mh, .shell-drawer .v-theme--mh,
+.shell-appbar.v-theme--mh, .shell-appbar .v-theme--mh,
+.shell-bottom.v-theme--mh, .shell-bottom .v-theme--mh {
+  --v-theme-surface: 47, 38, 32;
+  --v-theme-on-surface: 255, 250, 214;
+  --v-theme-primary: 255, 204, 51;
+  --v-border-color: 255, 250, 214;
+  --v-border-opacity: 0.2;
+}
+.shell-drawer.v-theme--mh, .shell-appbar.v-theme--mh, .shell-bottom.v-theme--mh { color: rgb(var(--v-theme-on-surface)); }
+.v-navigation-drawer.shell-drawer.v-theme--mh {
+  background: rgb(var(--v-theme-surface)) url('../assets/mh/cuir.webp') right top repeat-y !important;
+  border-right: 0 !important;
+  padding-right: 30px;
+}
+.v-navigation-drawer.shell-drawer.replie.v-theme--mh { background-image: none !important; padding-right: 0; }
+
+/* La toile est plus foncée et plus chargée que les fonds des autres thèmes : champs en parchemin, sous-titres plus nets */
+.v-application.v-theme--mh .v-field { background-color: rgb(var(--v-theme-surface-bright)); }
+.v-application.v-theme--mh .page-subtitle { opacity: 0.9; }
