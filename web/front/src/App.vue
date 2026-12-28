@@ -15,15 +15,15 @@ import { useTheme } from 'vuetify'
 import AppShell from './components/AppShell.vue'
 import { toasts } from './lib/notify'
 import { prefs } from './lib/prefs'
-import { isAuthenticated } from './lib/session'
+import { apercu, isAuthenticated } from './lib/session'
 
 const route = useRoute()
 const theme = useTheme()
 
 // Le cadre de navigation n'apparaît que pour un utilisateur connecté (pas sur l'accueil ni la 404 publique)
-const shell = computed(() => route.name && !route.meta.public && isAuthenticated())
+const shell = computed(() => route.name && !route.meta.public && isAuthenticated() && !apercu)
 
-watch(() => prefs.mode, (mode) => theme.change(mode), { immediate: true })
+watch(() => prefs.mode, (mode) => theme.change(apercu ? 'mh' : mode), { immediate: true })
 </script>
 
 <style>

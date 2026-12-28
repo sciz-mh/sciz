@@ -50,6 +50,21 @@ def coterie_sharers(coterie):
     return profile, events, view
 
 
+def combattus(ids, membres):
+    """Parmi ces trõlls, ceux dont ces membres ont une AA ou un combat avec au moins un jet"""
+    from modules.carte import _garde   # carte importe déjà ce module
+    i, o = sorted(ids), sorted(membres)
+    if not i or not o:
+        return set()
+    # shortcut: lit tous les combats de ces trõlls (200 000 lignes, 1 Go pour les ennemis d'Army Of Dead), gardé 30 min par processus ; à ranger en base si ça grossit
+    return _garde(('combattus', tuple(i), tuple(o)), 1800, lambda: {t for t, in sg.db.session.execute(sql_text("""with b as materialized (
+        select id, att_id, def_id from sciz.event_battle where (att_id = any(:i) or def_id = any(:i))
+            and coalesce(att, esq, par, ref, deg, pdv, soin, sr, resi, stab, destab) is not null),
+        c as materialized (select id, att_id as t from b union all select id, def_id from b
+            union all select id, troll_id from sciz.event_aa where troll_id = any(:i))
+        select distinct c.t from c join sciz.event e on e.id = c.id where c.t = any(:i) and e.owner_id = any(:o)"""), dict(i=i, o=o))})
+
+
 def _own_sighting(row, starts):
     """(date, x, y, n, observateur) si la position de la ligne vient de la vue (ou du profil)
     de son propriétaire, depuis le début de son partage dans la coterie, et n'a pas été écrasée
@@ -186,8 +201,8 @@ def troll_fiche(coterie, troll_id, brut=False):
         [x for x in ((aa.owner_id if aa is not None else None), (seen[4] if seen else None)) if x is not None])).all()}
     sources = {
         'sp4': sp4_date,
-        'aa': (aa.time, names.get(aa.owner_id, str(aa.owner_id))) if aa is not None else None,
-        'seen': (seen[0], names.get(seen[4], str(seen[4]))) if seen is not None else None,
+        'aa': (aa.time, '%s (%d)' % (names.get(aa.owner_id, 'Trõll'), aa.owner_id)) if aa is not None else None,
+        'seen': (seen[0], '%s (%d)' % (names.get(seen[4], 'Trõll'), seen[4])) if seen is not None else None,
         'from_aa': {label for attr in from_aa for label in CARAC_LABELS[attr]},
     }
     if brut:
@@ -197,16 +212,18 @@ def troll_fiche(coterie, troll_id, brut=False):
     return text, troll, capas, sources
 
 
-def coterie_status(coterie, now=None):
+def coterie_status(coterie, now=None, seul=None):
     """État des membres de la coterie, pour savoir qui peut jouer et quand (/sciz dla, /sciz pv).
     Profil (SP4) seulement pour les membres qui le partagent dans la coterie ; les autres sont
     listés à part, sans données. Renvoie (lignes triées, membres sans profil partagé), où chaque
-    ligne est un dict : id, nom, pa, dla, dla_next, dla_passed, can_play, pdv, pdv_max, fatigue,
+    ligne est un dict (seul : pour ce membre seulement) : id, nom, pa, dla, dla_next, dla_passed, can_play, pdv, pdv_max, fatigue,
     concentration, bm_tour (minutes), states, sp4, reg_de (D3 de régénération), reg_bonus."""
     now = now or datetime.datetime.now()
     session = sg.db.session
     profile, events, view = coterie_sharers(coterie)
     members = {p.user_id for p in coterie.partages_actifs or []}
+    if seul is not None:
+        members, profile = members & {seul}, set(profile) & {seul}
     trolls = {t.id: t for t in session.query(Troll).filter(Troll.id.in_(members)).all()} if members else {}
     owns = {r.troll_id: r for r in session.query(TrollPrivate).filter(TrollPrivate.troll_id.in_(profile),
                                                                        TrollPrivate.viewer_id == TrollPrivate.troll_id).all()} if profile else {}
@@ -485,15 +502,15 @@ def bm_nets(totaux):
     return d
 
 
-def malus_texte(d):
-    """« ATT -12 ESQ -3 DEG -20%D3 » : seulement ce qui reste défavorable (pour TOUR, une hausse)"""
+def malus_texte(d, tout=False):
+    """« ATT -12 ESQ -3 DEG -20%D3 » : seulement ce qui reste défavorable (pour TOUR, une hausse) ; tout : les bonus aussi"""
     res = []
     for l in BM_ORDER:
         if l not in d:
             continue
         n, unit, des = d[l]
-        t = ['%+d%s' % (n, unit)] if (n > 0 if l in BM_HAUSSE_MALUS else n < 0) else []
-        t += ['%+d%%%s' % (v, k) for k, v in des.items() if v < 0]
+        t = ['%+d%s' % (n, unit)] if (n != 0 if tout else n > 0 if l in BM_HAUSSE_MALUS else n < 0) else []
+        t += ['%+d%%%s' % (v, k) for k, v in des.items() if v < 0 or tout and v]
         if t:
             res.append(l + ' ' + ' '.join(t))
     return ' '.join(res)
@@ -517,6 +534,84 @@ def malus_status(row):
     return total(now), total(nxt)
 
 
+REPORT_MAX = datetime.timedelta(days=2)   # au-delà, profil trop ancien
+
+
+def recente(row, now):
+    return row['dla'] is not None and (not row['stale'] or now - row['dla'] <= REPORT_MAX)
+
+
+_gras = lambda t: re.sub(r'\b(ATT|ESQ|DEG|ARM|VUE|RM|MM|TOUR)\b', r'**\1**', t)
+
+
+def statut(row):
+    """« À terre | **CONC** +10% | **FAT** 12 | **ATT** -3 → **ATT** -1 » : état, puis malus nets, et ceux du prochain tour
+    s'ils changent ; vide s'il n'y a rien à signaler"""
+    parts = list(row['states'])
+    if row['concentration']:
+        parts.append('**CONC** %+d%%' % row['concentration'])
+    if row['fatigue']:
+        parts.append('**FAT** %s' % row['fatigue'])
+    cur, nxt = map(_gras, malus_status(row))
+    malus = ' → '.join(x for x in (cur, nxt if nxt != cur else '') if x)
+    parts += ['→ ' + malus if not cur else malus] if malus else []
+    return ' | '.join(parts)
+
+
+def cases_statut(row):
+    """[(titre, valeur)] : le statut en cases, les bonus et malus hors équipement et mouches, et les pertes de PV à venir s'il y en a"""
+    cur, nxt = (_gras(malus_texte(bm_nets(t), tout=True)) for t in bm_totals(row))
+    etat = row['states'] + (['concentration %+d %%' % row['concentration']] if row['concentration'] else [])
+    cases = [('État', ', '.join(etat) or 'Normal'), ('Fatigue', str(row['fatigue'] or 0)),
+             ('Bonus/Malus', (cur or 'Aucun') + ('\nProchaine DLA : ' + (nxt or 'aucun') if nxt != cur else ''))]
+    pv = pv_a_venir(row)
+    return cases + ([('PV à venir', pv)] if pv else [])
+
+
+def statut_troll(coterie, troll_id):
+    """Les cases du statut d'un membre qui partage son profil ; None pour un autre trõll ou un profil trop ancien"""
+    rows = coterie_status(coterie, seul=troll_id)[0]
+    return cases_statut(rows[0]) if rows and recente(rows[0], datetime.datetime.now()) else None
+
+
+PV_TOURS = 5   # /sciz pv : activations à venir regardées
+
+
+def pv_suite(row):
+    """(reg_pv_tours, [« T+2 **PV** -58 »]) : activations suivantes, écrites seulement si elles font perdre des PV ou si la
+    régénération estimée (2 PV par D3 en moyenne, plus les bonus) y serait négative ; seul ce qui est en cause est écrit"""
+    tours, de, suite = reg_pv_tours(row, PV_TOURS), row['reg_de'], []
+    for i, (g, x, _, _) in enumerate(tours[1:], 2):
+        t = (' **REG** %sD3 %+d' % ('?' if de is None else de, g) if 2 * (de or 0) + g < 0 else '') + (' **PV** %+d' % x if x < 0 else '')
+        if t:
+            suite.append('T+%d' % i + t)
+    return tours, suite
+
+
+def menace(row):
+    """Danger d'un membre, celui de /sciz pv : tours et suite de pv_suite, PV à la réactivation (lo : pire cas, hi), bas : le plus bas des PV
+    actuels et du pire cas, mort : le pire cas tue, plein : au maximum, encore après la réactivation dans le pire cas, et sans perte ensuite"""
+    tours, suite = pv_suite(row)
+    reg, pv = tours[0][:2]
+    p, m = row['pdv'], row['pdv_max']
+    lo, hi = pv_reactivation(p, m, row['reg_de'], reg, pv)
+    return {'tours': tours, 'suite': suite, 'lo': lo, 'hi': hi, 'mort': lo is not None and lo <= 0,
+            'bas': min(p, lo) if p is not None and lo is not None else p,
+            'plein': p is not None and bool(m) and p >= m and (lo >= m if lo is not None else pv >= 0 and reg >= 0) and all(x[1] >= 0 for x in tours[1:])}
+
+
+def pv_a_venir(row):
+    """Les chiffres de /sciz pv d'un membre qui a un malus de PV ou de REG à une prochaine activation, sinon None"""
+    tours, suite = pv_suite(row)
+    if not any(r < 0 or p < 0 for _, _, r, p in tours):
+        return None
+    reg, pv, malus, _ = tours[0]
+    lo, hi = pv_reactivation(row['pdv'], row['pdv_max'], row['reg_de'], reg, pv)
+    return '\n'.join(['**REG** %sD3 %+d' % ('?' if row['reg_de'] is None else row['reg_de'], reg) + (' (dont malus %+d)' % malus if malus else '') + (' | **PV** %+d' % pv if pv else '')]
+                     + ([] if lo is None else ['À la réactivation : %s PV' % (max(lo, 0) if lo == hi else '%d à %d' % (max(lo, 0), max(hi, 0)))])
+                     + ([' | '.join(suite)] if suite else []))
+
+
 def pv_reactivation(pdv, pdv_max, de, reg, pv):
     """PV à la prochaine activation, (pire cas, meilleur cas) : régénération de « de » D3 plus « reg », plus « pv » (pertes
     dues aux BM qui ont encore au moins 1 tour : vérifié sur les mails de DLA successifs). Le tout s'applique aux PV actuels,
@@ -538,6 +633,14 @@ if __name__ == '__main__':   # python3 -m modules.troll_lookup
     assert d == {'ATT': [-70, '', {}], 'DEG': [4, '', {'D3': -20}], 'ESQ': [-24, '', {}], 'RM': [-16, '%', {}], 'TOUR': [90, ' min', {}]}, d
     assert malus_texte(d) == 'ATT -70 ESQ -24 DEG -20%D3 RM -16% TOUR +90 min', malus_texte(d)
     assert malus_texte({'ATT': [12, '', {}], 'TOUR': [-30, ' min', {}]}) == ''   # bonus seuls : rien
+    assert malus_texte({'ATT': [12, '', {'D6': 20}], 'ESQ': [0, '', {}], 'TOUR': [-30, ' min', {}]}, tout=True) == 'ATT +12 +20%D6 TOUR -30 min'
+    import yaml
+    sg.regex = yaml.safe_load(open('confs/sciz_regex.yaml', encoding='utf-8'))
+    r = {'pdv': 200, 'pdv_max': 300, 'reg_de': 10, 'reg_bonus': 5, 'bms': {'en_cours': [{'nom': 'Mortification', 'effets': 'PV : -30', 'tours': 2}]}}
+    assert pv_a_venir(r) == '**REG** 10D3 +5 | **PV** -30\nÀ la réactivation : 185 à 205 PV\nT+2 **PV** -30', pv_a_venir(r)
+    assert pv_a_venir(dict(r, bms=None)) is None
+    d = [menace(dict(r, **x)) for x in ({}, {'bms': None}, {'bms': None, 'pdv': 300}, {'pdv': 300}, {'pdv': 10})]
+    assert [(x['bas'], x['mort'], x['plein']) for x in d] == [(185, False, False), (200, False, False), (300, False, True), (285, False, False), (-5, True, False)], d
     # Guldur, 20/12 : six Mortifications de monstres reçues, le jeu en retire 40 PV et non 102
     assert [decumul('PV : -%d' % v, i + 1) for i, v in enumerate((19, 16, 10, 11, 28, 18))] == ['PV : -19', 'PV : -10', 'PV : -4', 'PV : -2', 'PV : -4', 'PV : -1']
     assert decumul('PV : -5', 3, inverse=True) == 'PV : -13' and decumul('ATT : +0\\-10', 2, inverse=True) == 'ATT : +0\\-15'

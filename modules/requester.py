@@ -15,7 +15,7 @@ from classes.lieu import Lieu
 from classes.user import User
 from classes.being_mob import Mob
 from modules.sql_helper import unaccent
-from sqlalchemy import and_, or_, func, case
+from sqlalchemy import and_, or_, func, case, tuple_
 from statistics import mean
 import re, datetime, dateutil.relativedelta
 import modules.globals as sg
@@ -355,14 +355,10 @@ class Requester:
         return res + recap
 
     def bestiaire_check(self, mobs):
-        check = []
-        for mob in mobs:
-            res = sg.db.session.query(cdmEvent) \
-                .filter(cdmEvent.mob_nom == mob['name'], cdmEvent.mob_age == mob['age']) \
-                .count()
-            if (res > 0):
-                check.append(mob['name'] + ' ' + mob['age'])
-        return check
+        """« nom âge » des monstres qui ont au moins une CdM"""
+        couples = list({(str(m['name']), str(m['age'])) for m in mobs})
+        res = sg.db.session.query(cdmEvent.mob_nom, cdmEvent.mob_age).filter(tuple_(cdmEvent.mob_nom, cdmEvent.mob_age).in_(couples)).distinct().all() if couples else []
+        return [nom + ' ' + age for nom, age in res]
 
     def bestiaire(self, name, age):
         pm, n, unique = self.bestiaire_mob(name, age)

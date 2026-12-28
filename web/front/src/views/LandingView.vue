@@ -88,7 +88,7 @@ const features = [
 const integrations = [
   { name: 'Discord', img: 'logo-discord' },
   { name: 'Miaou', img: 'logo-miaou' },
-  { name: 'Mountyzilla', img: 'logo-mountyzilla' },
+  { name: 'MountyHall', img: 'logo-mh' },
 ]
 
 

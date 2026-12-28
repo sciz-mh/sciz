@@ -188,7 +188,7 @@
         <!-- Intégrations -->
         <v-window-item value="integrations">
           <div class="hooks">
-            <v-card v-for="h in hooks" :key="h.id" class="card-outlined hook pa-5">
+            <v-card v-for="h in hooks.filter((x) => HOOKS[x.type])" :key="h.id" class="card-outlined hook pa-5">
               <div class="d-flex align-center ga-3 mb-2">
                 <img :src="image('logo-' + h.type.toLowerCase())" alt="" class="hook-logo">
                 <div class="flex-grow-1">
@@ -218,6 +218,16 @@
                 </template>
                 <v-btn v-else color="primary" variant="tonal" :prepend-icon="mdiKeyPlus" :loading="busy === 'hook' + h.id" @click="renew(h)">Générer un jeton</v-btn>
               </div>
+            </v-card>
+
+            <v-card class="card-outlined hook pa-5">
+              <div class="d-flex align-center ga-3 mb-2">
+                <img :src="image('logo-mh')" alt="" class="hook-logo">
+                <div class="font-weight-bold">Extension MountyHall</div>
+              </div>
+              <p class="text-body-medium text-medium-emphasis hook-desc">Ce que la coterie sait s'affiche dans le jeu : trõlls, monstres, trésors, pièges, événements et carte. Aucun jeton à copier, elle utilise votre compte MountyHall.</p>
+              <p class="text-body-medium text-medium-emphasis hook-desc">Pour l'activer : dans MountyHall, ouvrez <strong>Options &gt; Extension</strong> et cochez SCIZ.</p>
+              <div class="d-flex flex-wrap ga-2 mt-auto pt-3"><v-btn variant="tonal" href="/sciz.js" target="_blank" :prepend-icon="mdiOpenInNew">Voir le script</v-btn></div>
             </v-card>
 
             <!-- Personnel : chacun l'active pour lui, sur ce navigateur -->
@@ -384,12 +394,6 @@ const HOOKS = {
     copyLabel: 'Copier la commande',
     copy: (jwt) => '!!sciz register ' + jwt,
   },
-  Mountyzilla: {
-    desc: 'Mountyzilla affiche dans le jeu les informations partagées par la coterie (trésors, trõlls, pièges…).',
-    steps: ['Copiez le jeton.', 'Collez-le dans les options de Mountyzilla, rubrique SCIZ.'],
-    copyLabel: 'Copier le jeton',
-    copy: (jwt) => jwt,
-  },
 }
 
 const loaded = ref(false)
@@ -414,7 +418,7 @@ const inviteCount = computed(() => partages.pending.length)
 const mine = computed(() => [...partages.admins, ...partages.users, ...partages.pending].find((m) => m.partage.user_id === session.user.id) || null)
 const isAdmin = computed(() => !props.coterie.grouped || (!!mine.value && mine.value.partage.admin && !mine.value.partage.pending))
 // Hangouts n'existe plus : on ne le propose pas
-const hooks = computed(() => (props.coterie.hooks || []).filter((h) => HOOKS[h.type]))
+const hooks = computed(() => (props.coterie.hooks || []).filter((h) => HOOKS[h.type] || h.type === 'Mountyzilla'))   // Mountyzilla : l'extension du jeu, à filtrer mais sans jeton
 // Mon filtre : seulement si je partage mes événements (coterie privée : s'il y a des intégrations)
 const showMineFilters = computed(() => !!mine.value && (props.coterie.grouped ? mine.value.partage.sharingEvents : hooks.value.length > 0))
 // Les admins règlent le filtre de la coterie même s'ils ne partagent pas leurs propres événements

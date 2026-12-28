@@ -1,6 +1,6 @@
 <template>
-  <div class="page vue-carte">
-    <div class="head">
+  <div class="page vue-carte" :class="{ apercu }">
+    <div v-if="!apercu" class="head">
       <div class="d-none d-md-block">
         <h1 class="page-title">Carte</h1>
         <div class="page-subtitle">{{ commune ? 'Les lieux et les monstres du Hall, pour tous et sans aucune donnée de coterie.' : 'Ce que voient les membres de la coterie, sur la carte du Hall.' }}</div>
@@ -22,7 +22,7 @@
           <form role="search" @submit.prevent="cherche">
             <label class="section-title" for="carte-cible">Recherche</label>
             <div class="rang mt-2">
-              <input id="carte-cible" v-model="cible" type="search" class="champ large" placeholder="Numéro ou nom, puis Entrée" autocomplete="off" enterkeyhint="search" :disabled="!donnees">
+              <input id="carte-cible" v-model="cible" type="search" class="champ large" placeholder="Numéro ou nom, puis Entrée" autocomplete="off" enterkeyhint="search" :disabled="!donnees || donnees.partiel">
             </div>
           </form>
 
@@ -118,7 +118,8 @@
           <v-card v-if="choix && desktop" class="card-outlined detail" :style="place" @pointerdown="saisit"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" @zoom="approche" @aller="allerA" @montrer="va" @resultats="choix = resultats" /></v-card>
         </div>
         <div class="text-body-small text-medium-emphasis mt-2">
-          <template v-if="donnees && commune">Monstres vus par les inscrits, au jour près, chargés à {{ donnees.heure.slice(11, 16).replace(':', 'h') }}. Niveaux du bestiaire.</template>
+          <template v-if="donnees?.partiel">Alentours affichés, le reste de la carte se charge…</template>
+          <template v-else-if="donnees && commune">Monstres vus par les inscrits, au jour près, chargés à {{ donnees.heure.slice(11, 16).replace(':', 'h') }}. Niveaux du bestiaire.</template>
           <template v-else-if="donnees && !donnees.partagent">Aucun membre ne partage sa vue dans cette coterie : seuls les lieux sont affichés.</template>
           <template v-else-if="donnees">{{ coterieId ? `Vue de ${donnees.partagent} membre${donnees.partagent > 1 ? 's' : ''}` : 'Vue de tous les inscrits' }}, chargée à {{ donnees.heure.slice(11, 16).replace(':', 'h') }}. Plus un élément est pâle, plus il a été vu il y a longtemps. <v-icon :icon="mdiGhost" size="14" /> Fantôme : plus visible, dessiné là où on l'a vu la dernière fois (parti, ou caché).</template>
           <template v-else>Chargement de la carte…</template>
@@ -167,6 +168,7 @@ import DiplomatieDialog from '../components/DiplomatieDialog.vue'
 import CoterieSelect from '../components/CoterieSelect.vue'
 import TrajetPanel from '../components/TrajetPanel.vue'
 import { getCarte, getCarteLieux } from '../lib/api'
+import { garde, relit } from '../lib/reserve'
 import { depuisLien, versLien } from '../lib/zones'
 import { CAT, CATEGORIES, COMMUNES, COULEUR_COTERIE, N_MIN, STATUTS, appliqueStatuts, VUE_DEPART, VUE_MAX, vuParLe, chercheDans, cle, couleurDe, diplomate, elementsCoterie, elementsLieux, filtre, lieuCommun, parCase, plat, trousDe } from '../lib/carte'
 import { COMMUNE, allMemberCoteries, loadGroups } from '../lib/coteries'
@@ -196,7 +198,7 @@ const anciens = (t, ou) => (t ? (ou ? t.split(/\s+/).filter(Boolean) : [t]) : []
 const ORIGINE = { n: [N_MIN, 0], criteres: [], figees: [], jours: 7, nivMin: '', nivMax: '', familles: [], cats: CATEGORIES.filter((c) => !c.off).map((c) => c.key), trajet: { de: true, tgv: true, budget: '' } }
 // Une catégorie ajoutée depuis le dernier passage prend son réglage d'origine (la première fut « uniques »)
 const gardes = () => {
-  const r = read(CLE, {})
+  const r = apercu ? reglagesApercu : read(CLE, {})
   const connues = r.connues || CATEGORIES.map((c) => c.key).filter((k) => k !== 'uniques')
   return r.cats ? { ...r, criteres: r.criteres || anciens(r.recherche, r.ou), cats: [...r.cats, ...ORIGINE.cats.filter((k) => !connues.includes(k))] } : r
 }
@@ -238,7 +240,9 @@ function bascule (k) {
 const trajetOpts = ref({ ...ORIGINE.trajet, ...reglages.trajet })
 // Enregistré seulement quand on change un réglage : ouvrir le lien d'un autre ne touche pas aux siens
 watch([n, liste, figees, jours, nivMin, nivMax, familles, cats, trajetOpts], () => {
-  localStorage.setItem(CLE, JSON.stringify({ n: n.value, criteres: liste.value, figees: figees.value, jours: jours.value, nivMin: nivMin.value ?? '', nivMax: nivMax.value ?? '', familles: familles.value, cats: cats.value, connues: CATEGORIES.map((c) => c.key), trajet: trajetOpts.value }))
+  const r = JSON.stringify({ n: n.value, criteres: liste.value, figees: figees.value, jours: jours.value, nivMin: nivMin.value ?? '', nivMax: nivMax.value ?? '', familles: familles.value, cats: cats.value, connues: CATEGORIES.map((c) => c.key), trajet: trajetOpts.value })
+  if (apercu) window.parent.postMessage({ sciz_carte: r }, '*')
+  else localStorage.setItem(CLE, r)
 }, { deep: true })
 
 // --- Données ---
@@ -260,14 +264,24 @@ async function charge () {
   if (coterieId.value === null) return
   const moi = ++tour
   const cle = [session.user?.id, coterieId.value, jours.value].join('/')
-  const garde = dernieres.get(cle)
-  if (garde && !donnees.value) applique(garde)   // de retour sur la page : la dernière carte tout de suite, la nouvelle dès qu'elle arrive
+  const connue = dernieres.get(cle) || (apercu && !donnees.value ? await relit('coterie', cle) : null)
+  if (moi !== tour) return
+  if (connue && !donnees.value) applique(connue)   // de retour sur la page : la dernière carte tout de suite, la nouvelle dès qu'elle arrive
   chargement.value = true
   erreur.value = ''
   try {
+    // Carte vide : d'abord ce qui sera à l'écran, puis tout le reste
+    const cote = centrer ? PRES.value : vue.value.z
+    if (!donnees.value && !commune.value && cote <= 30) {   // au-delà, presque aussi long que la carte entière
+      const d = await getCarte(coterieId.value, jours.value, { pres: Math.ceil(cote) + 5, ...(centrer ? {} : { x: Math.round(vue.value.x), y: Math.round(vue.value.y) }) }).catch(() => null)
+      if (moi !== tour) return
+      if (d) { if (apercu) d.admin = false; applique(d) }
+    }
     const d = await getCarte(coterieId.value, jours.value)
+    if (apercu) d.admin = false   // dans le jeu, la carte se lit seulement
     if (moi !== tour) return
     dernieres.clear(); dernieres.set(cle, d)
+    if (apercu) garde('coterie', cle, d)   // avant l'affichage, qui peut compléter la réponse
     applique(d)
   } catch (e) {
     if (moi !== tour) return
@@ -285,9 +299,18 @@ watch(coterieId, (id) => {
 })
 watch(jours, charge)
 
+async function chargeLieux () {
+  const montre = (d) => { lieux.value = { els: elementsLieux(d), trous: d.trous } }
+  const connus = apercu ? await relit('lieux', '') : null
+  if (connus) { montre(connus); lieuxFinis.value = true }
+  const d = await getCarteLieux()
+  if (apercu) garde('lieux', '', d)
+  montre(d)
+}
+
 onMounted(async () => {
-  getCarteLieux().then((d) => { lieux.value = { els: elementsLieux(d), trous: d.trous } }).catch((e) => notify.error('Lieux indisponibles : ' + e.message)).finally(() => { lieuxFinis.value = true })
-  try { await loadGroups() } catch (e) { if (coterieId.value === null) { erreur.value = e.message; return } }
+  chargeLieux().catch((e) => notify.error('Lieux indisponibles : ' + e.message)).finally(() => { lieuxFinis.value = true })
+  if (!apercu) try { await loadGroups() } catch (e) { if (coterieId.value === null) { erreur.value = e.message; return } }
   if (coterieId.value !== null) charge()
   else parDefaut()
 })
@@ -455,10 +478,11 @@ async function poseTrajet (bout, p) {
   if (blocTrajet.value) blocTrajet.value.open = true
 }
 const lieuxFinis = ref(false) // chargés, ou en erreur
-const pret = computed(() => !!donnees.value && lieuxFinis.value)
+const pret = computed(() => !!donnees.value && !donnees.value.partiel && lieuxFinis.value)
 
 // --- Case ou tas choisi ---
-const PRES = computed(() => (desktop.value ? 22 : 14)) // assez près pour voir chaque case
+const PRES = computed(() => (apercu ? 11 : desktop.value ? 22 : 14)) // assez près pour voir chaque case ; plus encore dans le jeu
+if (apercu && q.z === undefined) vue.value.z = PRES.value   // carte intégrée au jeu : ouverte sur le trõll
 const surMoi = () => { vue.value = { x: donnees.value.moi.x, y: donnees.value.moi.y, z: Math.min(vue.value.z, PRES.value) } }
 function approche () {
   const l = detail.value.els
@@ -664,4 +688,12 @@ details summary { cursor: pointer; }
   .plan { grid-template-columns: minmax(0, 1fr); }
   .toile { height: max(340px, calc(100dvh - 330px)); }
 }
+/* Dans le jeu : la carte remplit exactement son cadre, sans barre de défilement (le panneau défile à la molette) */
+:global(html:has(.vue-carte.apercu)) { overflow: hidden; }
+.vue-carte.apercu { display: flex; flex-direction: column; height: 100vh; padding: 12px; }
+.apercu .plan { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+.apercu .zone { display: flex; flex-direction: column; min-height: 0; }
+.apercu .toile { flex: 1; height: auto; min-height: 0; }
+.apercu .reglages { min-height: 0; }
+.apercu .reglages-carte { max-height: 100%; scrollbar-width: none; }
 </style>

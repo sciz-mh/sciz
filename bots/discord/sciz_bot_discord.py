@@ -17,6 +17,8 @@ import modules.recap as recap
 import modules.sante as sante
 import modules.alertes as alertes
 import modules.couleurs as couleurs
+from modules import fiches
+from modules.fiches import bestiaire_embed, mob_embed, troll_embed
 from classes.coterie import Coterie
 from classes.coterie_hook import Hook
 from classes.event import Event
@@ -298,7 +300,7 @@ def db_troll_fiche(channel_id, troll_id):
     for coterie in coteries:
         text, troll, capas, sources = troll_lookup.troll_fiche(coterie, troll_id)
         if text:
-            return text, (troll.blason_uri or None), troll.link, capas, sources
+            return text, (troll.blason_uri or None), troll.link, capas, sources, troll_lookup.statut_troll(coterie, troll_id)
     return None
 
 LAST_EVENTS_DAYS = 90
@@ -460,13 +462,8 @@ def db_mob_fiche(channel_id, mob_id):
     if not coteries:
         return False
     for c in coteries:
-        f = mob_lookup.mob_fiche(c, mob_id)
+        f = fiches.mob(c, mob_id)
         if f:
-            if f['pos']:
-                t = sg.db.session.get(Being, f['pos'][4])
-                f['vu_par'] = t.nom if t is not None else None
-            f['blason'] = f['mob'].blason_uri
-            f['titre'], f['lien'] = f['mob'].nom_complet, f['mob'].link
             return f
     return None
 
@@ -810,63 +807,6 @@ def parse_mob(value):
     m = re.match(r'^\s*(.+?)\s*\[([^\]]+)\]\s*$', value or '')
     return (m.group(1), m.group(2)) if m else None
 
-def format_capacite(text):
-    """Capacité spéciale -> texte lisible sur plusieurs lignes. Deux formats :
-    « Spores ; Esquive | Vue ; 2T ; De zone » (ancien) et
-    « Spores : Esquive, Vue | 2 tours | de zone » (actuel). Durée et portée facultatives."""
-    text = text.strip()
-    if ';' in text:
-        parts = [p.strip() for p in text.split(';')]
-        nom = parts[0]
-        effets = [e.strip() for e in parts[1].split('|') if e.strip()] if len(parts) > 1 else []
-        rest, tour_re = parts[2:], r'^(\d+)\s*T$'
-    else:
-        head, *rest = [p.strip() for p in text.split(' | ')]
-        nom, _, eff = head.partition(' : ')
-        effets = [e.strip() for e in eff.split(',') if e.strip()]
-        tour_re = r'^(\d+)\s*tours?$'
-    if not nom:
-        return text
-    lines = ['**' + nom + '**']
-    if effets:
-        lines.append('Affecte : ' + ', '.join(effets))
-    meta = []
-    for p in rest:
-        m = re.match(tour_re, p, re.IGNORECASE)
-        if m:
-            n = int(m.group(1))
-            meta.append('Durée : ' + str(n) + (' tours' if n > 1 else ' tour'))
-        elif p:
-            meta.append('Portée : ' + p[0].upper() + p[1:])
-    if meta:
-        lines.append(' | '.join(meta))
-    return '\n'.join(lines)
-
-def bestiaire_embed(text):
-    """Met en forme la fiche texte du bestiaire (une ligne « Libellé : valeur » par caractéristique)."""
-    lines = [l.strip() for l in text.split('\n') if l.strip()]
-    title = lines.pop(0) if lines else 'Bestiaire'
-    embed = discord.Embed(title=title[:256], colour=0x8c2f39)
-    for line in lines:
-        if line.startswith('Basé sur'):
-            embed.set_footer(text=line)
-        elif line.startswith('Blason :'):
-            url = line.split(':', 1)[1].strip()
-            if url.startswith('http'):
-                embed.set_thumbnail(url=url)
-        elif ' : ' in line:
-            label, value = line.split(' : ', 1)
-            if label.lower().startswith('capacit'):
-                embed.add_field(name=label[:256], value=format_capacite(value)[:1024] or '-', inline=False)
-            else:
-                embed.add_field(name=label[:256], value=value[:1024] or '-', inline=len(value) < 40)
-        else:
-            parts = line.split(' ', 1)   # « Niveau 21-23 »
-            embed.add_field(name=parts[0][:256], value=(parts[1] if len(parts) > 1 else '-')[:1024], inline=True)
-        if len(embed.fields) >= 25:
-            break
-    return embed
-
 async def autocomplete_monstre(interaction: discord.Interaction, current: str):
     if len(current.strip()) < 2:
         return []
@@ -905,139 +845,6 @@ async def slash_bestiaire(interaction: discord.Interaction, monstre: str):
         await interaction.followup.send('Aucune CdM connue pour ' + monstre + '.', ephemeral=True)
         return
     await repond(interaction, lambda: [{'embed': bestiaire_embed(text)}])
-
-# Fiche trõll : lignes de la fiche texte SCIZ (gabarit TrollPrivate) rangées par rubrique,
-# compétences et sortilèges lus directement dans les données (troll_lookup)
-TROLL_HEAD = ('Points de vie', 'PA', 'DLA', 'Fatigue', 'Concentration', 'Position')
-TROLL_CARACS = ('PdV', 'Attaque', 'Esquive', 'Réflexe/Stabilité', 'Dégâts', 'Régénération', 'Armure', 'Vue',
-                'Maitrise Magique', 'Résistance Magique', 'Corpulence', 'Agilité', 'PI')
-TROLL_TOUR = {'Durée normale du tour': 'Durée normale', 'Bonus/Malus sur la durée': 'Bonus/malus',
-              'Augmentation due aux blessures': 'Blessures', 'Poids de l\'équipement': 'Équipement',
-              'Durée du prochain tour': 'Prochain tour'}
-TROLL_DATES = ('Vu le ', 'Mis à jour')  # dates de la fiche texte : remplacées par les sources
-
-def _date(d):
-    if d is None:
-        return '?'
-    return d.strftime('%d/%m à %Hh%M') if d.year == datetime.datetime.now().year else d.strftime('%d/%m/%Y')
-
-def sources_footer(sources):
-    lines = []
-    if sources.get('seen'):
-        lines.append('Position vue le ' + _date(sources['seen'][0]) + ' par ' + sources['seen'][1])
-    if sources.get('sp4'):
-        lines.append('Profil (script public) du ' + _date(sources['sp4']))
-    if sources.get('aa'):
-        lines.append('AA du ' + _date(sources['aa'][0]) + ' par ' + sources['aa'][1])
-    return lines
-SKILL_LINE_RE = re.compile(r'^.+? \d+% \(Niveau \d+\)')
-
-# La fiche texte passe par les abréviations du format (« PV 210 », « ATT 3D6… », « Fat. : … ») : libellés complets ici
-FICHE_LABELS = {'PV': 'Points de vie', 'Fat.': 'Fatigue', 'Conc.': 'Concentration', 'ATT': 'Attaque', 'ESQ': 'Esquive',
-                'DEG': 'Dégâts', 'REG': 'Régénération', 'ARM': 'Armure', 'VUE': 'Vue', 'RM': 'Résistance Magique',
-                'MM': 'Maitrise Magique'}
-
-def _label(line):
-    """« Libellé : valeur », ou « Libellé valeur » (« Niveau 52 », « DLA 18h35 ~04h59 », « PI 8/2220 »)."""
-    if ' : ' in line:
-        head, rest = line.split(' : ', 1)
-    else:
-        head, _, rest = line.partition(' ')
-    return FICHE_LABELS.get(head, head), rest
-
-def _chunks(lines, limit=1024):
-    out, cur = [], ''
-    for l in lines:
-        l = l[:limit]
-        if cur and len(cur) + len(l) + 1 > limit:
-            out.append(cur)
-            cur = ''
-        cur += ('\n' if cur else '') + l
-    if cur:
-        out.append(cur)
-    return out
-
-def capa_lines(capas):
-    """Une ligne par capacité, ses niveaux regroupés :
-    « Pistage : 90 % (portée H 116, portée V 58) », « Insultes : niv. 1 90 %, niv. 2 82 % »."""
-    grouped = []
-    for c in capas:
-        if grouped and grouped[-1]['nom'] == c['nom']:
-            grouped[-1]['levels'].append(c)
-        else:
-            grouped.append({'nom': c['nom'], 'type': c['type'], 'levels': [c]})
-    lines = {'Compétence': [], 'Sortilège': []}
-    for g in grouped:
-        pct = lambda c: (str(c['percent']) + ' %') if c['percent'] is not None else '?'
-        if len(g['levels']) == 1:
-            txt = g['nom'] + ' : ' + pct(g['levels'][0])
-        else:
-            txt = g['nom'] + ' : ' + ', '.join('niv. ' + str(c['niv']) + ' ' + pct(c) for c in g['levels'])
-        values = next((c['values'] for c in reversed(g['levels']) if c['values']), None)
-        if values:
-            txt += ' (' + re.sub(r'\s*;\s*', ', ', values).strip() + ')'
-        lines['Sortilège' if g['type'] == 'Sortilège' else 'Compétence'].append(txt)
-    return lines
-
-def troll_embed(text, blason, link, capas, sources):
-    lines = [l.strip() for l in text.split('\n') if l.strip()]
-    title = lines.pop(0) if lines else 'Trõll'
-    embed = discord.Embed(title=title[:256], url=link or None, colour=0x8c2f39)
-    if blason and blason.startswith('http'):
-        embed.set_thumbnail(url=blason)
-    head, caracs, tour, desc = [], [], [], []
-    for line in lines:
-        if SKILL_LINE_RE.match(line):
-            continue  # compétences et sortilèges : lus dans les données
-        if line.startswith(TROLL_DATES):
-            continue
-        label, value = _label(line)
-        value = value.strip()
-        if not value:
-            continue
-        if label == 'Race':
-            desc.insert(0, value)
-        elif label == 'Niveau':
-            desc.append('niveau ' + value)
-        elif label in TROLL_HEAD:
-            if label == 'Position':
-                value = value.replace(' | ', ' / ')
-            elif label == 'DLA':
-                value = re.sub(r'\s*\|?\s*~', '\nsuivante ~', value, count=1)
-            elif label == 'Concentration':
-                value = value.split(' ')[0]
-            head.append((label, value))
-        elif label in TROLL_CARACS:
-            if label in sources.get('from_aa', ()):
-                value += ' (AA)'
-            caracs.append((label, value))
-        elif label in TROLL_TOUR:
-            tour.append(TROLL_TOUR[label] + ' : ' + value)
-        # le reste (bonus orphelins « +0/+0 »…) est ignoré
-    if desc:
-        embed.description = ' | '.join(desc)
-    # Vie actuelle / totale : total = base + bonus phy + mag de la ligne « PdV : 150 +60/+0 »
-    pdv = next((v for l, v in caracs if l == 'PdV'), '')
-    m = re.match(r'^(\d+)\s*([-+]\d+)/([-+]\d+)', pdv)
-    if m:
-        head = [(l, v + ' / ' + str(sum(int(x) for x in m.groups())) if l == 'Points de vie' and v.isdigit() else v) for l, v in head]
-    for label, value in head + caracs:
-        embed.add_field(name=label, value=value[:1024], inline=True)
-    if tour:
-        embed.add_field(name='Durée du tour', value='\n'.join(tour)[:1024], inline=False)
-    dates = sources_footer(sources)
-    budget = 5800 - len(embed) - sum(len(d) + 1 for d in dates)
-    for kind, title_ in (('Compétence', 'Compétences'), ('Sortilège', 'Sortilèges')):
-        parts = _chunks(capa_lines(capas)[kind])
-        for i, part in enumerate(parts):
-            name = title_ if i == 0 else title_ + ' (suite)'
-            if len(embed.fields) >= 25 or len(part) + len(name) > budget:
-                break
-            embed.add_field(name=name, value=part, inline=False)
-            budget -= len(part) + len(name)
-    if dates:
-        embed.set_footer(text='\n'.join(dates)[:2048])
-    return embed
 
 async def autocomplete_troll(interaction: discord.Interaction, current: str):
     current = current.strip()
@@ -1084,53 +891,6 @@ async def slash_troll(interaction: discord.Interaction, troll: str, evenements: 
         return
     log('command PROCESSED from discord /sciz troll ' + troll)
     await send_fiche(interaction, troll_embed(*res), int(troll), evenements)
-
-def _range(r, unit=''):
-    lo, hi = r
-    if lo is None and hi is None:
-        return None
-    if lo == hi:
-        return str(lo) + unit
-    return (str(lo) if lo is not None else '?') + '-' + (str(hi) if hi is not None else '?') + unit
-
-MOB_FIELDS = (('Niveau', 'niv', ''), ('PV', 'pdv', ''), ('ATT', 'att', 'D6'), ('ESQ', 'esq', 'D6'), ('DEG', 'deg', 'D3'),
-              ('REG', 'reg', 'D3'), ('ARM', 'arm', 'D3'), ('ARMP', 'arm_phy', ''), ('ARMM', 'arm_mag', ''), ('VUE', 'vue', ''),
-              ('MM', 'mm', ''), ('RM', 'rm', ''))
-
-def mob_embed(f):
-    m = f['mob']
-    embed = discord.Embed(title=f['titre'][:256], url=f['lien'] or None, colour=0x8c2f39)
-    if f.get('blason') and f['blason'].startswith('http'):
-        embed.set_thumbnail(url=f['blason'])
-    if m.race:
-        embed.description = m.race
-    if f['proprietaire']:
-        embed.add_field(name='Propriétaire', value=discord.utils.escape_markdown(f['proprietaire']), inline=True)
-    if f['blessure'] is not None:
-        vie = _range(f['vie']) if f['vie'] else None
-        embed.add_field(name='Blessure', value=str(f['blessure']) + '%' + (', vie ' + vie if vie else ''), inline=True)
-    if f['pos']:
-        x, y, n, at, by, with_ = f['pos']
-        embed.add_field(name='Position', value='%s / %s / %s\nvu le %s%s' % (x, y, n, at.strftime('%d/%m %Hh%M'),
-                        (' par ' + f['vu_par']) if f.get('vu_par') else ''), inline=True)
-    if f['aggro']:
-        at, troll_id, nom, source, _ = f['aggro']
-        embed.add_field(name='Aggro', value='%s\n%s le %s' % (nom if troll_id is None else '%s (%s)' % (nom, troll_id), source, at.strftime('%d/%m %Hh%M')), inline=True)
-    for label, attr, unit in MOB_FIELDS:
-        v = _range(f[attr], unit)
-        if v:
-            embed.add_field(name=label, value=v, inline=True)
-    if f['capa_desc']:
-        capa = f['capa_desc'] + (' : ' + f['capa_effet'].strip() if f['capa_effet'] else '') + (' | %s tours' % f['capa_tour'] if f['capa_tour'] else '')
-        embed.add_field(name='Capacité spéciale', value=format_capacite(capa)[:1024] or capa[:1024], inline=False)
-    autres = [(k, f[a]) for k, a in (('Attaques/tour', 'nb_att_tour'), ('Vitesse', 'vit_dep'), ('Voit le caché', 'vlc'),
-                                     ('Attaque à distance', 'att_dist'), ('Attaque magique', 'att_mag'), ('Vole', 'vole'))] 
-    autres = [k + ' : ' + ('oui' if v is True else 'non' if v is False else str(v)) for k, v in autres if v not in (None, '')]
-    if autres:
-        embed.add_field(name='Divers', value='\n'.join(autres)[:1024], inline=False)
-    if f['maj']:
-        embed.set_footer(text='CdM et événements de la coterie, dernière mise à jour le ' + f['maj'].strftime('%d/%m/%Y %Hh%M'))
-    return embed
 
 async def autocomplete_mob(interaction: discord.Interaction, current: str):
     try:
@@ -1188,11 +948,10 @@ def _hm(d, now):
     """« 14h12 », ou « 20/12 01h06 » si ce n'est pas aujourd'hui"""
     return d.strftime('%Hh%M') if d.date() == now.date() else d.strftime('%d/%m %Hh%M')
 
-REPORT_MAX = datetime.timedelta(days=2)   # au-delà, profil trop ancien : membre seulement nommé en bas
 
 def _recents(rows, now):
-    """(membres à afficher, profils trop anciens : DLA inconnue, ou reportée depuis plus de REPORT_MAX)"""
-    recent = lambda r: r['dla'] is not None and (not r['stale'] or now - r['dla'] <= REPORT_MAX)
+    """(membres à afficher, profils trop anciens : DLA inconnue, ou reportée depuis plus de troll_lookup.REPORT_MAX)"""
+    recent = lambda r: troll_lookup.recente(r, now)
     return [r for r in rows if recent(r)], [r for r in rows if not recent(r)]
 
 def dla_lines(rows, now):
@@ -1208,33 +967,21 @@ def dla_lines(rows, now):
                      + (' → ~' + r['dla_next'].strftime('%Hh%M') if r['dla_next'] else ''))   # heure seule : le jour se devine
     return lines, [("DLA dépassée depuis plus d'un tour", [r for r in shown if r['stale']]), ('Sans DLA récente', old)]
 
-PV_TOURS = 5   # /sciz pv : activations à venir regardées
 
 def pv_lines(rows, now):
     """/sciz pv : PV, régénération et PV à la réactivation. Pastille et ordre : le plus bas des PV actuels et du pire cas à
-    la réactivation, du plus menacé au moins blessé ; pastille noire si le pire cas tue. Puis REG et PV des PV_TOURS
+    la réactivation, du plus menacé au moins blessé ; pastille noire si le pire cas tue. Puis REG et PV des troll_lookup.PV_TOURS
     activations suivantes, à chaque changement (« T+2 PV -58 »), s'il y a une perte de PV ou un malus de REG. « Full » : au maximum, encore au maximum après la
     réactivation dans le pire cas, et sans perte de PV aux suivantes. Renvoie (lignes, notes)."""
     shown, old = _recents(rows, now)
     out, full = [], []
     for r in shown:
-        tours = troll_lookup.reg_pv_tours(r, PV_TOURS)
-        reg, pv = tours[0][:2]
-        # Tours suivants (décumul recalculé à chacun), écrits seulement s'ils font perdre des PV ou si la régénération
-        # estimée (2 PV par D3 en moyenne, plus les bonus) y serait négative ; seul ce qui est en cause est écrit
-        de = r['reg_de'] if r['reg_de'] is not None else 0
-        suite = []
-        for i, (g, x, _, _) in enumerate(tours[1:], 2):
-            t = (' **REG** %sD3 %+d' % (r['reg_de'] if r['reg_de'] is not None else '?', g) if 2 * de + g < 0 else '') + (' **PV** %+d' % x if x < 0 else '')
-            if t:
-                suite.append('T+%d' % i + t)
+        d = troll_lookup.menace(r)
+        (reg, pv), suite, lo, hi, bas, mort = d['tours'][0][:2], d['suite'], d['lo'], d['hi'], d['bas'], d['mort']
         p, m = r['pdv'], r['pdv_max']
-        lo, hi = troll_lookup.pv_reactivation(p, m, r['reg_de'], reg, pv)
-        if p is not None and m and p >= m and (lo >= m if lo is not None else pv >= 0 and reg >= 0) and all(x[1] >= 0 for x in tours[1:]):
+        if d['plein']:
             full.append(r)
             continue
-        mort = lo is not None and lo <= 0
-        bas = min(p, lo) if p is not None and lo is not None else p
         quand = 'Activable' if r['dla_passed'] else '**DLA** ' + _hm(r['dla'], now)
         est = '?' if lo is None else str(max(lo, 0)) if lo == hi else '%d à %d' % (max(lo, 0), max(hi, 0))
         line = (('⚫' if mort else _pv_mark(bas, m)) + ' ' + r['nom'] + ' (' + str(r['id']) + ') | **PV** '
@@ -1251,16 +998,9 @@ def status_lines(rows, now):
     shown, old = _recents(rows, now)
     lines, rien = [], []
     for r in sorted(shown, key=lambda r: r['nom'].lower()):
-        parts = list(r['states'])
-        if r['concentration']:
-            parts.append('**CONC** %+d%%' % r['concentration'])
-        if r['fatigue']:
-            parts.append('**FAT** %s' % r['fatigue'])
-        cur, nxt = (re.sub(r'\b(ATT|ESQ|DEG|ARM|VUE|RM|MM|TOUR)\b', r'**\1**', t) for t in troll_lookup.malus_status(r))
-        malus = ' → '.join(x for x in (cur, nxt if nxt != cur else '') if x)
-        parts += ['→ ' + malus if not cur and malus else malus] if malus else []
-        if parts:
-            lines.append(r['nom'] + ' (' + str(r['id']) + ') : ' + ' | '.join(parts))
+        statut = troll_lookup.statut(r)
+        if statut:
+            lines.append(r['nom'] + ' (' + str(r['id']) + ') : ' + statut)
         else:
             rien.append(r)
     return lines, [('Rien à signaler', rien), ('Sans DLA récente', old)]
@@ -1372,35 +1112,12 @@ async def slash_event(interaction: discord.Interaction, qui: str, filtre: str = 
     vide = 'Aucun événement contenant « %s » parmi les derniers de la coterie.' % filtre.strip() if filtre and filtre.strip() else None
     await repond(interaction, lambda: [{'embed': last_events_embed(lines, titre[:256], vide)}])
 
-def _h(t, now=None):
-    now = now or datetime.datetime.now()
-    return t.strftime('%Hh%M' if t.date() == now.date() else '%d/%m %Hh%M')
-
 def recap_embed(r):
     """Carte de /sciz recap : PV restants d'abord, prochaine réactivation, puis les faits depuis la première blessure."""
-    e, out, now = r['etat'], [], datetime.datetime.now()
+    now = datetime.datetime.now()
     abr = (sg.format or {}).get(sg.CONF_FORMAT_ABREVIATIONS) or {}
-    m = r['pv_max'] if r['pv_max'] and None not in r['pv_max'] else None
-    if e['mort'] or r['mort']:
-        out.append('💀 **Mort**' + (' le %s (%s)' % (_h(e['mort']['t'], now), sg.no.abbreviate(e['mort']['texte'].split(' : ')[0], abr)) if e['mort'] else ''))
-    elif r['membre']:
-        out.append(r['membre'])
-    elif e['lo'] is not None:
-        rng = recap.fourchette
-        out.append('**%s**%s PV' % (rng(e['lo'], e['hi']), '/' + rng(*m) if m else '') + (' (%s%%)' % rng(100 * e['lo'] // m[1], min(100, -(-100 * e['hi'] // m[0])) if m[0] else 100) if m and m[1] != float('inf') else ''))
-        if r.get('estimation'):
-            lo, hi, m0, m1, n = r['estimation']
-            out.append('Bestiaire : ~%s/%s PV (%d monstre%s)' % (rng(lo, hi), rng(m0, m1), n, 's' if n > 1 else ''))
-        if e.get('prochaine'):
-            p0, p1 = e['prochaine']
-            out.append('DLA %s | Prochaine %s-%s (%s)' % ('supposée %s-%s' % tuple(_h(t, now) for t in e['supposee']) if e.get('supposee') else _h(e['derniere'], now), _h(p0, now), _h(p1, now), rng(*r['tour']) + 'h'))
-            if e.get('gain') and r['reg']:
-                a, b = e['gain']
-                apres = (e['lo'] + a, min(e['hi'] + b, m[1]) if m else e['hi'] + b)
-                out.append('Réactivation : %s PV (+%s PV%s)' % (rng(*apres), rng(a, b), ', REG -%d' % e['malus'] if e['malus'] else ''))
-    else:
-        out.append('PV restants inconnus : ni PV max, ni CdM ou AA.')
-    lignes = ['`%s` %s' % (_h(t, now), sg.no.abbreviate(texte, abr)) for t, texte in reversed(r['lignes'])]   # les plus récents en haut
+    out = recap.resume(r, now)
+    lignes = ['`%s` %s' % (recap.heure(t, now), sg.no.abbreviate(texte, abr)) for t, texte in reversed(r['lignes'])]   # les plus récents en haut
     corps = []
     for l in lignes:
         if sum(len(x) + 1 for x in corps) + len(l) > 3300:

@@ -35,7 +35,7 @@ class Hook(sg.sqlalchemybase):
     id = Column(Integer, primary_key=True, autoincrement=True)
     # Coterie identifier
     coterie_id = Column(Integer, ForeignKey('coterie.id'))
-    # Type of hook (can currently be Miaou or Discord)
+    # Type of hook (Miaou, Discord, ou Mountyzilla : l'extension du jeu, sans jeton, gardée comme cible des filtres)
     type = Column(String(50), nullable=False)
     # JWT
     jwt = Column(Text)
@@ -58,9 +58,9 @@ class Hook(sg.sqlalchemybase):
         by_id = {getattr(r, key.key): r for r in rows}
         return [by_id[i] for i in dict.fromkeys(int(i) for i in ids) if i in by_id]
 
+    # Les get_*_for ne contrôlent pas l'accès : les routes le font (membre de la coterie)
     # Use the hook to get specific treasures
-    def get_treasures_for(self, treasures_id):
-        if self.jwt is None: return
+    def get_treasures_for(self, treasures_id, maximum=100):
         users_id = self.coterie.members_list_sharing(True, None, True)
         q = sg.db.session.query(TresorPrivate).join(TresorPrivate.tresor_meta).filter(TresorPrivate.viewer_id.in_(users_id))
         return [{
@@ -70,18 +70,17 @@ class Hook(sg.sqlalchemybase):
             'templates': t.templates,
             'mithril': t.mithril,
             'effet': t.effet,
-        } for t in self._latest(q, TresorPrivate.tresor_id, treasures_id[:100], TresorPrivate.last_reconciliation_at.desc().nullslast())]
+        } for t in self._latest(q, TresorPrivate.tresor_id, treasures_id[:maximum], TresorPrivate.last_reconciliation_at.desc().nullslast())]
 
     # Use the hook to get specific portals
-    def get_portals_for(self, portals_id):
-        if self.jwt is None: return
+    def get_portals_for(self, portals_id, maximum=100):
         users_id = self.coterie.members_list_sharing(True, None, True)
         res = sg.db.session.query(Portail) \
-            .filter(and_(Portail.id.in_(portals_id[:100]), Portail.owner_id.in_(users_id))).all()
+            .filter(and_(Portail.id.in_(portals_id[:maximum]), Portail.owner_id.in_(users_id))).all()
         return [{
             'id': tp.id,
             'owner_id': tp.owner_id,
-            'owner_nom': tp.owner.nom if tp.owner else None,
+            'owner_nom': '%s (%d)' % (tp.owner.nom, tp.owner_id) if tp.owner else None,
             'creation': tp.creation_datetime,
             'pos_x_dst': tp.pos_x_dst,
             'pos_y_dst': tp.pos_y_dst,
@@ -90,47 +89,42 @@ class Hook(sg.sqlalchemybase):
 
     # Use the hook to get specific trolls
     def get_trolls_for(self):
-        if self.jwt is None: return
         users_id = self.coterie.members_list_sharing(None, True, True, True)
-        filters = ['statut', 'action', 'resistance', 'maitrise', 'corpulence', 'agilite', 'armure', 'vue', 'regeneration', 'degats', 'attaque', 'esquive', 'reflexe']
         q = sg.db.session.query(TrollPrivate).filter(TrollPrivate.viewer_id.in_(users_id))
+        trolls = list(self._latest(q, TrollPrivate.troll_id, users_id, TrollPrivate.last_reconciliation_at.desc().nullslast()))
+        from modules import carte   # carte importe les coteries
+        src = carte.origines([(t.troll_id, t.last_seen_at, t.last_seen_by, t.last_seen_with, t.last_sp4_update_at) for t in trolls], users_id)
         return [{
             'id': t.troll_id,
             'nom': t.troll.nom,
+            'vu_le': src[t.troll_id][0],
+            'source': src[t.troll_id][1],
             'niv': t.troll.niv,
             'race': t.troll.race,
             'pdv': t.pdv,
             'pdv_max': t.pdv_max,
             'dla': t.next_dla.strftime('%d/%m %H:%M:%S') if t.next_dla else None,
-            'fatigue': t.str_fatigue,
+            'dla_suivante': t.estimate_dla.strftime('%d/%m %H:%M:%S') if t.estimate_dla else None,
             'pa': t.pa,
-            'concentration': t.concentration,
             'pos_x': t.pos_x,
             'pos_y': t.pos_y,
             'pos_n': t.pos_n,
-            'statut': t.statut,
-            'guilde_nom': t.troll.guilde.nom if t.troll.guilde else '',
-            'guilde_id': t.troll.guilde.id if t.troll.guilde else '',
-            'last_event_update_at': t.last_event_update_at,
             'last_profile_update_at': sg.max_datetime(t.last_sp4_update_at, t.last_reconciliation_at),
-            'caracs': '\n'.join(sg.no.stringify(t, filters=filters, stringifyTrollCapa=False).split('\n')[1:])
-        } for t in self._latest(q, TrollPrivate.troll_id, users_id, TrollPrivate.last_reconciliation_at.desc().nullslast())]
+        } for t in trolls]
 
     # Use the hook to get specific mushrooms
-    def get_mushrooms_for(self, mushrooms_id):
-        if self.jwt is None: return
+    def get_mushrooms_for(self, mushrooms_id, maximum=100):
         users_id = self.coterie.members_list_sharing(True, None, True)
         q = sg.db.session.query(ChampiPrivate).filter(ChampiPrivate.viewer_id.in_(users_id), ChampiPrivate.nom != None)
         return [{
             'id': m.champi_id,
             'nom': m.nom,
             'qualite': m.qualite,
-        } for m in self._latest(q, ChampiPrivate.champi_id, mushrooms_id[:100],
+        } for m in self._latest(q, ChampiPrivate.champi_id, mushrooms_id[:maximum],
                                 ChampiPrivate.last_event_update_at.desc().nullslast(), ChampiPrivate.last_seen_at.desc().nullslast())]
 
     # Use the hook to get specific traps
     def get_traps_for(self, pos_x, pos_y, pos_n, view_h, view_v):
-        if self.jwt is None: return
         # Build the list of active users
         users_id = self.coterie.members_list_sharing(True, None, True)
         # Find the traps
@@ -140,9 +134,12 @@ class Hook(sg.sqlalchemybase):
                          Lieu.pos_n >= pos_n - view_v, Lieu.pos_n <= pos_n + view_v,
                          Lieu.owner_id.in_(users_id), Lieu.destroyed == False)) \
             .order_by(Lieu.last_seen_at.desc().nullslast()).all()
+        from modules import carte   # carte importe les coteries
+        degats = carte.degats_pieges(self.coterie, [t.id for t in _traps])
         return [{
             'id': t.id,
-            'owner_id': t.owner_id,
+            'degats': degats.get(t.id),
+            'owner_nom': '%s (%d)' % (t.owner.nom, t.owner_id) if t.owner else None,
             'pos_x': t.pos_x,
             'pos_y': t.pos_y,
             'pos_n': t.pos_n,
@@ -152,8 +149,8 @@ class Hook(sg.sqlalchemybase):
         } for t in _traps]
 
     # Use the hook to get specific events
-    def get_events_for(self, being_id, start_time, end_time):
-        if self.jwt is None: return
+    def get_events_for(self, being_id, start_time, end_time, heures=None):
+        """heures : ne rendre que les événements à moins de 5 s d'une de ces heures (les 50 premiers sinon)"""
         # Build the list of active users
         users_id = self.coterie.members_list_sharing(None, None, True)
         # Find the events
@@ -203,7 +200,9 @@ class Hook(sg.sqlalchemybase):
         # MOVE events
         if incoterie:
             u = u.union_all(sg.db.session.query(moveEvent.id, moveEvent.time).join(aliased(Event)).filter(sf))
-        events = u.order_by(asc(Event.time)).limit(50).all()
+        events = u.order_by(asc(Event.time)).limit(50 if heures is None else 5000).all()
+        if heures is not None:
+            events = [e for e in events if any(abs((e[1] - h).total_seconds()) <= 5 for h in heures)][-500:]
         # Get the actual events
         events = sg.db.session.query(Event).filter(Event.id.in_([e[0] for e in events])).order_by(asc(Event.time)).all()
         # Stringify the events

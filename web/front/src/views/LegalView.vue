@@ -44,7 +44,7 @@
         <h3 id="utilisation"><a href="#utilisation" class="anchor" aria-label="Lien vers cette section" @click.prevent="go('utilisation')">#</a>Utilisation et partage</h3>
         <ul>
           <li>Vos données servent uniquement à faire fonctionner SCIZ : classer et afficher vos notifications, et les partager avec vos coteries selon les réglages que vous choisissez.</li>
-          <li>Les membres d'une coterie voient ce que vous y partagez. Les intégrations activées par une coterie (Discord, Miaou, Mountyzilla) reçoivent ses notifications.</li>
+          <li>Les membres d'une coterie voient ce que vous y partagez. Les intégrations activées par une coterie (Discord, Miaou) reçoivent ses notifications.</li>
           <li>Si vous activez les notifications desktop, SCIZ garde l'adresse de notification de votre navigateur, jusqu'à ce que vous les désactiviez ou vous déconnectiez. Les notifications passent par le service de l'éditeur du navigateur (Google, Mozilla, Microsoft ou Apple), chiffrées : il ne peut pas les lire.</li>
           <li>Les CdM alimentent le bestiaire commun, consultable par tous les utilisateurs de SCIZ et depuis le bot Discord.</li>
           <li>SCIZ est hébergé par Hetzner Online GmbH, en Allemagne (Union européenne). Aucune autre donnée n'est transmise à des tiers.</li>
@@ -60,6 +60,7 @@
         <h3 id="cookies"><a href="#cookies" class="anchor" aria-label="Lien vers cette section" @click.prevent="go('cookies')">#</a>Cookies et stockage local</h3>
         <ul>
           <li>Un seul cookie, <code>sciz_session</code>, qui vous garde connecté. Il expire à la fin de la durée de session choisie dans votre profil.</li>
+          <li>L'extension SCIZ dans MountyHall garde dans votre navigateur un jeton de lecture valable 90 jours, vos réglages et les dernières données affichées, pour les remontrer sans attendre (30 minutes, une heure pour la carte). Elle se connecte seule si vous êtes inscrit à SCIZ ; désactivez-la dans les options du jeu pour l'arrêter.</li>
           <li>Vos préférences d'affichage (thème, coterie, filtres) sont enregistrées dans votre navigateur.</li>
           <li>Aucun traceur ni mesure d'audience. Les polices sont hébergées par SCIZ. Les blasons sont chargés depuis leur site d'origine (MountyHall ou l'hébergeur choisi), qui voit alors votre adresse IP.</li>
         </ul>

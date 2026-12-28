@@ -122,7 +122,7 @@ export const deleteEvent = (id) => del('/events/' + id)
 // CARTE
 // id -1 : la carte communautaire
 const carteDe = (id) => '/carte/' + (id < 0 ? 'communautaire' : id)
-export const getCarte = (coterieId, jours) => get(`${carteDe(coterieId)}?jours=${jours}`)
+export const getCarte = (coterieId, jours, pres = {}) => get(`${carteDe(coterieId)}?${new URLSearchParams({ jours, ...pres })}`)
 export const getCarteLieux = () => get('/carte/lieux')
 export const getCarteStations = () => get('/carte/stations')
 export const getCarteFiche = (coterieId, genre, id) => get(`${carteDe(coterieId)}/${genre}/${id}`)

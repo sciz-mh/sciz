@@ -87,7 +87,8 @@ const emit = defineEmits(['update:modelValue'])
 const targets = computed(() => [
   ...(props.voliere ? [{ id: 'voliere', label: 'Volière' }] : []),
   { id: 'desktop', label: 'Desktop', icon: mdiBellRingOutline },
-  ...props.hooks.map((h) => ({ id: h.id, label: h.type, logo: image('logo-' + h.type.toLowerCase()) })),
+  ...props.hooks.map((h) => (h.type === 'Mountyzilla'   // en base, l'extension du jeu garde l'ancien nom
+    ? { id: h.id, label: 'MountyHall', logo: image('logo-mh') } : { id: h.id, label: h.type, logo: image('logo-' + h.type.toLowerCase()) })),
 ])
 
 const f = computed(() => ({ types_exclus: [], mots: [], cibles: targets.value.map((c) => c.id), ...(props.modelValue || {}) }))

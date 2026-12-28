@@ -38,7 +38,7 @@ Les réponses ne sont visibles que par l'auteur de la commande. Un bouton « Par
   qui ont la permission « Gérer les salons ». Réponse visible par tout le salon.
 - `/sciz bestiaire monstre:` : fiche consolidée d'un monstre à partir des CdM partagées, avec
   auto-complétion du nom (« Nom [Âge] »). Fonctionne dans tout salon, sans coterie associée.
-- `/sciz troll troll:` : fiche d'un trõll connu de la coterie du salon (profil, caractéristiques,
+- `/sciz troll troll:` : fiche d'un trõll connu de la coterie du salon (profil, état, fatigue, bonus/malus et PV à venir, caractéristiques,
   tour, compétences et sorts), avec auto-complétion par nom ou numéro. Sources, coterie par
   coterie (jamais les données recopiées depuis d'autres coteries) :
   - profil (script public) : si le trõll est membre et partage « Mon profil » ; ses valeurs font

@@ -249,9 +249,9 @@ def being_events_sql(being_id):
 
 RECAP_MAX = 400   # événements lus au plus pour /sciz recap
 
-def bilan_pv(hook, being_id, jusqua=None, ligne_membre=None):
+def bilan_pv(hook, being_id, jusqua=None, ligne_membre=None, bestiaire=True):
     """Bilan des PV d'un trõll ou d'un monstre pour la coterie de ce hook (dict), None si elle ne sait rien de lui.
-    jusqua : événement à ne pas dépasser (alertes) ; le bestiaire, jusqu'à 30 s de lecture, n'est alors pas consulté.
+    jusqua : événement à ne pas dépasser (alertes) ; le bestiaire, jusqu'à 30 s de lecture, n'est alors pas consulté (ni avec bestiaire=False).
     ligne_membre(statut, heure) : ligne de /sciz pv d'un membre."""
     # Chargées ici : le calcul seul se teste sans base
     from classes.being import Being
@@ -289,7 +289,7 @@ def bilan_pv(hook, being_id, jusqua=None, ligne_membre=None):
     if mob:
         f = mob_lookup.mob_fiche(coterie, being_id) or {}
         r['pv_max'], r['reg'], r['tour'] = paire_pv(f.get('pdv')), paire(f.get('reg')), paire(f.get('tour'))
-        if jusqua is None and (r['pv_max'] is None or r['reg'] is None or r['tour'] is None):   # sans CdM de la coterie : bestiaire (même nom et même âge)
+        if bestiaire and jusqua is None and (r['pv_max'] is None or r['reg'] is None or r['tour'] is None):   # sans CdM de la coterie : bestiaire (même nom et même âge)
             pm, n, _ = sg.req.bestiaire_mob(being.nom, being.age)
             if n:
                 r['bestiaire'] = True
@@ -317,7 +317,7 @@ def bilan_pv(hook, being_id, jusqua=None, ligne_membre=None):
     r['lignes'], r['etat'] = estime(fs, r['pv_max'], r['reg'], r['tour'], now)
     r['mort'] = getattr(being, 'mort', False)
     # CdM trop vague (« supérieurs à 200 ») : seconde estimation avec les PV des mêmes monstres dans le bestiaire
-    best = pv_bestiaire(being.nom, being.age, r['pv_max'][0]) if mob and jusqua is None and r['pv_max'] and r['pv_max'][1] == math.inf else None
+    best = pv_bestiaire(being.nom, being.age, r['pv_max'][0]) if mob and bestiaire and jusqua is None and r['pv_max'] and r['pv_max'][1] == math.inf else None
     if best:
         lignes_b, etat_b = estime(fs, best[:2], r['reg'], r['tour'], now, hypotheses=False)   # mêmes lignes que l'estimation principale
         r['lignes'] = ajoute_bestiaire(r['lignes'], lignes_b)
@@ -325,9 +325,73 @@ def bilan_pv(hook, being_id, jusqua=None, ligne_membre=None):
     return r
 
 
+def heure(t, now=None):
+    now = now or datetime.datetime.now()
+    return t.strftime('%Hh%M' if t.date() == now.date() else '%d/%m %Hh%M')
+
+
+def resume(r, now):
+    """Lignes d'en-tête de /sciz recap : PV restants, puis prochaine réactivation"""
+    import modules.globals as sg
+    abr = (sg.format or {}).get(sg.CONF_FORMAT_ABREVIATIONS) or {}
+    e, out = r['etat'], []
+    m = r['pv_max'] if r['pv_max'] and None not in r['pv_max'] else None
+    if e['mort'] or r['mort']:
+        out.append('💀 **Mort**' + (' le %s (%s)' % (heure(e['mort']['t'], now), sg.no.abbreviate(e['mort']['texte'].split(' : ')[0], abr)) if e['mort'] else ''))
+    elif r['membre']:
+        out.append(r['membre'])
+    elif e['lo'] is not None:
+        rng = fourchette
+        out.append('**%s**%s PV' % (rng(e['lo'], e['hi']), '/' + rng(*m) if m else '') + (' (%s%%)' % rng(100 * e['lo'] // m[1], min(100, -(-100 * e['hi'] // m[0])) if m[0] else 100) if m and m[1] != math.inf else ''))
+        if r.get('estimation'):
+            lo, hi, m0, m1, n = r['estimation']
+            out.append('Bestiaire : ~%s/%s PV (%d monstre%s)' % (rng(lo, hi), rng(m0, m1), n, 's' if n > 1 else ''))
+        if e.get('prochaine'):
+            p0, p1 = e['prochaine']
+            out.append('DLA %s | Prochaine %s-%s (%s)' % ('supposée %s-%s' % tuple(heure(t, now) for t in e['supposee']) if e.get('supposee') else heure(e['derniere'], now), heure(p0, now), heure(p1, now), rng(*r['tour']) + 'h'))
+            if e.get('gain') and r['reg']:
+                a, b = e['gain']
+                apres = tuple(min(v, m[1]) if m else v for v in (e['lo'] + a, e['hi'] + b))
+                out.append('Réactivation : %s PV (+%s PV%s)' % (rng(*apres), rng(a, b), ', REG -%d' % e['malus'] if e['malus'] else ''))
+    else:
+        out.append('PV restants inconnus : ni PV max, ni CdM ou AA.')
+    return out
+
+
+def etat_court(r):
+    """{'blessure': (min, max) en % ou None, 'pv': « 143-163/260-280 »} d'un bilan, None si mort ou sans PV connus"""
+    e, m = r['etat'], r['pv_max'] if r['pv_max'] and None not in r['pv_max'] else None
+    if e['mort'] or r['mort'] or e['lo'] is None or not m:
+        return None
+    pleine = (e['lo'], e['hi']) == tuple(m)
+    pct = (0, 0) if pleine else None if m[1] == math.inf or not m[0] else (100 - min(100, -(-100 * e['hi'] // m[0])), 100 - 100 * e['lo'] // m[1])
+    return {'blessure': pct, 'pv': fourchette(*m) if pleine else fourchette(e['lo'], e['hi']) + '/' + fourchette(*m)}
+
+
+SUIVIS_MAX = 60   # shortcut: 40 ms par monstre ; au-delà, seulement les derniers touchés, à calculer d'un seul coup si une vue en compte plus
+
+def blesses(hook, ids):
+    """{id: etat_court} des monstres de cette liste que la coterie a frappés ou examinés ces derniers jours"""
+    from sqlalchemy import text as sql_text
+    import modules.globals as sg
+    membres = hook.coterie.members_list_sharing(None, None, True, True)
+    if not ids or not membres:
+        return {}
+    suivis = sg.db.session.execute(sql_text(
+        'with m as materialized (select id, time from event where owner_id = any(:o) and time >= :t) '
+        'select b, max(time) from (select x.def_id b, m.time from m join event_battle x on x.id = m.id where x.def_id = any(:i) '
+        'union all select x.mob_id, m.time from m join event_cdm x on x.id = m.id where x.mob_id = any(:i)) q group by b order by 2 desc limit :n'),
+        {'o': membres, 't': datetime.datetime.now() - datetime.timedelta(days=JOURS), 'i': list(ids), 'n': SUIVIS_MAX}).fetchall()
+    bilans = {i: bilan_pv(hook, i, bestiaire=False) for i, _ in suivis}
+    return {i: c for i, c in ((i, r and etat_court(r)) for i, r in bilans.items()) if c}
+
+
 if __name__ == '__main__':
     T = lambda h, m=0: datetime.datetime(2026, 12, 18, 0, 0) + datetime.timedelta(hours=h, minutes=m)
     assert blessure_vie(90, 350, 370) == (17, 52) and blessure_vie(0, 350, 370) == (350, 370)
+    bil = lambda lo, hi, m, mort=None: etat_court({'etat': {'lo': lo, 'hi': hi, 'mort': mort}, 'mort': False, 'pv_max': m})
+    assert bil(143, 163, (260, 280)) == {'blessure': (37, 49), 'pv': '143-163/260-280'} and bil(330, 350, (330, 350)) == {'blessure': (0, 0), 'pv': '330-350'}
+    assert bil(115, math.inf, (200, math.inf)) == {'blessure': None, 'pv': '>115/>200'} and bil(0, 0, (260, 280), True) is None and bil(None, None, None) is None
     assert malus_reg("Il aura, de plus, un malus de -27 points pour ses deux prochaines régénérations.") == [(27, 2)]
     assert malus_reg("un malus de -5 points pour sa prochaine régénération") == [(5, 1)]
     assert paire((20, None)) == (20, 20) and paire((None, None)) is None and paire(None) is None

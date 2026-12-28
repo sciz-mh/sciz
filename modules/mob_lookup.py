@@ -25,6 +25,12 @@ def _members(coterie):
     return events, events | view
 
 
+def proprietaires(coterie, ids):
+    """[{id, nom}] : le propriétaire de ces suivants, le dernier connu d'un membre (même règle que mob_fiche)"""
+    q = sg.db.session.query(MobPrivate).filter(MobPrivate.viewer_id.in_(_members(coterie)[1]), MobPrivate.mob_id.in_(ids), MobPrivate.owner_id != None)
+    return [{'id': m.mob_id, 'nom': '%s (%d)' % (m.owner.nom, m.owner_id)} for m in q.distinct(MobPrivate.mob_id).order_by(MobPrivate.mob_id, MobPrivate.last_seen_at.desc().nullslast())]
+
+
 def recent_mobs(coterie, limit=25, days=10):
     """Monstres des événements récents des membres (combats, CdM), du plus récent au plus ancien : [(id, nom, âge)]."""
     events, _ = _members(coterie)

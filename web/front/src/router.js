@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { isAuthenticated, loadSession, setExpireHandler } from './lib/session'
+import { apercu, isAuthenticated, loadSession, setExpireHandler } from './lib/session'
 import { setUnauthorizedHandler } from './lib/api'
 import { clearSession } from './lib/session'
 
@@ -38,6 +38,11 @@ const router = createRouter({
 })
 
 router.beforeEach((to) => {
+  // L'aperçu dans le jeu ne montre que la carte : le reste du site s'ouvre dans un onglet
+  if (apercu && isAuthenticated() && to.name !== 'carte') {
+    window.open(to.fullPath, '_blank', 'noopener')
+    return false
+  }
   if (!isAuthenticated()) loadSession()
   const auth = isAuthenticated()
   if (!to.meta.public && !auth) {

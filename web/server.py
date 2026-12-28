@@ -22,14 +22,15 @@ from classes.event import Event
 from classes.event_cdm import cdmEvent
 from modules.mh_caller import MhCaller
 from modules.sql_helper import unaccent
-from modules import carte, desktop, diplomatie, mh_statiques, stats, troll_lookup
+from modules import carte, desktop, diplomatie, mh_statiques, mob_lookup, recap, stats, troll_lookup
 from functools import wraps
 from flask import Flask, render_template, jsonify, request, make_response, redirect, session
 from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt_identity, get_jwt
 from flask_jwt_extended.exceptions import NoAuthorizationError
 from sqlalchemy import func, or_, and_, desc, text
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 from oauthlib.oauth2 import WebApplicationClient
-import datetime, gzip, re, sys, logging
+import datetime, gzip, json, re, sys, logging
 import modules.globals as sg
 import traceback
 
@@ -114,13 +115,6 @@ def add_claims_to_access_token(identity):
     else:
         return { 'sub': identity.id }
 
-def jwt_check(view_function):
-    @wraps(view_function)
-    @jwt_required()
-    def wrapper(*args, **kwargs):
-        return view_function(*args, **kwargs)
-    return wrapper
-
 def user_jwt_check(view_function):
     @wraps(view_function)
     @jwt_required()
@@ -131,22 +125,47 @@ def user_jwt_check(view_function):
         return view_function(*args, **kwargs)
     return wrapper
 
-def hook_jwt_check(view_function):
+# EXTENSION MOUNTYHALL (web/front/public/sciz.js) : son jeton est lisible par les autres scripts du jeu,
+# il n'ouvre donc que les routes /api/extension, le bestiaire, la carte et la fiche du trollarium, en lecture seule
+# Le jeu et ses relais : seules ces adresses reçoivent le jeton (les mêmes que les @match du script)
+EXTENSION_ORIGINES = ('https://games.mountyhall.com', 'https://mhp.mh.raistlin.fr', 'https://mh2.mh.raistlin.fr')
+EXTENSION_JOURS = 90
+
+def jeton_extension(user, duree):
+    return create_access_token(identity=user, expires_delta=duree, additional_claims={'hook_type': 'EXT'})
+
+def etat_extension():
+    """state signé de la connexion sans fenêtre : l'extension ne partage pas le cookie de session de SCIZ"""
+    return URLSafeTimedSerializer(webapp.config['SECRET_KEY'], salt='extension')
+
+def extension_check(view_function):
     @wraps(view_function)
     @jwt_required()
     def wrapper(*args, **kwargs):
-        jwt_data = get_jwt()
-        try:
-            authorized = jwt_data['hook_type'] == 'HOOK'
-        except:
-            # Backward compatibility with OLD SCIZ version
-            authorized = jwt_data['user_claims']['hook_type'] == 'HOOK'
-        if not authorized:
+        if get_jwt().get('hook_type') != 'EXT':
             raise NoAuthorizationError('Non autorisé')
-        hook = sg.db.session.query(Hook.id, Hook.type).filter(Hook.jwt==request.headers['Authorization']).first()
-        if hook is None:
-            raise NoAuthorizationError('Hook révoqué')
         return view_function(*args, **kwargs)
+    return wrapper
+
+def lecture_check(view_function):
+    """Utilisateur connecté, ou aperçu ouvert par l'extension (jamais « toutes les coteries », même pour l'administrateur)"""
+    @wraps(view_function)
+    @jwt_required()
+    def wrapper(**kwargs):
+        genre = get_jwt().get('hook_type')
+        if genre != 'USER' and not (genre == 'EXT' and kwargs.get('coterie_id') != 0):
+            raise NoAuthorizationError('Non autorisé')
+        return view_function(**kwargs)
+    return wrapper
+
+def extension_coterie_check(view_function):
+    @wraps(view_function)
+    @extension_check
+    def wrapper(coterie_id):
+        coterie = sg.db.session.get(Coterie, coterie_id)
+        if coterie is None or not coterie.has_partage(int(get_jwt_identity())):
+            return jsonify(message='Autorisation requise'), 403
+        return view_function(coterie.hook_mountyzilla)
     return wrapper
 
 ADMIN_TROLL_ID = 104126   # créateur de SCIZ : seul à voir toutes les coteries et à se connecter comme un autre (pas sa maisonnée)
@@ -173,7 +192,8 @@ def login():
     # Le retour de MountyHall arrive sur www.sciz.fr : le state doit être gardé dans la session de ce même hôte.
     # Derrière Passenger, request.host ne donne pas l'hôte public : on passe donc toujours une fois par www.sciz.fr.
     if request.args.get('w') is None:
-        return redirect('https://www.sciz.fr/api/login?w=1')
+        return redirect('https://www.sciz.fr/api/login?w=1' + ('&ext=1' if request.args.get('ext') == '1' else ''))
+    session['oauth_ext'] = request.args.get('ext') == '1'
     session['oauth_state'] = secrets.token_urlsafe(32)
     url = client.prepare_request_uri(
         authorization_url,
@@ -184,12 +204,29 @@ def login():
     )
     return redirect(url)
 
+def page_extension(jeton):
+    """Fin de la connexion ouverte par l'extension : le jeton n'est remis qu'à une page du jeu"""
+    texte = 'Connexion réussie, vous pouvez fermer cette fenêtre.' if jeton else 'La connexion à SCIZ a échoué. Fermez cette fenêtre et réessayez.'
+    # Le navigateur ne remet le message que si la page qui a ouvert la fenêtre est bien à cette adresse
+    envoi = 'if (window.opener) { for (const o of %s) window.opener.postMessage(%s, o); window.close() }' % (json.dumps(EXTENSION_ORIGINES), json.dumps({'sciz_jeton': jeton})) if jeton else ''
+    res = make_response('<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><title>SCIZ</title><p>%s</p><script>%s</script></html>' % (texte, envoi))
+    res.headers['Cache-Control'] = 'no-store'
+    return res
+
 @webapp.route('/api/login/callback')
 def authorize():
+    ext = session.pop('oauth_ext', False)
+    # Connexion sans fenêtre : le jeu redirige ici la requête de l'extension, qui attend du JSON
+    etat = request.args.get('state', '')
+    try:
+        etat_extension().loads(etat, max_age=120)
+        auto = request.headers.get('Origin') in EXTENSION_ORIGINES
+    except BadSignature:
+        auto = False
     try:
         client = WebApplicationClient(sg.conf[sg.CONF_MH_SECTION][sg.CONF_OAUTH_CLIENT_ID])
         # Refuse un retour dont le state n'est pas celui généré pour ce navigateur (falsification de connexion)
-        client.parse_request_uri_response(request.url, session.pop('oauth_state', None) or secrets.token_urlsafe(32))
+        client.parse_request_uri_response(request.url, etat if auto else session.pop('oauth_state', None) or secrets.token_urlsafe(32))
         data = client.prepare_request_body(
             redirect_uri = 'https://www.sciz.fr/api/login/callback',
             client_secret = sg.conf[sg.CONF_MH_SECTION][sg.CONF_OAUTH_CLIENT_SECRET],
@@ -207,9 +244,14 @@ def authorize():
 
     except Exception as e:
         sg.logger.exception(e)
-        return redirect('/?error=2')
+        if auto:
+            return jsonify(message='Connexion refusée'), 400
+        return page_extension(None) if ext else redirect('/?error=2')
     # Create all the user in the maisonnee
     userinfo = response.json()
+    # Jamais d'inscription à l'insu du joueur : la première fois, il clique sur « Se connecter »
+    if auto and sg.db.session.get(User, int(userinfo['sub'])) is None:
+        return jsonify(message='Pas encore inscrit'), 404
     ids = list(dict.fromkeys(userinfo['ids'] + [userinfo['sub']]))
     User.rattacher(ids)
     # Update the current user (celui qui vient de se connecter, pas le dernier de la liste)
@@ -223,6 +265,10 @@ def authorize():
     user.troll.blason_uri = userinfo['blason'].split('?')[0]
     user.troll.guilde_id = userinfo['guilde']['id'] if userinfo['guilde'] is not None else None
     user = sg.db.upsert(user)
+    if auto:
+        return jsonify(jeton=jeton_extension(user, datetime.timedelta(days=EXTENSION_JOURS))), 200
+    if ext:
+        return page_extension(jeton_extension(user, datetime.timedelta(days=EXTENSION_JOURS)))
     jwt = create_access_token(identity=user, expires_delta=datetime.timedelta(minutes=user.web_session_duration))
     res = make_response(render_template('index.html'))
     res.set_cookie('sciz_session', jwt, secure=True)
@@ -543,12 +589,12 @@ def compresse(data):
     return r, 200
 
 @webapp.route('/api/carte/lieux', endpoint='get_carte_lieux', methods=('GET',))
-@user_jwt_check
+@lecture_check
 def get_carte_lieux():
     return compresse(carte.lieux())
 
 @webapp.route('/api/carte/stations', endpoint='get_carte_stations', methods=('GET',))
-@user_jwt_check
+@lecture_check
 def get_carte_stations():
     return compresse(carte.stations())
 
@@ -565,7 +611,7 @@ def get_carte_communautaire(genre=None, id=None):
 
 @webapp.route('/api/carte/<int:coterie_id>', endpoint='get_carte', methods=('GET',))
 @webapp.route('/api/carte/<int:coterie_id>/<string:genre>/<int(signed=True):id>', endpoint='get_carte', methods=('GET',))
-@user_jwt_check
+@lecture_check
 def get_carte(coterie_id, genre=None, id=None):
     """Carte de la coterie (?jours=1|7|30), ou fiche d'un de ses éléments"""
     coterie = coterie_lisible(coterie_id)
@@ -577,7 +623,10 @@ def get_carte(coterie_id, genre=None, id=None):
             fiche['vu'] = carte.vu_par(coterie, genre, id, get_jwt_identity())
         return (jsonify(fiche), 200) if fiche else (jsonify(message='La coterie ne sait rien de plus.'), 404)
     jours = request.args.get('jours', 7, type=int)
-    return compresse(carte.carte(coterie, get_jwt_identity(), jours if jours in carte.JOURS else 7))
+    # ?pres=rayon&x=&y= : les alentours seulement, pour un premier affichage rapide
+    r = request.args.get('pres', type=int)
+    pres = r and (request.args.get('x', type=int), request.args.get('y', type=int), max(5, min(100, r)))
+    return compresse(carte.carte(coterie, get_jwt_identity(), jours if jours in carte.JOURS else 7, pres or None))
 
 @webapp.route('/api/diplomatie/<int:coterie_id>', endpoint='set_diplomatie', methods=('POST',))
 @webapp.route('/api/diplomatie/<int:coterie_id>/<int:id>', endpoint='set_diplomatie', methods=('DELETE',))
@@ -646,7 +695,7 @@ def get_stats():
         **res,
         maisonnees=s.execute(text('select count(distinct t.maisonnee_id) from sciz.user u join sciz.being_troll t on t.id = u.id')).scalar(),
         coteries=s.execute(text('select count(*) from sciz.coterie where grouped')).scalar(),
-        integrations=[{'type': t, 'branchees': hooks.get(t, 0)} for t in ('Discord', 'Mountyzilla', 'Miaou')],
+        integrations=[{'type': t, 'branchees': hooks.get(t, 0)} for t in ('Discord', 'Miaou')],
     ), 200
 
 @webapp.route('/api/stats/trolls', endpoint='get_stats_trolls', methods=('GET',))
@@ -737,92 +786,129 @@ def service_worker():
     res.headers['Cache-Control'] = 'no-cache'
     return res
 
-# HOOKS DATA
-@webapp.route('/api/hook/events', endpoint='get_hook_events', methods=('GET',))
-@hook_jwt_check
-def get_hook_events():
-    hook = sg.db.session.get(Hook, get_jwt_identity())
-    if hook is not None:
-        return jsonify(events=hook.trigger()), 200
-    return jsonify(message='Autorisation requise'), 401
+# Adresse stable de l'extension : c'est elle que le jeu charge
+@webapp.route('/sciz.js')
+def script_extension():
+    res = make_response(webapp.send_static_file('sciz.js'))
+    res.headers['Cache-Control'] = 'no-cache'
+    return res
 
-@webapp.route('/api/hook/events/<int:being_id>/<int:start_time>/<int:end_time>', endpoint='get_hook_events_for', methods=('GET',))
-@hook_jwt_check
-def get_hook_events_for(being_id, start_time, end_time):
-    hook = sg.db.session.get(Hook, get_jwt_identity())
-    if hook is not None:
-        return jsonify(events=hook.get_events_for(being_id, start_time, end_time)), 200
-    return jsonify(message='Autorisation requise'), 401
+@webapp.route('/api/extension/connexion', methods=('GET',))
+def extension_connexion():
+    """Paramètres de la demande d'accès que l'extension fait elle-même à MountyHall, depuis la page du jeu"""
+    url = WebApplicationClient(sg.conf[sg.CONF_MH_SECTION][sg.CONF_OAUTH_CLIENT_ID]).prepare_request_uri(
+        'https://games.mountyhall.com/',
+        redirect_uri = 'https://www.sciz.fr/api/login/callback',
+        scope = ['openid', 'profile'],
+        state = etat_extension().dumps(secrets.token_urlsafe(16)),
+        nonce = secrets.token_urlsafe(16)
+    )
+    return jsonify(parametres=url.split('?', 1)[1]), 200
 
-@webapp.route('/api/hook/treasures', endpoint='get_hook_treasures_for', methods=('POST',))
-@hook_jwt_check
-def get_hook_treasures_for():
-    hook = sg.db.session.get(Hook, get_jwt_identity())
-    if hook is not None:
-        data = request.get_json()
-        if 'ids' not in data or not all(isinstance(i, int) or i.isdigit() for i in data.get('ids')):
-            return jsonify(message='Une erreur est survenue...'), 400
-        return jsonify(treasures=hook.get_treasures_for(data.get('ids'))), 200
-    return jsonify(message='Autorisation requise'), 401
+@webapp.route('/api/extension/moi', endpoint='extension_moi', methods=('GET',))
+@extension_check
+def extension_moi():
+    user = sg.db.session.get(User, int(get_jwt_identity()))
+    if user is None:
+        return jsonify(message='Autorisation requise'), 401
+    coteries = sorted((p.coterie for p in user.partages_actifs), key=lambda c: (c.nom or '').lower()) + [p.coterie for p in user.partages if not p.coterie.grouped]
+    return jsonify(id=user.id, nom=user.troll.nom, coteries=[{'id': c.id, 'nom': c.nom} for c in coteries]), 200
 
-@webapp.route('/api/hook/trolls', endpoint='get_hook_trolls_for', methods=('POST',))
-@hook_jwt_check
-def get_hook_trolls_for():
-    hook = sg.db.session.get(Hook, get_jwt_identity())
-    if hook is not None:
-        return jsonify(trolls=hook.get_trolls_for()), 200
-    return jsonify(message='Autorisation requise'), 401
+@webapp.route('/api/extension/troll/<int:troll_id>', endpoint='extension_troll', methods=('POST',))
+@extension_check
+def extension_troll(troll_id):
+    """Jeton d'un autre trõll de la même maisonnée, sans repasser par MountyHall ; il expire en même temps"""
+    maisonnee_id = sg.db.session.query(Troll.maisonnee_id).filter(Troll.id == int(get_jwt_identity())).scalar()
+    user = sg.db.session.get(User, troll_id)
+    if user is None or maisonnee_id is None or user.troll.maisonnee_id != maisonnee_id:
+        return jsonify(message='Autorisation requise'), 403
+    return jsonify(jeton=jeton_extension(user, datetime.datetime.fromtimestamp(get_jwt()['exp']) - datetime.datetime.now())), 200
 
+@webapp.route('/api/extension/<int:coterie_id>/vue', endpoint='extension_vue', methods=('POST',))
+@extension_coterie_check
+def extension_vue(hook):
+    """Tout ce que la coterie sait de la vue affichée, en un appel. Chaque clé demandée est rendue."""
+    data = request.get_json() or {}
+    try:
+        ids = {k: [int(i) for i in data[k]][:1000] for k in ('tresors', 'champignons', 'portails', 'trolls', 'suivants') if k in data}
+        pieges, zone = ([int(data[c][k]) for k in ('x', 'y', 'n', 'h', 'v')] if c in data else None for c in ('pieges', 'zone'))
+        monstres = [{'name': str(m[0]), 'age': str(m[1])} for m in data.get('monstres') or []][:2000]
+    except (TypeError, ValueError, KeyError, IndexError):
+        return jsonify(message='Une erreur est survenue...'), 400
+    res = {}
+    if 'tresors' in ids: res['tresors'] = hook.get_treasures_for(ids['tresors'], 1000)
+    if 'champignons' in ids: res['champignons'] = hook.get_mushrooms_for(ids['champignons'], 1000)
+    if 'portails' in ids: res['portails'] = hook.get_portals_for(ids['portails'], 1000)
+    if pieges: res['pieges'] = hook.get_traps_for(*pieges)
+    if 'trolls' in ids:
+        res['trolls'] = hook.get_trolls_for()
+        now = datetime.datetime.now()
+        recents = {r['id']: r for r in troll_lookup.coterie_status(hook.coterie, now)[0] if troll_lookup.recente(r, now)}
+        for t in res['trolls']:
+            r = recents.get(t['id'])
+            d = r and troll_lookup.menace(r)
+            t['pv_a_venir'] = r and (troll_lookup.pv_a_venir(r) or '').replace('**', '') or None
+            t['pv_bas'] = None if not d or d['plein'] or d['bas'] is None else max(d['bas'], 0)   # en danger, comme dans /sciz pv
+        res['membres'] = [p.user_id for p in hook.coterie.partages_actifs or []]   # même ceux qui ne partagent rien
+        # Hors coterie : ceux dont le Trollarium a quelque chose à dire
+        autres = set(ids['trolls']) - {t['id'] for t in res['trolls']}
+        res['connus'] = sorted(troll_lookup.combattus(autres, troll_lookup.coterie_sharers(hook.coterie)[1]))
+    if 'suivants' in ids: res['suivants'] = mob_lookup.proprietaires(hook.coterie, ids['suivants'])
+    # Ce que la coterie a vu dans la zone affichée : l'extension écarte ce que le jeu montre
+    if zone and 'trolls' in ids:
+        connus = {t['id'] for t in res['trolls']} | set(ids['trolls'])
+        res['caches'] = [t for t in carte.dans_zone(hook.coterie, 'trolls', *zone) if t['id'] not in connus]
+    elif zone and 'suivants' in ids:
+        res['caches'] = [m for m in carte.dans_zone(hook.coterie, 'monstres', *zone) if m['id'] not in ids['suivants']]
+        monstres += [{'name': m['nom'], 'age': m['age']} for m in res['caches'] if m['age']]
+    if 'monstres' in data: res['monstres'] = sg.req.bestiaire_check(monstres)
+    if 'suivants' in ids: res['blesses'] = recap.blesses(hook, ids['suivants'] + [m['id'] for m in res.get('caches', ())])
+    return jsonify(res), 200
+
+@webapp.route('/api/extension/<int:coterie_id>/fiche', endpoint='extension_fiche', methods=('POST',))
+@extension_coterie_check
+def extension_fiche(hook):
+    """La réponse de /sciz troll ou /sciz mob (etre), /sciz bestiaire (nom, age) ;
+    fiche nulle si la coterie n'en sait rien"""
+    from modules import fiches   # au premier appel seulement : charge discord.py (14 Mo)
+    data = request.get_json() or {}
+    if 'nom' in data:
+        return jsonify(fiche=fiches.bestiaire(str(data['nom']), str(data.get('age')))), 200
+    etre = data.get('etre')
+    if not isinstance(etre, int) or not 0 < etre < 2 ** 31:
+        return jsonify(message='Une erreur est survenue...'), 400
+    f = fiches.extension(hook.coterie, etre)
+    membre = any(p.user_id == etre for p in hook.coterie.partages_actifs or [])   # ses PV exacts sont déjà dans sa fiche
+    r = recap.bilan_pv(hook, etre, bestiaire=False) if f and not membre else None
+    if r and (r['etat']['mort'] or r['mort'] or r['etat']['lo'] is not None):
+        now = datetime.datetime.now()
+        faits = ['%s %s' % (recap.heure(t, now), texte) for t, texte in r['lignes'][:-6:-1]]   # les 5 derniers
+        f['fields'] = [{'name': 'Recap', 'value': '\n'.join(recap.resume(r, now) + faits), 'inline': False}] + [c for c in f.get('fields', []) if c['name'] != 'Blessure']
+    return jsonify(fiche=f and {k: f[k] for k in ('title', 'description', 'fields', 'footer') if k in f}), 200
+
+@webapp.route('/api/extension/<int:coterie_id>/evenements', endpoint='extension_evenements', methods=('POST',))
+@extension_coterie_check
+def extension_evenements(hook):
+    """Événements de la coterie sur cet être à ces heures du jeu (JJ/MM/AAAA HH:MM:SS, heure de Paris)"""
+    data = request.get_json() or {}
+    try:
+        etre = int(data['etre'])
+        heures = [datetime.datetime.strptime(h, '%d/%m/%Y %H:%M:%S') for h in data['heures'][:500]]
+    except (TypeError, ValueError, KeyError):
+        return jsonify(message='Une erreur est survenue...'), 400
+    if not heures:
+        return jsonify(evenements=[]), 200
+    return jsonify(evenements=hook.get_events_for(etre, min(heures).timestamp() * 1000 - 5000, max(heures).timestamp() * 1000 + 5000, heures)), 200
+
+# BESTIAIRE
 @webapp.route('/api/bestiaire', endpoint='get_bestiaire', methods=('POST',))
-@jwt_check
+@lecture_check
 def get_bestiaire():
     data = request.get_json()
     if 'name' not in data or 'age' not in data:
         return jsonify(message='Une erreur est survenue...'), 400
     espece = carte.espece(str(data.get('name')), [m for m, in sg.db.session.query(MetaMob.nom)])
     return jsonify(bestiaire=sg.req.bestiaire(data.get('name'), data.get('age')), espece=espece), 200
-
-@webapp.route('/api/bestiaire/check', endpoint='bestiaire_check', methods=('POST',))
-@jwt_check
-def bestiaire_check():
-    data = request.get_json()
-    if 'mobs' not in data:
-        return jsonify(message='Une erreur est survenue...'), 400
-    return jsonify(bestiaire=sg.req.bestiaire_check(data.get('mobs'))), 200
-
-
-@webapp.route('/api/hook/traps', endpoint='get_hook_traps', methods=('POST',))
-@hook_jwt_check
-def get_hook_traps():
-    hook = sg.db.session.get(Hook, get_jwt_identity())
-    if hook is not None:
-        data = request.get_json()
-        if any(a not in data for a in ['pos_x', 'pos_y', 'pos_n', 'view_h', 'view_v']):
-            return jsonify(message='Une erreur est survenue...'), 400
-        return jsonify(traps=hook.get_traps_for(data.get('pos_x'), data.get('pos_y'), data.get('pos_n'), data.get('view_h'), data.get('view_v'))), 200
-    return jsonify(message='Autorisation requise'), 401
-
-@webapp.route('/api/hook/portals', endpoint='get_hook_portals', methods=('POST',))
-@hook_jwt_check
-def get_hook_portals():
-    hook = sg.db.session.get(Hook, get_jwt_identity())
-    if hook is not None:
-        data = request.get_json()
-        if 'ids' not in data or not all(i.isdigit() for i in data.get('ids')):
-            return jsonify(message='Une erreur est survenue...'), 400
-        return jsonify(portals=hook.get_portals_for(data.get('ids'))), 200
-    return jsonify(message='Autorisation requise'), 401
-
-@webapp.route('/api/hook/mushrooms', methods=('POST',))
-@hook_jwt_check
-def get_hook_mushrooms_for():
-    hook = sg.db.session.get(Hook, get_jwt_identity())
-    if hook is not None:
-        data = request.get_json()
-        if 'ids' not in data:
-            return jsonify(message='Une erreur est survenue...'), 400
-        return jsonify(mushrooms=hook.get_mushrooms_for(data.get('ids'))), 200
-    return jsonify(message='Autorisation requise'), 401
 
 # MH CALL
 @webapp.route('/api/mh_sp_call/<string:script>', endpoint='mh_sp_call', methods=('POST',))
@@ -905,23 +991,16 @@ def trollarium_ennemis(coterie_id):
     ennemis = diplomatie.ennemis(coterie.id) if coterie.id != 0 and coterie.grouped else []
     if ennemis:
         profil, events, _ = troll_lookup.coterie_sharers(coterie)
-        ids, o = sorted(e['id'] for e in ennemis), sorted(events)
+        ids = sorted(e['id'] for e in ennemis)
         # Ce que la coterie en sait : une AA, un combat d'un membre avec au moins un jet, ou un profil partagé ; une position vue ne compte pas
-        # shortcut: lit tous les combats des ennemis (200 000 lignes, 1 Go pour Army Of Dead), gardé 30 min par processus ; à ranger en base si ça grossit
-        connus = carte._garde(('ennemis', tuple(ids), tuple(o)), 1800, lambda: {i for i, in sg.db.session.execute(text("""with b as materialized (
-            select id, att_id, def_id from sciz.event_battle where (att_id = any(:i) or def_id = any(:i))
-                and coalesce(att, esq, par, ref, deg, pdv, soin, sr, resi, stab, destab) is not null),
-            c as materialized (select id, att_id as t from b union all select id, def_id from b
-                union all select id, troll_id from sciz.event_aa where troll_id = any(:i))
-            select distinct c.t from c join sciz.event e on e.id = c.id where c.t = any(:i) and e.owner_id = any(:o)"""),
-            dict(i=ids, o=o))}) if o else set()
+        connus = troll_lookup.combattus(ids, events)
         connus = connus | {i for i in ids if i in profil and i not in connus and troll_lookup.troll_fiche(coterie, i, brut=True)[3].get('sp4')}
         ennemis = [e for e in ennemis if e['id'] in connus]
     return jsonify(ennemis)
 
 
 @webapp.route('/api/trollarium/<int:coterie_id>/<int:troll_id>', endpoint='trollarium', methods=('GET',))
-@user_jwt_check
+@lecture_check
 def trollarium(coterie_id, troll_id):
     coterie = coterie_lisible(coterie_id)   # 0 : l'administrateur voit tout ce que SCIZ sait, le plus à jour
     if coterie is None:

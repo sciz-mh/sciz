@@ -95,6 +95,7 @@ import { parseCapacite } from '../lib/capacite'
 import { VUE_MAX } from '../lib/carte'
 import CapaciteSpeciale from '../components/CapaciteSpeciale.vue'
 import { copyText, notify } from '../lib/notify'
+import { useRoute } from 'vue-router'
 
 const query = ref('')
 const results = ref([])
@@ -185,6 +186,10 @@ const boutons = computed(() => [
   { icon: mdiMapMarkerMultipleOutline, titre: `Chercher tous les « ${cible.value.espece} » sur la carte communautaire`, to: surCarte(cible.value.espece) },
   { icon: mdiContentCopy, titre: 'Copier la CdM', clic: () => copyText(rawText.value, 'CdM copiée') },
 ])
+
+// Lien vers une fiche : /bestiaire?nom=Gobelin&age=Jeune
+const route = useRoute()
+watch(() => [route.query.nom, route.query.age], ([nom, age]) => { if (nom && age) selected.value = { nom: `${nom} [${age}]` } }, { immediate: true })
 
 onMounted(async () => {
   try { count.value = await getCdmCount() } catch { /* facultatif */ }

@@ -1,3 +1,4 @@
+import './lib/stockage'
 import { createApp } from 'vue'
 import '@fontsource-variable/inter'
 import vuetify from './plugins/vuetify'

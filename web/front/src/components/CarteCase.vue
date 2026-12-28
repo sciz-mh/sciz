@@ -73,6 +73,7 @@ const replies = reactive(new Set())
 </script>
 
 <script setup>
+import { apercu } from '../lib/session'
 import { computed, ref, watch } from 'vue'
 import { mdiAlert, mdiArrowLeft, mdiClose, mdiGhost } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
@@ -127,7 +128,7 @@ watch(element, async (e) => {
   fiche.value = null; events.value = []; erreur.value = ''
   if (!e) return
   chargement.value = true
-  const [f, ev] = await Promise.allSettled([getCarteFiche(props.coterieId, e.genre, e.id), commune.value ? { events: [] } : getEvents(props.coterieId, { limit: 5, numero: e.id })])
+  const [f, ev] = await Promise.allSettled([getCarteFiche(props.coterieId, e.genre, e.id), commune.value || apercu ? { events: [] } : getEvents(props.coterieId, { limit: 5, numero: e.id })])
   if (element.value !== e) return // un autre élément a été ouvert entre-temps
   chargement.value = false
   if (f.status === 'fulfilled') fiche.value = f.value
