@@ -889,25 +889,35 @@ def trollarium_raccourcis(coterie_id):
     if coterie is None:
         return jsonify(message='Autorisation requise'), 401
     if coterie.id == 0:
-        return jsonify({'membres': [], 'ennemis': [], 'statuts': []})   # administrateur : tous les trõlls, par la recherche
+        return jsonify({'membres': [], 'statuts': []})   # administrateur : tous les trõlls, par la recherche
     membres = sorted({p.user_id: p.user.nom or str(p.user_id) for p in coterie.partages_actifs if p.user is not None}.items(), key=lambda m: m[1].casefold())
-    ennemis = diplomatie.ennemis(coterie.id) if coterie.grouped else []
+    return jsonify({'membres': [{'id': i, 'nom': n} for i, n in membres],
+                    'statuts': [s for s in diplomatie.statuts(coterie.id) if s['type'] == 'ennemi'] if coterie.grouped else []})
+
+
+@webapp.route('/api/trollarium/<int:coterie_id>/ennemis', endpoint='trollarium_ennemis', methods=('GET',))
+@user_jwt_check
+def trollarium_ennemis(coterie_id):
+    # À part des membres : la première lecture est longue
+    coterie = coterie_lisible(coterie_id)
+    if coterie is None:
+        return jsonify(message='Autorisation requise'), 401
+    ennemis = diplomatie.ennemis(coterie.id) if coterie.id != 0 and coterie.grouped else []
     if ennemis:
-        _, events, _ = troll_lookup.coterie_sharers(coterie)
-        ids, o = [e['id'] for e in ennemis], list(events)
+        profil, events, _ = troll_lookup.coterie_sharers(coterie)
+        ids, o = sorted(e['id'] for e in ennemis), sorted(events)
         # Ce que la coterie en sait : une AA, un combat d'un membre avec au moins un jet, ou un profil partagé ; une position vue ne compte pas
-        # shortcut: lit tous les combats des ennemis (200 000 lignes pour Army Of Dead, environ 1 à 3 s) ; à mettre en cache si ça grossit
-        connus = {i for i, in sg.db.session.execute(text("""with b as materialized (
+        # shortcut: lit tous les combats des ennemis (200 000 lignes, 1 Go pour Army Of Dead), gardé 30 min par processus ; à ranger en base si ça grossit
+        connus = carte._garde(('ennemis', tuple(ids), tuple(o)), 1800, lambda: {i for i, in sg.db.session.execute(text("""with b as materialized (
             select id, att_id, def_id from sciz.event_battle where (att_id = any(:i) or def_id = any(:i))
                 and coalesce(att, esq, par, ref, deg, pdv, soin, sr, resi, stab, destab) is not null),
             c as materialized (select id, att_id as t from b union all select id, def_id from b
                 union all select id, troll_id from sciz.event_aa where troll_id = any(:i))
             select distinct c.t from c join sciz.event e on e.id = c.id where c.t = any(:i) and e.owner_id = any(:o)"""),
-            dict(i=ids, o=o))} if o else set()
-        connus |= {i for i in ids if i not in connus and troll_lookup.troll_fiche(coterie, i, brut=True)[3].get('sp4')}
+            dict(i=ids, o=o))}) if o else set()
+        connus = connus | {i for i in ids if i in profil and i not in connus and troll_lookup.troll_fiche(coterie, i, brut=True)[3].get('sp4')}
         ennemis = [e for e in ennemis if e['id'] in connus]
-    return jsonify({'membres': [{'id': i, 'nom': n} for i, n in membres], 'ennemis': ennemis,
-                    'statuts': [s for s in diplomatie.statuts(coterie.id) if s['type'] == 'ennemi'] if coterie.grouped else []})
+    return jsonify(ennemis)
 
 
 @webapp.route('/api/trollarium/<int:coterie_id>/<int:troll_id>', endpoint='trollarium', methods=('GET',))

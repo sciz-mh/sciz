@@ -38,13 +38,14 @@
             <router-link v-for="t in raccourcis.membres" :key="t.id" class="puce" :to="{ query: { c: coterieId, t: t.id } }">{{ t.nom }}</router-link>
           </div>
         </section>
-        <section v-for="s in raccourcis.statuts.filter((s) => raccourcis.ennemis.some((e) => e.statut === s.cle))" :key="s.cle" class="bloc mt-3">
-          <h2><span class="pastille" :style="{ background: s.couleur }" />{{ s.label }} <span class="compte">{{ raccourcis.ennemis.filter((e) => e.statut === s.cle).length }}</span></h2>
+        <section v-for="s in raccourcis.statuts.filter((s) => ennemis?.some((e) => e.statut === s.cle))" :key="s.cle" class="bloc mt-3">
+          <h2><span class="pastille" :style="{ background: s.couleur }" />{{ s.label }} <span class="compte">{{ ennemis.filter((e) => e.statut === s.cle).length }}</span></h2>
           <div class="puces">
-            <router-link v-for="t in raccourcis.ennemis.filter((e) => e.statut === s.cle)" :key="t.id" class="puce ennemie" :style="{ '--c': s.couleur }" :to="{ query: { c: coterieId, t: t.id } }">{{ t.nom }}</router-link>
+            <router-link v-for="t in ennemis.filter((e) => e.statut === s.cle)" :key="t.id" class="puce ennemie" :style="{ '--c': s.couleur }" :to="{ query: { c: coterieId, t: t.id } }">{{ t.nom }}</router-link>
           </div>
         </section>
-        <div v-if="raccourcis.statuts.length && !raccourcis.ennemis.length" class="text-body-small text-medium-emphasis mt-3">La coterie ne sait rien des trõlls de ses catégories ennemies.</div>
+        <v-skeleton-loader v-if="raccourcis.statuts.length && !ennemis" type="list-item" class="rounded-lg mt-3" aria-label="Trõlls ennemis en cours de chargement" />
+        <div v-else-if="raccourcis.statuts.length && !ennemis.length" class="text-body-small text-medium-emphasis mt-3">La coterie ne sait rien des trõlls de ses catégories ennemies.</div>
       </template>
     </template>
 
@@ -142,9 +143,13 @@
               </div>
               <div class="poupee">
                 <div v-for="(cote, i) in [ZONES_G, null, ZONES_D]" :key="i" :class="cote ? 'cote' : 'centre'">
-                  <svg v-if="!cote" viewBox="0 0 160 280" class="troll" role="img" aria-label="Emplacements d'équipement du trõll">
+                  <svg v-if="!cote" viewBox="0 0 309 384" class="troll" role="img" aria-label="Emplacements d'équipement du trõll">
+                    <mask id="corps" style="mask-type: alpha"><image :href="corps" width="309" height="384" /></mask>
+                    <image :href="corps" width="309" height="384" />
+                    <g mask="url(#corps)">
                     <g v-for="p in PARTIES" :key="p.cle" :class="['part', { porte: parZone[p.cle]?.length, actif: survol === p.cle }]" @mouseenter="survol = p.cle" @mouseleave="survol = null">
                       <path v-for="(d, n) in p.d" :key="n" :d="d" />
+                    </g>
                     </g>
                   </svg>
                   <div v-for="z in cote || []" :key="z.cle" class="zone" :class="{ vide: !parZone[z.cle].length, actif: survol === z.cle }" @mouseenter="survol = z.cle" @mouseleave="survol = null">
@@ -213,11 +218,12 @@
 <script setup>
 // Trollarium : choix d'une coterie, puis d'un trõll, et sa fiche avec tout ce que la coterie en sait (mise en forme de MountyHall)
 import { computed, ref, watch } from 'vue'
+import corps from '../assets/images/equipement.webp'
 import { useRoute, useRouter } from 'vue-router'
 import { mdiArrowLeft, mdiEmailOutline, mdiMagnify, mdiShieldHalfFull, mdiSword } from '@mdi/js'
 import CoterieSelect from '../components/CoterieSelect.vue'
 import TrollAvatar from '../components/TrollAvatar.vue'
-import { getTrollarium, getTrollariumMail, getTrollariumRaccourcis, searchTrollarium } from '../lib/api'
+import { getTrollarium, getTrollariumEnnemis, getTrollariumMail, getTrollariumRaccourcis, searchTrollarium } from '../lib/api'
 import { allMemberCoteries, groups, loadGroups } from '../lib/coteries'
 import { read } from '../lib/prefs'
 import { formatDateTime, wallMs } from '../lib/time'
@@ -257,12 +263,14 @@ watch(selected, (t) => { if (t && Number(route.query.t) !== t.id) router.push({ 
 
 // Raccourcis de la coterie choisie ; la fiche d'un trõll, vue par cette coterie
 const raccourcis = ref(null)
+const ennemis = ref(null)   // à part : plus longs à lire que les membres
 let seqR = 0
 watch(coterieId, async (c) => {
   const n = ++seqR
-  raccourcis.value = null
+  raccourcis.value = ennemis.value = null
   if (c === null) return
-  try { const l = await getTrollariumRaccourcis(c); if (n === seqR) raccourcis.value = l } catch { if (n === seqR) raccourcis.value = { membres: [], ennemis: [], statuts: [] } }
+  getTrollariumEnnemis(c).catch(() => []).then((l) => { if (n === seqR) ennemis.value = l })
+  try { const l = await getTrollariumRaccourcis(c); if (n === seqR) raccourcis.value = l } catch { if (n === seqR) raccourcis.value = { membres: [], statuts: [] } }
 }, { immediate: true })
 let seqF = 0
 watch(() => [coterieId.value, Number(route.query.t) || null], async ([c, t]) => {
@@ -424,17 +432,16 @@ const parZone = computed(() => {
   }
   return z
 })
-// Silhouette de face : le bras droit du trõll est à gauche de l'image
+// Zones posées sur le dessin de MountyHall (309 x 384), découpées à son contour ; le bras droit du trõll est à gauche de l'image
 const PARTIES = [
-  { cle: 'jambes', d: ['M57 166h21l-3 84H61z', 'M82 166h21l-4 84H85z'] },
-  { cle: 'brasD', d: ['M47 80c-9 3-14 10-16 20l-10 56 13 3 13-50z'] },
-  { cle: 'brasG', d: ['M113 80c9 3 14 10 16 20l10 56-13 3-13-50z'] },
-  { cle: 'torse', d: ['M50 76c10-4 50-4 60 0l-4 78H54z'] },
-  { cle: 'ceinture', d: ['M53 152h54v13H53z'] },
-  { cle: 'cou', d: ['M71 62h18v15H71z'] },
-  { cle: 'tete', d: ['M80 12c14 0 24 11 24 26s-10 26-24 26-24-11-24-26 10-26 24-26z', 'M60 22l-14-14 6 20z', 'M100 22l14-14-6 20z'] },
-  { cle: 'doigts', d: ['M27 166a8 8 0 1 0 0.1 0z', 'M133 166a8 8 0 1 0 0.1 0z'] },
-  { cle: 'pieds', d: ['M58 250h20v13H50c0-6 3-11 8-13z', 'M82 250h20c5 2 8 7 8 13H82z'] },
+  { cle: 'torse', d: ['M108 88L116 101L168 99L172 83L199 83L204 150L214 212L195 208L160 210L152 222L104 222L98 214L70 218L62 198L78 140L90 97z'] },
+  { cle: 'brasD', d: ['M90 97L60 92L36 128L50 148L36 170L38 190L4 192L4 240L20 266L52 266L58 245L70 218L62 198L78 140z'] },
+  { cle: 'brasG', d: ['M199 83L225 74L250 108L272 125L282 175L308 178L296 228L262 266L225 272L203 262L205 222L214 212L204 150z'] },
+  { cle: 'cou', d: ['M112 62L134 80L142 92L170 94L168 99L116 101L108 88z'] },
+  { cle: 'tete', d: ['M112 62L98 42L110 34C112 10 130 0 150 0C174 0 184 20 184 40L182 83L170 94L142 92L134 80z'] },
+  { cle: 'ceinture', d: ['M98 222L152 222L160 222L163 262L152 268L98 268z'] },
+  { cle: 'doigts', d: ['M70 218L98 214L98 268L92 282L46 276L52 258z', 'M160 210L195 208L205 222L203 262L198 278L160 282L152 268L163 262z'] },
+  { cle: 'pieds', d: ['M28 346L70 332L120 340L142 356L118 378L95 384L28 374z', 'M150 356L205 328L244 348L238 370L180 384L160 374z'] },
 ]
 
 // Compétences et sortilèges : une ligne par capacité, ses niveaux à la suite
@@ -516,11 +523,11 @@ details.pied summary { cursor: pointer; opacity: 0.75; }
 .vie { display: inline-block; width: 70px; height: 7px; margin-right: 8px; border-radius: 4px; background: rgba(var(--v-theme-on-surface), 0.1); overflow: hidden; vertical-align: middle; }
 .vie > span { display: block; height: 100%; }
 
-.poupee { display: grid; grid-template-columns: minmax(0, 1fr) 160px minmax(0, 1fr); gap: 12px; padding: 10px; align-items: start; }
+.poupee { display: grid; grid-template-columns: minmax(0, 1fr) 250px minmax(0, 1fr); gap: 12px; padding: 10px; align-items: start; }
 .centre { display: flex; justify-content: center; }
-.troll { width: 160px; height: 280px; }
-.part path { fill: rgba(var(--v-theme-on-surface), 0.07); stroke: rgba(var(--v-theme-on-surface), 0.35); stroke-width: 1.2; transition: fill 0.15s; }
-.part.porte path { fill: rgba(var(--v-theme-info), 0.32); }
+.troll { width: 250px; height: 311px; }
+.part path { fill: transparent; mix-blend-mode: multiply; transition: fill 0.15s; }
+.part.porte path { fill: rgba(var(--v-theme-info), 0.3); }
 .part.actif path { fill: rgba(var(--v-theme-info), 0.75); }
 .cote { display: flex; flex-direction: column; gap: 6px; }
 .zone { padding: 4px 8px; border-radius: 6px; border-left: 3px solid rgba(var(--v-theme-info), 0.6); background: rgba(var(--v-theme-on-surface), 0.03); }
@@ -533,6 +540,6 @@ details.pied summary { cursor: pointer; opacity: 0.75; }
 @media (max-width: 760px) {
   .poupee { grid-template-columns: minmax(0, 1fr); }
   .centre { order: -1; }
-  .troll { width: 100px; height: 175px; }
+  .troll { width: 170px; height: 211px; }
 }
 </style>

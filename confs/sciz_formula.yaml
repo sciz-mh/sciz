@@ -7,7 +7,7 @@ Analyse Anatomique:
     Base: '(base_vue + bonus_vue_phy + bonus_vue_mag)/2'
     Bonus: ''
   Portée Verticale:
-    Texte: 'Portée V {sg.str_min_max(_min, _max)} {sg.str_phy_mag(bonus, None)}'
+    Texte: 'V {sg.str_min_max(_min, _max)} {sg.str_phy_mag(bonus, None)}'
     Base: '(base_vue + bonus_vue_phy + bonus_vue_mag)/4'
     Bonus: ''
 
@@ -33,20 +33,20 @@ Attaque Précise:
 
 Augmentation de l´Attaque:
   Attaque:
-    Texte: 'ATT +1D3 + 20% des dés d''attaque utilisés'
+    Texte: 'ATT +1D6 et +20 % des dés d''attaque'
     Base: '1'
     Bonus: ''
 
-Augmentation des Dégats:
+Augmentation des Dégâts:
   Dégâts:
-    Texte: 'DEG +1D3 + 20% des dés de dégâts utilisés'
+    Texte: 'DEG +1D3 et +20 % des dés de dégâts'
     Base: '1'
     Bonus: ''
 
 Augmentation de l´Esquive:
   Esquive:
-    Texte: 'ESQ +{sg.str_min_max(_min, _max)} {sg.str_phy_mag(bonus, None)}'
-    Base: '1 + (base_esq - 3)/2'
+    Texte: 'ESQ +1D6 et +20 % des dés d''esquive'
+    Base: '1'
     Bonus: ''
 
 Balayage:
@@ -113,7 +113,7 @@ Connaissance des Monstres:
     Base: 'base_vue + bonus_vue_phy + bonus_vue_mag'
     Bonus: ''
   Portée Verticale:
-    Texte: 'Portée V {sg.str_min_max(_min, _max)} {sg.str_phy_mag(bonus, None)}'
+    Texte: 'V {sg.str_min_max(_min, _max)} {sg.str_phy_mag(bonus, None)}'
     Base: '(base_vue + bonus_vue_phy + bonus_vue_mag)/2'
     Bonus: ''
 
@@ -129,8 +129,12 @@ Contre-Attaquer:
     Base: 'base_att/2'
     Bonus: '(bonus_att_phy + bonus_att_mag)/2'
   Dégâts:
-    Texte: 'DEG {sg.str_min_max(_min, _max)}D6 {sg.str_phy_mag(bonus, None)}'
+    Texte: 'DEG {sg.str_min_max(_min, _max)}D3 {sg.str_phy_mag(bonus, None)}'
     Base: 'base_deg'
+    Bonus: 'bonus_deg_phy + bonus_deg_mag'
+  Dégâts critique:
+    Texte: 'CRIT {sg.str_min_max(_min, _max)}D3 {sg.str_phy_mag(bonus, None)}'
+    Base: 'base_deg + base_deg/2'
     Bonus: 'bonus_deg_phy + bonus_deg_mag'
 
 Coup de Butoir:
@@ -231,7 +235,7 @@ Identification des Champignons:
     Base: '(base_vue + bonus_vue_phy + bonus_vue_mag)/2'
     Bonus: ''
   Portée Verticale:
-    Texte: 'Portée V {sg.str_min_max(_min, _max)} {sg.str_phy_mag(bonus, None)}'
+    Texte: 'V {sg.str_min_max(_min, _max)} {sg.str_phy_mag(bonus, None)}'
     Base: '(base_vue + bonus_vue_phy + bonus_vue_mag)/4'
     Bonus: ''
 
@@ -253,7 +257,7 @@ Pistage:
     Base: '(base_vue + bonus_vue_phy + bonus_vue_mag)*2'
     Bonus: ''
   Portée Verticale:
-    Texte: 'Portée V {sg.str_min_max(_min, _max)} {sg.str_phy_mag(bonus, None)}'
+    Texte: 'V {sg.str_min_max(_min, _max)} {sg.str_phy_mag(bonus, None)}'
     Base: 'base_vue + bonus_vue_phy + bonus_vue_mag'
     Bonus: ''
 
@@ -338,7 +342,7 @@ Vision lointaine:
     Base: '(base_vue + bonus_vue_phy + bonus_vue_mag)'
     Bonus: ''
   Portée Verticale:
-    Texte: 'Zone ciblée V {sg.str_min_max(_min, _max)} {sg.str_phy_mag(bonus, None)}'
+    Texte: 'V {sg.str_min_max(_min, _max)} {sg.str_phy_mag(bonus, None)}'
     Base: '(base_vue + bonus_vue_phy + bonus_vue_mag)/2'
     Bonus: ''
 

@@ -243,13 +243,13 @@ const routes = [
     return [200, [ME, ...MAISONNEE, ...TROLLS].filter((t, i, l) => l.findIndex((u) => u.id === t.id) === i && (t.nom.toLowerCase().includes(q) || String(t.id).startsWith(q))).slice(0, 20).map((t) => ({ id: t.id, nom: t.nom, race: t.race || 'Kastar', niv: t.niv || 30 }))]
   }],
   ['GET', /^\/trollarium\/(\d+)\/mail\/(\d+)$/, (req, res, [cid, id]) => [200, { sujet: '[MountyHall] Résultat de votre Projectile Magique', texte: 'Vous avez utilisé le sortilège Projectile Magique sur Krok Mâchefer (104003).\nJet d\'attaque : 52\nDégâts : 40, il ne perd que 31 points de vie.', time: new Date().toISOString().slice(0, 19).replace('T', ' '), owner_nom: 'Grümf le Vaillant' }]],
+  ['GET', /^\/trollarium\/(\d+)\/ennemis$/, (req, res, [cid]) => [200, +cid > 1 ? TROLLS.slice(1, 6).map((t, i) => ({ id: t.id, nom: t.nom, statut: i < 3 ? 'ennemi' : 'surveille' })) : []]],
   ['GET', /^\/trollarium\/(\d+)\/raccourcis$/, (req, res, [cid]) => {
-    if (cid === '0' && currentUser.id === 104001) return [200, { membres: [], ennemis: [], statuts: [] }]
+    if (cid === '0' && currentUser.id === 104001) return [200, { membres: [], statuts: [] }]
     if (!myPartage(+cid)) return [401, { message: 'Autorisation requise' }]
     const membres = partagesOf(+cid).filter((p) => !p.pending && !p.end).map((p) => [ME, ...MAISONNEE, ...TROLLS].find((t) => t.id === p.user_id)).filter(Boolean)
     const groupe = +cid !== 1
     return [200, { membres: membres.map((t) => ({ id: t.id, nom: t.nom })),
-      ennemis: groupe ? TROLLS.slice(1, 6).map((t, i) => ({ id: t.id, nom: t.nom, statut: i < 3 ? 'ennemi' : 'surveille' })) : [],
       statuts: groupe ? [{ cle: 'ennemi', label: 'Ennemi', couleur: '#e00022', type: 'ennemi' }, { cle: 'surveille', label: 'À surveiller', couleur: '#f08c00', type: 'ennemi' }] : [] }]
   }],
   ['GET', /^\/trollarium\/(\d+)\/(\d+)$/, (req, res, [cid, id]) => {

@@ -77,10 +77,11 @@ class TrollPrivateCapa(sg.sqlalchemybase):
                         # Build result
                         texte = formula[attr][sg.CONF_FORMULA_TEXT]
                         if _min is not None or _max is not None:
-                            res += eval('f"%s ; "' % texte)
+                            res += eval('f"%s"' % texte).strip() + ' ; '
                     except Exception as e:
                         sg.logger.error('Error in formula "%s" attr "%s"' % (formula, attr))
                         sg.logger.exception(e)
                         continue
+                res = res.replace(' ; V ', ' V ')   # portée verticale : à la suite de l'horizontale
                 return res[:-3] if len(res) > 3 else res
         return None
