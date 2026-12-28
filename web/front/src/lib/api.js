@@ -132,6 +132,22 @@ export const lotDiplomatie = (coterieId, lot) => post(`/diplomatie/${coterieId}/
 export const searchDiplomatie = (genre, q, coterie) => get('/diplomatie/cherche?' + new URLSearchParams({ genre, q, coterie }))
 export const saveStatuts = (coterieId, statuts) => post(`/diplomatie/${coterieId}/statuts`, statuts) // [{ cle?, label, couleur }]
 
+// ÉCHOS : chaque appel rend la page à jour, sauf « lu » ({ non_lus })
+export const getNonLus = () => get('/echos')
+export const getEchos = (cid) => get('/echos/' + cid)
+export const saveEcho = (cid, echo) => post('/echos/' + cid, echo)
+export const deleteEcho = (cid, id) => del(`/echos/${cid}/${id}`)
+export const ordreEchos = (cid, ids) => post(`/echos/${cid}/ordre`, ids)
+export const luEchos = (cid, ids) => post(`/echos/${cid}/lu`, ids)
+export const saveEchoGroupe = (cid, groupe) => post(`/echos/${cid}/groupes`, groupe)
+export const deleteEchoGroupe = (cid, id) => del(`/echos/${cid}/groupes/${id}`)
+
+// COMPTES DISCORD LIÉS
+export const getDiscord = () => get('/discord')
+export const deleteDiscord = (id) => del('/discord/' + id)
+export const pingDiscord = (id, ping) => post('/discord/' + id, { ping })
+export const codeDiscord = () => post('/discord/code')
+
 // STATISTIQUES (sans période, le serveur prend le mois en cours)
 const periodeQuery = ({ gran, debut, types = [] }) => new URLSearchParams([['gran', gran], ...(debut ? [['debut', debut]] : []), ...types.map((t) => ['type', t])])
 export const getStats = (p) => get('/stats?' + periodeQuery(p))

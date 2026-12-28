@@ -105,7 +105,6 @@ async function enregistreCategories () {
     const l = await saveStatuts(props.coterieId, brouillon.value.map((s) => ({ ...s, label: s.label.trim() })))
     appliqueStatuts(l); ouvreCategories()
     if (!STATUTS[f.statut]) f.statut = Object.keys(STATUTS)[0]
-    notify.success('Catégories enregistrées')
   } catch (e) { notify.error(e.message) } finally { envoiCat.value = false }
 }
 const infoDe = (l) => [l.note, l.auteur && 'par ' + l.auteur].filter(Boolean).join(', ')
@@ -189,7 +188,6 @@ async function enregistre () {
     emit('change', lignes)
     const inconnus = lignes.filter((l) => l.genre === genre && envoyes.includes(l.cible) && l.nom === 'n° ' + l.cible).map((l) => l.cible)
     if (inconnus.length) notify.info('Ajouté' + (inconnus.length > 1 ? 's' : '') + ', mais inconnu' + (inconnus.length > 1 ? 's' : '') + ' de SCIZ : n° ' + inconnus.join(', '))
-    else notify.success('Diplomatie mise à jour')
     vide(); f.note = ''
   } catch (e) {
     notify.error(e.message)

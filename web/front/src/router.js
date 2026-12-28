@@ -10,6 +10,7 @@ const routes = [
   { path: '/bestiaire', name: 'bestiaire', component: () => import('./views/BestiaireView.vue'), meta: { title: 'Bestiaire' } },
   { path: '/trollarium', name: 'trollarium', component: () => import('./views/TrollariumView.vue'), meta: { title: 'Trollarium' } },
   { path: '/coteries/:id?', name: 'coteries', component: () => import('./views/CoteriesView.vue'), meta: { title: 'Coteries' } },
+  { path: '/echos', name: 'echos', component: () => import('./views/EchosView.vue'), meta: { title: 'Échos' } },
   { path: '/stats', name: 'stats', component: () => import('./views/StatsView.vue'), meta: { title: 'Stats' } },
   { path: '/profil', name: 'profil', component: () => import('./views/ProfilView.vue'), meta: { title: 'Profil' } },
   // Anciennes adresses (favoris, liens partagés)
@@ -38,8 +39,8 @@ const router = createRouter({
 })
 
 router.beforeEach((to) => {
-  // L'aperçu dans le jeu ne montre que la carte : le reste du site s'ouvre dans un onglet
-  if (apercu && isAuthenticated() && to.name !== 'carte') {
+  // L'aperçu dans le jeu ne montre que la carte et les échos : le reste du site s'ouvre dans un onglet
+  if (apercu && isAuthenticated() && !['carte', 'echos'].includes(to.name)) {
     window.open(to.fullPath, '_blank', 'noopener')
     return false
   }

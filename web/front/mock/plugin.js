@@ -10,6 +10,25 @@ function fakeJwt (t) {
 }
 let currentUser = ME
 
+// Échos : mêmes règles que modules/echos.py, en plus simple
+const ECHOS = {
+  echos: [
+    { id: 1, titre: 'Rassemblement', texte: '<b>Rassemblement</b> au Nid du 5<ul><li>Potions de soin</li><li>Pas de baroufle</li></ul>', general: true, public: true, trolls: [], groupes: [], expiration: null, creation: '2026-12-27T21:10', lus: [] },
+    { id: 2, titre: 'Garder des PA', texte: 'Gardez 4 PA pour le Mohrg.', general: false, public: false, trolls: [104001], groupes: [1], expiration: '2027-01-03T20:00', creation: '2026-12-28T09:00', lus: [104001] },
+    { id: 3, titre: 'Ancien plan', texte: 'Ancien plan.', general: true, public: true, trolls: [], groupes: [], expiration: '2026-12-01T00:00', creation: '2026-11-20T09:00', lus: [] },
+  ],
+  groupes: [{ id: 1, nom: 'Tanks', trolls: [] }],
+}
+function echosOut (cid) {
+  const m = activeMembers(cid).map((id, i) => ({ id, nom: troll(id).nom, race: ['Skrim', 'Kastar', 'Durakuir'][i % 3], niv: 20 + i * 10, guilde: i % 2 ? 'Les Essais' : null }))
+  if (!ECHOS.groupes[0].trolls.length) ECHOS.groupes[0].trolls = m.slice(0, 2).map((t) => t.id)
+  const admin = !!myPartage(cid).admin
+  return { coterie: { id: Number(cid), nom: 'Coterie' }, admin, membres: admin ? m : [], groupes: admin ? ECHOS.groupes : [], echos: ECHOS.echos.map((e) => {
+    const vises = m.filter((t) => e.general || e.trolls.includes(t.id) || ECHOS.groupes.some((g) => e.groupes.includes(g.id) && g.trolls.includes(t.id)))
+    return { ...e, auteur: ME.nom, expire: !!e.expiration && e.expiration < new Date().toISOString(), pour: vises.map((t) => ({ ...t, lu: e.lus.includes(t.id) })), moi: vises.some((t) => t.id === currentUser.id), lu: e.lus.includes(currentUser.id), noms_groupes: ECHOS.groupes.filter((g) => e.groupes.includes(g.id)).map((g) => g.nom) }
+  }).filter((e) => admin || (!e.expire && (e.public || e.moi))) }
+}
+
 // Carte : monstres répartis au hasard, toujours les mêmes
 const CARTE = (() => {
   let g = 7
@@ -80,6 +99,22 @@ const routes = [
     const wh = path.includes('withhooks')
     return [200, { coterie_perso: coterieOut(perso, wh), coteries: actifs.map((c) => coterieOut(c, wh)), invitations: invites.map((c) => coterieOut(c, wh)), admin: currentUser.id === 104001 }]
   }],
+  ['GET', /^\/echos$/, () => [200, Object.fromEntries(db.coteries.filter((c) => c.grouped && myPartage(c.id)).slice(0, 1).map((c) => [c.id, echosOut(c.id).echos.filter((e) => e.moi && !e.lu && !e.expire).length]))]],
+  ['GET', /^\/echos\/(\d+)$/, (req, res, [cid]) => [200, echosOut(cid)]],
+  ['POST', /^\/echos\/(\d+)$/, (req, res, [cid], b) => {
+    const e = b.id ? ECHOS.echos.find((x) => x.id === b.id) : { id: Date.now(), creation: '2026-12-28T12:00' }
+    Object.assign(e, b, { id: e.id, lus: [] }); if (!b.id) ECHOS.echos.push(e)
+    return [200, echosOut(cid)]
+  }],
+  ['DELETE', /^\/echos\/(\d+)\/(\d+)$/, (req, res, [cid, id]) => { ECHOS.echos = ECHOS.echos.filter((e) => e.id !== Number(id)); return [200, echosOut(cid)] }],
+  ['POST', /^\/echos\/(\d+)\/ordre$/, (req, res, [cid], b) => { ECHOS.echos.sort((x, y) => b.indexOf(x.id) - b.indexOf(y.id)); return [200, echosOut(cid)] }],
+  ['POST', /^\/echos\/(\d+)\/lu$/, (req, res, p, b) => { ECHOS.echos.forEach((e) => { if (b.includes(e.id)) e.lus.push(currentUser.id) }); return [200, { non_lus: 0 }] }],
+  ['POST', /^\/echos\/(\d+)\/groupes$/, (req, res, [cid], b) => { const g = ECHOS.groupes.find((x) => x.id === b.id); if (g) Object.assign(g, b); else ECHOS.groupes.push({ ...b, id: Date.now() }); return [200, echosOut(cid)] }],
+  ['DELETE', /^\/echos\/(\d+)\/groupes\/(\d+)$/, (req, res, [cid, id]) => { ECHOS.groupes = ECHOS.groupes.filter((g) => g.id !== Number(id)); return [200, echosOut(cid)] }],
+  ['GET', /^\/discord$/, () => [200, [{ id: '1', nom: 'grumf', ping: 'alertes' }]]],
+  ['POST', /^\/discord\/(\d+)$/, (req, res, p, b) => [200, [{ id: '1', nom: 'grumf', ping: b.ping }]]],
+  ['DELETE', /^\/discord\/(\d+)$/, () => [200, []]],
+  ['POST', /^\/discord\/code$/, () => [200, { code: 'MTA0MDAx.exemple', minutes: 10 }]],
   ['GET', /^\/shares\/(\d+)$/, (req, res, [id]) => {
     const list = partagesOf(+id).filter((p) => !p.end)
     if (!myPartage(+id)) return [401, { message: 'Autorisation requise' }]

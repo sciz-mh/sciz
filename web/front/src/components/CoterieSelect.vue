@@ -37,12 +37,12 @@ import { computed } from 'vue'
 import TrollAvatar from './TrollAvatar.vue'
 import { COMMUNE, TOUTES, groups } from '../lib/coteries'
 
-const props = defineProps({ modelValue: { type: Number, default: null }, commune: Boolean, sansAdmin: Boolean })
+const props = defineProps({ modelValue: { type: Number, default: null }, commune: Boolean, sansAdmin: Boolean, sansPerso: Boolean })
 defineEmits(['update:modelValue'])
 
 const items = computed(() => {
   const list = []
-  if (groups.perso) list.push({ ...groups.perso, header: 'Personnelle' })
+  if (groups.perso && !props.sansPerso) list.push({ ...groups.perso, header: 'Personnelle' })
   groups.coteries.forEach((c, i) => list.push({ ...c, header: i === 0 ? 'Groupes' : null }))
   if (props.commune) list.push({ ...COMMUNE, header: 'Pour tous' })
   if (groups.admin && !props.sansAdmin) list.push({ ...TOUTES, header: 'Admin' })

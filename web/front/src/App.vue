@@ -24,6 +24,15 @@ const theme = useTheme()
 const shell = computed(() => route.name && !route.meta.public && isAuthenticated() && !apercu)
 
 watch(() => prefs.mode, (mode) => theme.change(apercu ? 'mh' : mode), { immediate: true })
+
+// Page intégrée au jeu : un double clic réduit sa fenêtre, sauf là où il sert déjà (carte, boutons, champs)
+if (apercu) {
+  document.addEventListener('dblclick', (e) => {
+    if (e.target.closest('canvas, a, button, input, textarea, select, summary, label, [contenteditable], .v-field, .v-slider')) return
+    getSelection().removeAllRanges()
+    window.parent.postMessage({ sciz_reduit: true }, '*')
+  })
+}
 </script>
 
 <style>

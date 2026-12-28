@@ -144,6 +144,8 @@
   let moi = null
   let coterie = null
   let message = ''
+  let choix = false            // cases à cocher affichées dans la vue
+  const coches = new Set()     // trõlls cochés
 
   function el (balise, props = {}, ...enfants) {
     const e = document.createElement(balise)
@@ -241,6 +243,7 @@
   const souvenir = async (route, corps) => { const cle = cleMemoire(route, corps); return cle && relit(cle, corps.etre) }
 
   const demandes = new Map()
+  let cadreAccueil = null   // les échos de la page d'accueil du jeu
   function demande (route, corps) {
     const chemin = '/api/extension/' + coterie + '/' + route
     const cle = chemin + JSON.stringify(corps)
@@ -272,10 +275,52 @@
     if (data.sciz_relit) source.postMessage({ sciz_reserve: id, texte: lu }, SCIZ)
   }
 
+  // Un écho laissé pendant que le joueur est sur la page : la pastille et les échos affichés suivent, sans recharger
+  const VEILLE = 30000
+  let veilleA = Date.now()
+  async function veille () {
+    if (document.hidden || coterie === null || Date.now() - veilleA < VEILLE - 1000) return
+    veilleA = Date.now()
+    const [de, id] = [moi, coterie]
+    const neuf = await appel('/api/extension/moi').catch(() => null)   // SCIZ ne répond pas : au prochain tour
+    if (!neuf || moi !== de || coterie !== id || JSON.stringify(neuf) === JSON.stringify(moi)) return
+    if (!neuf.coteries.some((c) => c.id === coterie)) return charge()
+    const nombre = (m) => m.coteries.find((c) => c.id === coterie).echos || 0
+    const arrive = nombre(neuf) > nombre(moi)
+    moi = neuf
+    memorise('moi.' + troll, moi)
+    panneau()
+    if (arrive) relisEchos()
+  }
+  // Une page fermée ou réduite ne se relit pas : ses échos passeraient en « lu » sans avoir été vus
+  function relisEchos () {
+    for (const i of [cadres.get('echos')?.querySelector('iframe'), cadreAccueil]) if (i?.checkVisibility()) i.contentWindow.postMessage({ sciz_maj: true }, SCIZ)
+  }
+  setInterval(veille, VEILLE)
+  setInterval(() => { if (!document.hidden) relisEchos() }, 10000)   // modifiés ailleurs
+  document.addEventListener('visibilitychange', veille)
+
   window.addEventListener('message', (e) => {
     if (e.origin !== SCIZ || !e.data) return
     if (typeof e.data.sciz_carte === 'string') ecrit('carte.filtres', e.data.sciz_carte)
     if (typeof e.data.sciz_zones === 'string') ecrit('carte.zones', e.data.sciz_zones)
+    if (e.data.sciz_echos) {
+      const c = moi?.coteries.find((x) => x.id === e.data.sciz_echos.coterie)
+      if (c) { c.echos = Number(e.data.sciz_echos.n) || 0; memorise('moi.' + troll, moi); panneau() }
+    }
+    if (e.data.sciz_hauteur && cadreAccueil && e.source === cadreAccueil.contentWindow) {
+      const { total, h } = e.data.sciz_hauteur
+      cadreAccueil.style.height = Math.min(Number(h) || 0, 20000) + 'px'
+      cadreAccueil.parentElement.classList.toggle('attend', !total)
+    }
+    if (e.data.sciz_brouillon) {
+      const { coterie: c, texte } = e.data.sciz_brouillon
+      try { if (texte) sessionStorage.setItem('sciz.brouillon.' + troll + '.' + Number(c), String(texte)); else sessionStorage.removeItem('sciz.brouillon.' + troll + '.' + Number(c)) } catch { /* stockage plein ou interdit */ }
+    }
+    if (e.data.sciz_reduit) {   // double clic dans une page intégrée
+      const f = fenetres.liste.find((x) => cadres.get(x.cle)?.querySelector('iframe').contentWindow === e.source)
+      if (f) reduit(f)
+    }
     if (e.data.sciz_relit || e.data.sciz_garde) reserveCarte(e)
     if (typeof e.data.sciz_jeton !== 'string') return
     garde(e.data.sciz_jeton)
@@ -335,18 +380,6 @@
 
   const retire = (parent, genre) => [...parent.children].find((c) => c.dataset.sciz === genre)?.remove()
 
-  // Ajout unique dans la page, juste avant un élément du jeu
-  function avant (cible, genre, cle, style, contenu) {
-    const ancien = document.querySelector('[data-sciz="' + genre + '"]')
-    if (ancien?.dataset.cle === cle) return
-    ancien?.remove()
-    const hote = el('div')
-    hote.dataset.sciz = genre
-    hote.dataset.cle = cle
-    hote.attachShadow({ mode: 'open' }).append(el('style', { textContent: style }), ...contenu())
-    cible.before(hote)
-  }
-
   const nettoie = () => {
     document.querySelectorAll('[data-sciz]').forEach((e) => e.remove())
     document.querySelectorAll('[data-sciz-seul]').forEach((e) => e.removeAttribute('data-sciz-seul'))
@@ -356,6 +389,9 @@
   // Icônes des cartes : la chauve-souris de SCIZ en contour, copier, copié
   const dessin = (d) => '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="' + d + '"/></svg>'
   const CONTOUR = dessin('M9.6 6.4L10.6 6.9L11.5 8.4L12.7 8.3L13.6 6.6L14.6 6.5L15.0 8.4L14.4 9.8L14.6 10.8L15.9 10.1L17.0 7.8L18.3 7.9L20.5 9.3L22.7 12.1L23.0 13.0L22.8 13.7L20.6 13.8L19.0 15.4L16.2 15.6L14.8 16.8L14.1 17.6L12.6 16.7L11.6 16.7L9.8 17.6L7.8 15.6L5.2 15.5L3.4 13.8L1.4 13.8L1.0 13.4L1.6 11.6L2.9 9.8L6.3 7.7L7.0 7.8L8.1 10.0L9.4 10.8L9.6 9.9L9.0 8.7L9.0 7.5z').replace('width="18" height="18" viewBox="0 0 24 24"', 'width="24" height="16" viewBox="0 4 24 16"').replace('1.8', '1.4')
+  // Mêmes icônes que le menu du site
+  const dessinPlein = (d, t) => '<svg width="' + t + '" height="' + t + '" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="display: block;"><path d="' + d + '"/></svg>'
+  const ICONE_ECHOS = 'M12,8H4A2,2 0 0,0 2,10V14A2,2 0 0,0 4,16H5V20A1,1 0 0,0 6,21H8A1,1 0 0,0 9,20V16H12L17,20V4L12,8M15,15.6L13,14H4V10H13L15,8.4V15.6M21.5,12C21.5,13.71 20.54,15.26 19,16V8C20.53,8.75 21.5,10.3 21.5,12Z'
   const COPIER = dessin('M9 9h11v11H9zM5 15H4V4h11v1')
   const COPIE = dessin('M5 13l4 4L19 7')
   const lienSciz = (chemin) => el('a', { href: SCIZ + chemin, target: '_blank', rel: 'noopener', title: 'Ouvrir dans SCIZ', ariaLabel: 'Ouvrir dans SCIZ', innerHTML: CONTOUR })
@@ -368,6 +404,14 @@
       } catch { b.title = b.ariaLabel = 'Copie refusée par le navigateur' }
       setTimeout(() => Object.assign(b, { innerHTML: COPIER, title: 'Copier', ariaLabel: 'Copier dans le presse-papiers' }), 1500)
     })
+    return b
+  }
+  const boutonFermer = (onclick) => el('button', { type: 'button', className: 'ferme', textContent: '×', title: 'Fermer', ariaLabel: 'Fermer', onclick })
+  const boutonReduire = (onclick) => el('button', { type: 'button', className: 'reduit', title: 'Réduire', ariaLabel: 'Réduire', innerHTML: dessin('M5 18h14'), onclick })
+  const boutonPlein = (f, e) => {
+    const b = el('button', { type: 'button', onclick: () => { f.plein = !f.plein; e.classList.toggle('plein', f.plein); if (!f.plein) dansEcran(e, e.offsetLeft, e.offsetTop); montre(); gardeFenetres() } })
+    const montre = () => { b.innerHTML = dessin(f.plein ? 'M4 14h6v6M20 10h-6V4' : 'M5 5h14v14H5z'); b.title = b.ariaLabel = f.plein ? 'Taille normale' : 'Plein écran' }
+    montre()
     return b
   }
   const logo = () => el('img', { src: SCIZ + '/static/sciz-logo-quarter.png', alt: '', className: 'logo' })
@@ -384,66 +428,85 @@
 
 
   // Une seule bulle à la fois. Au survol (ou au clavier) elle suit la souris ; un clic la fixe : elle se déplace et se ferme.
-  // Un double clic ouvre la page du site par-dessus le jeu ; Ctrl + clic ou clic du milieu : dans un onglet.
   let attenteBulle = 0
   let attendue = null  // la chauve-souris que cette attente concerne
   let tourBulle = 0
   let montree = null   // la chauve-souris dont la bulle parle
-  let fixee = null     // la même, si un clic l'a fixée
-  function fermeBulle () {
+  let fixee = null     // la fenêtre (voir plus bas) de cette bulle, si elle est gardée ouverte
+  // Une fiche gardée ouverte devient un onglet quand une autre prend sa place ; oublie : le joueur la ferme
+  function fermeBulle (oublie) {
     clearTimeout(attenteBulle)
     tourBulle++
     bulle.hidden = true
-    bulle.classList.remove('fixee')
+    bulle.classList.remove('fixee', 'plein')
+    const f = fixee
     montree = fixee = null
+    if (!f) return
+    f.reduite = true
+    if (oublie) fenetres.liste = fenetres.liste.filter((x) => x !== f)
+    afficheFenetres()
+  }
+  function range (onglet) {
+    const retour = montree
+    fermeBulle(!onglet)
+    retour?.focus()
   }
 
-  // Une chauve-souris et sa bulle. corps : la demande ; espece : [nom, âge] à comparer dans le bestiaire ; page : son adresse sur sciz.fr
+  // fiche : { entete, corps : la demande, present, espece : [nom, âge] à comparer dans le bestiaire, page : son adresse sur sciz.fr }
+  // e : sa chauve-souris, absente au retour d'un onglet ; f : sa fenêtre, si elle est gardée ouverte
+  async function montreFiche ({ entete, corps, present, espece, page }, e, f) {
+    let posee = !!e && montree === e
+    if (fixee && fixee !== f) fermeBulle()
+    clearTimeout(attenteBulle)
+    const ce = ++tourBulle
+    let titre = entete
+    montree = e
+    fixee = f
+    bulle.classList.toggle('fixee', !!f)
+    bulle.classList.toggle('plein', !!f?.plein)
+    bulle.setAttribute('role', f ? 'dialog' : 'tooltip')
+    const remplit = (...x) => {
+      bulle.ariaLabel = titre
+      bulle.replaceChildren(
+        el('div', { className: 'entete' }, el('span', { textContent: titre }), el('span', { className: 'outils' }, texteCarte ? boutonCopier(texteCarte) : null, page ? lienSciz(page) : null, boutonReduire(() => range(true)), f ? boutonPlein(f, bulle) : null, boutonFermer(() => range(false)))),
+        ...x,
+        el('div', { className: 'clic' }, el('b', { textContent: 'Clic' }), f ? ' : fermer' : ' : garder ouvert'))
+      bulle.hidden = false
+      const b = bulle.getBoundingClientRect()
+      if (posee) dansEcran(bulle, b.left, b.top)
+      else if (e) {
+        const r = e.getBoundingClientRect()
+        dansEcran(bulle, r.right + 8 + b.width > innerWidth ? r.left - b.width - 8 : r.right + 8, r.top)
+      } else dansEcran(bulle, f.x, f.y)
+      if (f) retientPlace(f, bulle)
+    }
+    texteCarte = ''
+    remplit(el('p', { textContent: 'Chargement…' }))
+    const bestiaire = espece && demande('fiche', { nom: espece[0], age: espece[1] })
+    const d = await demande('fiche', corps)
+    if (ce !== tourBulle) return
+    if (f && d?.fiche) { f.titre = d.fiche.title; gardeFenetres() }
+    const vide = () => [el('p', { textContent: d ? 'Votre coterie n\'a pas de fiche à montrer ici.' : 'SCIZ ne répond pas.' })]
+    if (bestiaire && !compare(d?.fiche?.fields || [], []).length) titre = 'Ce que dit le bestiaire de cette espèce'   // la coterie n'a pas de CdM
+    if (d?.fiche || !bestiaire) remplit(...(d?.fiche ? contenuFiche(d.fiche, present) : vide()), bestiaire ? el('small', { textContent: 'Bestiaire : chargement…' }) : '')
+    posee = true
+    if (!bestiaire) return
+    // Le bestiaire peut prendre une à deux secondes : il vient compléter ce qui est déjà lisible
+    const b = (await bestiaire)?.fiche
+    if (ce !== tourBulle) return
+    remplit(...(d?.fiche || b ? contenuFiche(d?.fiche || { title: espece[0] + ' [' + espece[1] + ']' }, present, b) : vide()))
+  }
+
+  // Une chauve-souris et sa bulle
   function chauveSouris (entete, corps, { present, espece, page } = {}) {
     const e = el('button', { type: 'button', ariaLabel: entete }, logo())
-    async function montre (fixe) {
-      clearTimeout(attenteBulle)
-      const ce = ++tourBulle
-      let posee = montree === e
-      let titre = entete
-      montree = e
-      fixee = fixe ? e : null
-      bulle.classList.toggle('fixee', fixe)
-      bulle.setAttribute('role', fixe ? 'dialog' : 'tooltip')
-      const remplit = (...x) => {
-        const ferme = el('button', { type: 'button', className: 'ferme', textContent: '×', ariaLabel: 'Fermer' })
-        ferme.addEventListener('click', () => { fermeBulle(); e.focus() })
-        bulle.ariaLabel = titre
-        bulle.replaceChildren(
-          el('div', { className: 'entete' }, el('span', { textContent: titre }), el('span', { className: 'outils' }, texteCarte ? boutonCopier(texteCarte) : null, page ? lienSciz(page) : null, ferme)),
-          ...x,
-          el('div', { className: 'clic' }, el('b', { textContent: 'Clic' }), fixe ? ' : fermer' : ' : garder ouvert'))
-        bulle.hidden = false
-        const r = e.getBoundingClientRect()
-        const b = bulle.getBoundingClientRect()
-        if (posee) dansEcran(bulle, b.left, b.top)
-        else dansEcran(bulle, r.right + 8 + b.width > innerWidth ? r.left - b.width - 8 : r.right + 8, r.top)
-      }
-      texteCarte = ''
-      remplit(el('p', { textContent: 'Chargement…' }))
-      const bestiaire = espece && demande('fiche', { nom: espece[0], age: espece[1] })
-      const d = await demande('fiche', corps)
-      if (ce !== tourBulle) return
-      const vide = () => [el('p', { textContent: d ? 'Votre coterie n\'a pas de fiche à montrer ici.' : 'SCIZ ne répond pas.' })]
-      if (bestiaire && !compare(d?.fiche?.fields || [], []).length) titre = 'Ce que dit le bestiaire de cette espèce'   // la coterie n'a pas de CdM
-      if (d?.fiche || !bestiaire) remplit(...(d?.fiche ? contenuFiche(d.fiche, present) : vide()), bestiaire ? el('small', { textContent: 'Bestiaire : chargement…' }) : '')
-      posee = true
-      if (!bestiaire) return
-      // Le bestiaire peut prendre une à deux secondes : il vient compléter ce qui est déjà lisible
-      const b = (await bestiaire)?.fiche
-      if (ce !== tourBulle) return
-      remplit(...(d?.fiche || b ? contenuFiche(d?.fiche || { title: espece[0] + ' [' + espece[1] + ']' }, present, b) : vide()))
-    }
+    const fiche = { entete, corps, present, espece, page }
+    const cle = 'fiche ' + (corps.etre || espece.join(' '))
     const bientot = () => {
-      if (fixee === e) return
+      if (fixee?.cle === cle) return
       clearTimeout(attenteBulle)
       attendue = e
-      attenteBulle = setTimeout(() => montre(false), 250)
+      attenteBulle = setTimeout(() => montreFiche(fiche, e, null), 250)
     }
     // Seulement ce qui est à elle : perdre le focus ne doit pas fermer la bulle d'une autre
     const quitte = () => {
@@ -455,8 +518,16 @@
     e.addEventListener('focus', () => { if (e.matches(':focus-visible')) bientot() })
     e.addEventListener('blur', quitte)
     e.addEventListener('click', async (v) => {
-      if (fixee !== e) await montre(true)
-      if (!v.detail && fixee === e) bulle.querySelector('.ferme').focus()   // au clavier : la bulle est loin dans la page
+      if (fixee?.cle !== cle) {
+        let f = fenetres.liste.find((x) => x.cle === cle)
+        if (!f) fenetres.liste.push(f = { cle, titre: espece ? espece[0] : entete, fiche, reduite: true })
+        seule(f)
+        Object.assign(f, { fiche, reduite: false })
+        const prete = montreFiche(fiche, e, f)
+        afficheFenetres()
+        await prete
+      }
+      if (!v.detail && fixee?.cle === cle) bulle.querySelector('.ferme').focus()   // au clavier : la bulle est loin dans la page
     })
     return e
   }
@@ -523,6 +594,17 @@
     try { return JSON.parse(document.getElementById('position').dataset.position) } catch { return null }
   }
 
+  // Ajout unique dans la page, juste avant un élément du jeu
+  function avant (cible, genre, cle, style, contenu) {
+    const ancien = document.querySelector('[data-sciz="' + genre + '"]')
+    if (ancien?.dataset.cle === cle) return
+    ancien?.remove()
+    const hote = el('div')
+    hote.dataset.sciz = genre
+    hote.dataset.cle = cle
+    hote.attachShadow({ mode: 'open' }).append(el('style', { textContent: style }), ...contenu())
+    cible.before(hote)
+  }
   // Jamais de ligne ni de colonne ajoutée aux tableaux du jeu : Mountyzilla y associe les lignes aux données par
   // leur rang et n'ajoute ses colonnes qu'aux siennes. Ce que la vue ne montre pas va dans un bloc à part, au-dessus.
   function bloc (nom, genre, titre, ouvert, entetes, rangs) {
@@ -554,7 +636,7 @@
   let membres = new Set()   // trõlls de la coterie choisie
   const lienTroll = (t, present) => chauveSouris(membres.has(t.id) ? 'Trõll de votre coterie' : 'Trõll hors coterie, d\'après ce que votre coterie en a vu', { etre: t.id },
     { present, page: '/trollarium?' + new URLSearchParams({ c: coterie, t: t.id }) })
-  const cleTroll = (t) => [t.id, t.pdv, t.pdv_max, t.pa, t.dla, t.dla_suivante, t.pv_a_venir, t.pv_bas].join('|')
+  const cleTroll = (t) => [choix && membres.has(t.id), t.id, t.pdv, t.pdv_max, t.pa, t.dla, t.dla_suivante, t.pv_a_venir, t.pv_bas].join('|')
   const infosTroll = (t, present) => {
     const [pv, reste] = etatTroll(t, maintenant())
     const vie = pv && el('b', { textContent: pv })
@@ -565,7 +647,8 @@
     } else if (vie) vie.style.color = couleurPv(t)
     if (vie && t.pv_a_venir) Object.assign(vie, { title: t.pv_a_venir, className: 'info' })
     if (vie && bas !== null) vie.classList.add('blesse')
-    return [ligne(el('span', {}, vie, pv && reste ? ' | ' : '', reste), lienTroll(t, present))]
+    const coche = choix && membres.has(t.id) ? el('input', { type: 'checkbox', className: 'coche', checked: coches.has(t.id), ariaLabel: 'Choisir ' + t.nom, onchange: (e) => { coches[e.target.checked ? 'add' : 'delete'](t.id); montreChoix() } }) : null
+    return [ligne(coche, el('span', {}, vie, pv && reste ? ' | ' : '', reste), lienTroll(t, present))]
   }
 
   // Le jeu donne la même largeur aux colonnes Nom, Guilde et Race : le nom et ce que SCIZ y ajoute prennent ce que les autres n'utilisent pas
@@ -683,16 +766,29 @@
           caches.map((m) => ({ cle: [...cleRang(m), blessure(d.blesses?.[m.id])[1]], cases: [m.dist, m.id, el('a', { href: 'javascript:PVM(' + Number(m.id) + ')', textContent: m.nom + (m.age ? ' [' + m.age + ']' : '') }), m.pos_x, m.pos_y, m.pos_n, m.vu_le, m.source, ligne(blessure(d.blesses?.[m.id])[0], lien([m.nom, m.age], m.id))] })))
       }
     },
+    // À côté des boutons de Mountyzilla, au-dessus du tableau : pour les admins de la coterie
+    async echo () {
+      const titre = document.querySelector('#trolls label.lbl-toggle')
+      return () => {
+        titre?.querySelector('[data-sciz="echo"]')?.remove()
+        if (!titre || !moi?.coteries.find((c) => c.id === coterie)?.admin) return
+        const nom = choix ? 'Annuler l\'écho' : 'Laisser un écho à des trõlls'
+        const b = el('span', {}, el('button', { type: 'button', className: 'mh_form_submit', title: nom, ariaLabel: nom, innerHTML: dessinPlein(ICONE_ECHOS, 16), style: 'margin-left: 5px; padding: 1px 6px; vertical-align: middle; cursor: pointer;' + (choix ? ' background: #8a0000; color: #fff;' : '') }))
+        b.dataset.sciz = 'echo'
+        b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); choisit(!choix) })   // le titre replie le tableau
+        titre.append(b)
+      }
+    },
     // Rien n'est chargé tant que le joueur ne l'ouvre pas ; son choix est gardé.
     // Une position sans zoom : la page s'ouvre de près sur le trõll, avec les filtres de son dernier passage
     async carte () {
       const cible = document.getElementById('monstres')
       const ici = position()
       if (!cible || !ici) return
-      return () => avant(cible, 'carte', String(coterie), STYLE_CASE + STYLE_BLOC + 'iframe { display: block; width: 100%; height: 780px; border: 0; } details { margin-bottom: 14px; }', () => {
-        const d = el('details', {}, el('summary', {}, logo(), 'Carte SCIZ'))
+      return () => avant(cible, 'carte', String(coterie), STYLE_CASE + STYLE_BLOC + '.cadre { height: 780px; overflow: hidden; } iframe { display: block; width: 125%; height: 125%; border: 0; transform: scale(.8); transform-origin: 0 0; } details { margin-bottom: 14px; }', () => {
+        const d = el('details', {}, el('summary', {}, logo(), 'Carte'))
         const montre = () => {
-          if (d.open && !d.querySelector('iframe')) d.append(el('iframe', { src: SCIZ + '/carte/' + coterie + '?' + new URLSearchParams({ x: ici.x, y: ici.y }) + '#' + new URLSearchParams({ j: jetons()[troll], r: lit('carte.filtres', ''), z: lit('carte.zones', '') }), title: 'Carte SCIZ' }))
+          if (d.open && !d.querySelector('iframe')) d.append(el('div', { className: 'cadre' }, el('iframe', { allow: 'clipboard-write', src: SCIZ + '/carte/' + coterie + '?' + new URLSearchParams({ x: ici.x, y: ici.y }) + '#' + new URLSearchParams({ j: jetons()[troll], r: lit('carte.filtres', ''), z: lit('carte.zones', '') }), title: 'Carte SCIZ' })))
         }
         d.addEventListener('toggle', () => { ecrit('carte', d.open); montre() })
         d.open = lit('carte', false)
@@ -784,6 +880,26 @@
     }
   }
 
+  // ---------- Les échos, au-dessus des événements de la page d'accueil du jeu (lecture seule)
+
+  async function accueil () {
+    const table = page === 'Play_news.php' && document.getElementById('events')
+    if (!table || !Number.isInteger(moi?.coteries.find((c) => c.id === coterie)?.echos)) return
+    // « attend » : invisible tant que la page n'a pas dit qu'il y a au moins un écho
+    return () => avant(table, 'echos', String(coterie), STYLE_CASE + STYLE_BLOC + 'iframe { display: block; width: 100%; height: 0; border: 0; } details { margin: 10px 0; text-align: left; } .attend { height: 0; margin: 0; border: 0; overflow: hidden; visibility: hidden; }', () => {
+      const d = el('details', {}, el('summary', {}, logo(), 'Échos'))
+      const montre = () => {
+        if (!d.open || d.querySelector('iframe')) return
+        d.className = 'attend'
+        d.append(cadreAccueil = el('iframe', { title: 'Échos', src: SCIZ + '/echos?lecture=1&c=' + coterie + '#' + new URLSearchParams({ j: jetons()[troll] }) }))
+      }
+      d.addEventListener('toggle', () => { ecrit('accueil', d.open); montre(); relisEchos() })
+      d.open = lit('accueil', true)
+      montre()
+      return [d]
+    })
+  }
+
   // ---------- Fiche d'un trésor
 
   async function tresor (demande) {
@@ -803,7 +919,7 @@
   async function rafraichit () {
     const ce = ++tour
     if (coterie === null || masque) return
-    const travaux = estVue ? Object.values(VUE) : [estTresor ? tresor : evenements]
+    const travaux = estVue ? Object.values(VUE) : estTresor ? [tresor] : [accueil, evenements]
     const joue = (lecture) => Promise.all(travaux.map(async (t) => {
       try {
         const affiche = await t(lecture)
@@ -880,47 +996,75 @@
   const chauve = el('button', { id: 'chauve', type: 'button', title: 'SCIZ', ariaLabel: 'SCIZ', ariaExpanded: 'false' }, el('img', { src: SCIZ + '/static/sciz-logo-quarter.png', alt: '', draggable: false }), el('img', { src: SCIZ + '/static/troll-mh.png', alt: '', draggable: false, className: 'mh' }))
   const boite = el('div', { id: 'panneau', role: 'dialog', ariaLabel: 'Réglages SCIZ', hidden: true })
   const bulle = el('div', { id: 'bulle', role: 'tooltip', hidden: true })
+  const pastille = el('span', { id: 'pastille', hidden: true })
+  chauve.append(pastille)
+  const onglets = el('div', { id: 'onglets', role: 'region', ariaLabel: 'Fenêtres SCIZ réduites', hidden: true })
+  const barre = el('div', { id: 'barre', hidden: true, role: 'region', ariaLabel: 'Trõlls choisis pour un écho' })
   ombre.append(el('style', { textContent: `
     :host { all: initial; }
     * { box-sizing: border-box; font-family: ${POLICE}; }
     [hidden] { display: none !important; }
-    #chauve { position: fixed; z-index: 2147483000; width: ${TAILLE}px; height: ${TAILLE}px; padding: 4px; border: 2px solid #33261c; border-radius: 50%;
+    #chauve { position: fixed; z-index: 2147481000; width: ${TAILLE}px; height: ${TAILLE}px; padding: 4px; border: 2px solid #33261c; border-radius: 50%;
       background: ${PARCHEMIN}; box-shadow: 0 1px 5px rgba(0,0,0,.5); cursor: grab; touch-action: none; display: flex; align-items: center; justify-content: center; }
     #chauve img { width: 100%; pointer-events: none; }
     #chauve.alerte { border-color: #a3140c; } #chauve.masque img { opacity: .3; filter: grayscale(1); }
     #chauve .mh { display: none; }
+    /* Échos non lus : clignote jusqu'à leur lecture, s'arrête sous la souris */
+    #chauve.nonlus { border-color: #b00000; box-shadow: 0 0 0 4px rgba(208,0,0,.75), 0 0 14px 6px rgba(208,0,0,.6); animation: halo 1.2s ease-in-out infinite; }
+    #chauve.nonlus #pastille { animation: bat 1.2s ease-in-out infinite; }
+    #chauve.nonlus:hover, #chauve.nonlus:hover #pastille { animation: none; }
+    @keyframes halo { 50% { background-color: #ff5a4a; background-blend-mode: multiply; box-shadow: 0 0 0 0 rgba(208,0,0,0); } }
+    @keyframes bat { 50% { transform: scale(1.45); } }
+    @media (prefers-reduced-motion: reduce) { #chauve.nonlus, #chauve.nonlus #pastille { animation: none; } }
     #chauve.deux img { position: absolute; width: 54%; right: 5%; bottom: 17%; }
     #chauve.deux .mh { display: block; width: 44%; left: 11%; top: 11%; right: auto; bottom: auto; }
     #chauve.deux::after { content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; background: linear-gradient(to bottom right, transparent calc(50% - 1px), #33261c calc(50% - 1px), #33261c calc(50% + 1px), transparent calc(50% + 1px)); }
     #chauve:focus-visible, #panneau :focus-visible { outline: 3px solid #1c62b8; outline-offset: 1px; }
-    #panneau { position: fixed; z-index: 2147483001; background: ${PARCHEMIN}; color: #221a15; border: 2px solid #33261c; border-radius: 6px; box-shadow: 0 3px 12px rgba(0,0,0,.45); font-size: 14px; line-height: 1.35; }
-    #panneau { width: 290px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto; padding: 12px; }
+    #panneau { position: fixed; z-index: 2147483001; background: ${PARCHEMIN}; color: #221a15; border: 2px solid #33261c; border-radius: 6px; box-shadow: 0 3px 12px rgba(0,0,0,.45); font-size: 12px; line-height: 1.3; }
+    #panneau { width: 240px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto; padding: 9px; }
     #bulle { position: fixed; z-index: 2147483002; pointer-events: none; background: ${PARCHEMIN}; color: #221a15; border: 2px solid #33261c; border-radius: 6px; box-shadow: 0 3px 12px rgba(0,0,0,.45);
-      width: 440px; max-width: calc(100vw - 16px); max-height: calc(100vh - 8px); overflow: hidden; padding: 8px 10px; font-size: 12px; line-height: 1.3; }
-    .entete, .clic { margin: -8px -10px 8px; padding: 4px 10px; background: ${ENTETE}; font-size: 12px; font-weight: bold; border-bottom: 1px solid #33261c; }
+      width: 410px; max-width: calc(100vw - 16px); max-height: calc(100vh - 8px); overflow: hidden; padding: 8px 10px; font-size: 11px; line-height: 1.25; }
+    .entete, .clic { margin: -8px -10px 8px; padding: 3px 10px; background: ${ENTETE}; font-size: 11px; font-weight: bold; border-bottom: 1px solid #33261c; }
     .clic { margin: 8px -10px -8px; font-weight: normal; border-bottom: 0; border-top: 1px solid #33261c; } .clic b { color: #8a0000; }
     #bulle.fixee { pointer-events: auto; overflow: auto; } .outils { display: none; } .fixee .outils { display: flex; gap: 5px; align-items: center; }
     .entete { display: flex; justify-content: space-between; gap: 10px; align-items: center; } .fixee .entete { cursor: move; touch-action: none; user-select: none; position: sticky; top: -8px; }
-    .outils a, .outils button { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 24px; box-sizing: border-box; border: 0; border-radius: 4px; padding: 0; background: #8a0000; color: #fff; cursor: pointer; }
-    .outils .ferme { font-size: 18px; line-height: 1; } .outils :focus-visible { outline: 3px solid #1c62b8; outline-offset: 1px; }
-    #bulle p { margin: 0; } .titre { font-size: 14px; color: #8a0000; } small { display: block; margin-top: 6px; opacity: .8; white-space: pre-line; }
+    .outils a, .outils button { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 20px; box-sizing: border-box; border: 0; border-radius: 4px; padding: 0; background: none; color: #8a0000; cursor: pointer; }
+    .outils a:hover, .outils button:hover { background: rgba(138,0,0,.14); }
+    .outils .ferme, .outils .ferme:hover { font-size: 18px; line-height: 1; background: #8a0000; color: #fff; } .outils :focus-visible { outline: 3px solid #1c62b8; outline-offset: 1px; }
+    #bulle p { margin: 0; } .titre { font-size: 13px; color: #8a0000; } small { display: block; margin-top: 6px; opacity: .8; white-space: pre-line; }
     .champs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px 10px; margin-top: 6px; white-space: pre-line; overflow-wrap: anywhere; }
     .capas { margin-top: 6px; white-space: pre-line; } .capas summary { cursor: pointer; font-weight: bold; color: #8a0000; } .capas > div { margin-top: 5px; }
     .compare { width: 100%; margin-top: 6px; border-collapse: collapse; } .compare th, .compare td { text-align: left; padding: 0 8px 0 0; border-top: 1px dotted #a3967a; } .compare thead th { border: 0; }
     #bulle:has(.long) { width: 760px; font-size: 11px; } #bulle:has(.long) .champs { grid-template-columns: repeat(6, 1fr); } .long { columns: 2; column-gap: 14px; }
     p { margin: 0 0 8px; } .erreur { color: #a3140c; }
-    .champ { display: block; margin-bottom: 8px; } select { width: 100%; margin-top: 3px; padding: 5px; font-size: 14px; }
-    .grand { width: 100%; padding: 9px; border: 0; border-radius: 4px; background: #8a0000; color: #fff; font-size: 15px; cursor: pointer; }
+    .champ { display: block; margin-bottom: 8px; } select { width: 100%; margin-top: 2px; padding: 3px; font-size: 12px; }
+    .grand { width: 100%; padding: 6px; border: 0; border-radius: 4px; background: #8a0000; color: #fff; font-size: 13px; cursor: pointer; }
     .site { float: right; margin: -4px -4px 4px 8px; padding: 4px; line-height: 0; } .site img { width: 36px; height: auto; }
     .pied { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; padding-top: 8px; border-top: 1px solid #33261c; }
     .pied a { color: #8a0000; font-size: 13px; text-decoration: underline; cursor: pointer; }
-` }), chauve, boite, bulle)
+    #pastille { position: absolute; top: -7px; right: -7px; min-width: 21px; height: 21px; padding: 0 5px; border-radius: 99px; background: #b00000; color: #fff; border: 1px solid #fff; font: bold 12px/19px sans-serif; text-align: center; cursor: pointer; }
+    .fenetre { position: fixed; inset: 6px 6px 34px; display: flex; flex-direction: column; border: 2px solid #33261c; border-radius: 6px; background: ${PARCHEMIN}; color: #221a15; box-shadow: 0 3px 16px rgba(0,0,0,.5); overflow: hidden; outline: 0; }
+    .cadre { flex: 1; overflow: hidden; } .cadre iframe { display: block; width: 100%; height: 100%; border: 0; }
+    #bulle.plein { inset: 6px 6px 34px !important; width: auto; max-width: none; max-height: none; } .plein .entete { cursor: default !important; }
+    #onglets { position: fixed; z-index: 2147482900; left: 8px; bottom: 0; max-width: calc(100vw - 16px); display: flex; flex-wrap: wrap-reverse; gap: 4px; pointer-events: none; }
+    #onglets > span { display: flex; pointer-events: auto; background: ${ENTETE}; border: 2px solid #33261c; border-bottom: 0; border-radius: 6px 6px 0 0; box-shadow: 0 -1px 6px rgba(0,0,0,.35); }
+    #onglets button { height: 24px; border: 0; background: none; color: #221a15; font-size: 12px; font-weight: bold; cursor: pointer; } #onglets button:hover { color: #8a0000; }
+    #onglets .nom { display: flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; } #onglets .nom span { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #onglets .logo { width: 20px; height: auto; }
+    #onglets .ferme { padding: 0 9px 0 2px; font-size: 17px; } #onglets :focus-visible { outline: 3px solid #1c62b8; outline-offset: -3px; }
+    .tete { flex: none; cursor: move; touch-action: none; user-select: none; display: flex; justify-content: space-between; align-items: center; height: 26px; padding: 0 5px 0 9px; background: ${ENTETE}; border-bottom: 1px solid #33261c; font-size: 12px; font-weight: bold; } .tete .outils { display: flex; gap: 5px; }
+    .icone { float: right; position: relative; margin: -4px 0 4px 8px; padding: 4px; border: 0; border-radius: 4px; background: none; color: #8a0000; cursor: pointer; } .icone:hover { background: rgba(138,0,0,.14); }
+    .icone span { position: absolute; top: -4px; right: -5px; min-width: 16px; padding: 0 3px; border-radius: 99px; background: #b00000; color: #fff; border: 1px solid #fff; font: bold 11px/16px sans-serif; text-align: center; box-sizing: border-box; }
+    .grand + .grand { margin-top: 6px; } .second { background: #6b5a45 !important; }
+    #barre { position: fixed; z-index: 2147483001; left: 50%; bottom: 44px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; align-items: center; max-width: calc(100vw - 16px); padding: 6px 9px; background: ${PARCHEMIN}; color: #221a15; border: 2px solid #33261c; border-radius: 6px; box-shadow: 0 3px 12px rgba(0,0,0,.45); font-size: 12px; }
+    #barre button { padding: 4px 9px; border: 0; border-radius: 4px; background: #8a0000; color: #fff; font-size: 12px; cursor: pointer; } #barre button:disabled { opacity: .5; cursor: default; }
+` }), chauve, boite, bulle, onglets, barre)
 
   // Dans une page d'un autre site, sciz.fr n'a pas sa session : l'aperçu reçoit le jeton de lecture de l'extension,
   // après le # pour qu'il ne parte ni au serveur ni dans ses journaux
 
   function dansEcran (e, x, y) {
-    e.style.left = Math.max(4, Math.min(x, innerWidth - e.offsetWidth - 4)) + 'px'
+    // Sans la barre de défilement ; la pastille de la chauve-souris dépasse de son bord
+    e.style.left = Math.max(4, Math.min(x, document.documentElement.clientWidth - e.offsetWidth - (e === chauve ? 10 : 4))) + 'px'
     e.style.top = Math.max(4, Math.min(y, innerHeight - e.offsetHeight - 4)) + 'px'
   }
 
@@ -931,7 +1075,7 @@
     // Par défaut : en haut à droite, au-dessus de [Refresh] [Logout] ; à leur gauche s'il n'y a pas la place
     const r = document.querySelector('a[href$="TurnStart.php"]')?.getBoundingClientRect()
     const dessus = !r || r.top + scrollY >= TAILLE + 8
-    dansEcran(chauve, dessus ? innerWidth - TAILLE - 12 : r.left - TAILLE - 10, r && dessus ? r.top + scrollY - TAILLE - 4 : 4)
+    dansEcran(chauve, dessus ? innerWidth : r.left - TAILLE - 10, r && dessus ? r.top + scrollY - TAILLE - 4 : 4)
   }
 
   function ouvre (oui) {
@@ -942,11 +1086,150 @@
     dansEcran(boite, r.right - boite.offsetWidth, r.bottom + 6 + boite.offsetHeight > innerHeight ? r.top - boite.offsetHeight - 6 : r.bottom + 6)
   }
 
+  // ---------- Fenêtres : la carte et les échos (pages de sciz.fr), les fiches gardées ouvertes. Réduites, elles sont des
+  // onglets en bas. Le jeu recharge la page à chaque action : leur état est gardé le temps de l'onglet du navigateur.
+  // Les fiches du jeu ouvertes à part ont le leur, sinon elles montreraient les fenêtres de la page qui les a ouvertes.
+  const CLE_FENETRES = 'sciz.fenetres.' + troll + (/^Play_/.test(page) ? '' : '.' + page)
+  const fenetres = { coterie: null, liste: [] }   // liste : { cle, titre, reduite, x, y } et plein, et pour une fiche { fiche }
+  try { Object.assign(fenetres, JSON.parse(sessionStorage.getItem(CLE_FENETRES))) } catch { /* stockage interdit */ }
+  // Une seule fenêtre ouverte à la fois : les autres deviennent des onglets
+  function seule (f) {
+    if (fixee && fixee !== f) fermeBulle()
+    for (const x of fenetres.liste) if (x !== f) x.reduite = true
+  }
+  // La carte n'est plus une fenêtre : oublie celles d'avant
+  fenetres.liste = fenetres.liste.filter((f) => f.cle !== 'carte')
+  function gardeFenetres () { try { sessionStorage.setItem(CLE_FENETRES, JSON.stringify(fenetres)) } catch { /* stockage plein ou interdit */ } }
+  const retientPlace = (f, e) => { if (f.plein) return; const r = e.getBoundingClientRect(); Object.assign(f, { x: r.left, y: r.top }); gardeFenetres() }
+
+  // Une page n'est chargée qu'à sa première ouverture, puis reste en place : réduire ne perd rien
+  const cadres = new Map()
+  let dessus = 2147482000
+  const PAGES = {
+    echos: { titre: 'Échos', chemin: () => '/echos?c=' + coterie, secret: () => { try { return { e: sessionStorage.getItem('sciz.brouillon.' + troll + '.' + coterie) || '' } } catch { return {} } } },
+  }
+  function creeCadre (f, trolls) {
+    const { titre, chemin, secret } = PAGES[f.cle]
+    const e = el('div', { className: 'fenetre ' + f.cle, role: 'dialog', ariaLabel: titre + ' SCIZ', tabIndex: -1 })
+    const tete = el('div', { className: 'tete' }, el('span', { textContent: titre }), el('span', { className: 'outils' }, lienSciz(chemin()), boutonReduire(() => reduit(f)), boutonFermer(() => ferme(f))))
+    // Sans « clipboard-write », le navigateur interdit à la page intégrée de copier (image de la carte, noms)
+    e.append(tete, el('div', { className: 'cadre' }, el('iframe', { title: titre, allow: 'clipboard-write', src: SCIZ + chemin() + (trolls ? '&t=' + trolls.join() : '') + '#' + new URLSearchParams({ j: jetons()[troll], ...secret() }) })))
+    e.style.zIndex = ++dessus
+    cadres.set(f.cle, e)
+    ombre.append(e)
+    e.addEventListener('pointerdown', () => { e.style.zIndex = ++dessus })
+    tete.addEventListener('dblclick', (v) => { if (!v.target.closest('a, button')) reduit(f) })
+  }
+  // Tirer l'en-tête déplace ; un double clic n'importe où, sauf sur un bouton ou un lien, réduit
+  function deplace (e, entete, f, range) {   // f() : sa fenêtre
+    let saisie = null
+    let libre = false   // la capture du pointeur attribue les clics à e : c'est l'appui qui dit où ils sont
+    e.addEventListener('pointerdown', (v) => {
+      libre = !!f() && !v.target.closest('a, button, summary')
+      if (!libre || !v.target.closest(entete) || f().plein) return
+      const r = e.getBoundingClientRect()
+      saisie = { x: v.clientX - r.left, y: v.clientY - r.top }
+      e.setPointerCapture(v.pointerId)
+      v.preventDefault()
+    })
+    e.addEventListener('pointermove', (v) => { if (saisie) dansEcran(e, v.clientX - saisie.x, v.clientY - saisie.y) })
+    for (const fin of ['pointerup', 'pointercancel']) e.addEventListener(fin, () => { if (saisie) { saisie = null; if (f()) retientPlace(f(), e) } })
+    e.addEventListener('dblclick', () => { if (libre && f()) { getSelection().removeAllRanges(); range() } })
+  }
+  function reduit (f) {
+    if (f === fixee) return range(true)
+    f.reduite = true
+    afficheFenetres()
+    onglets.querySelector('[data-cle="' + f.cle + '"]')?.focus()
+  }
+  function oteCadre (cle) { cadres.get(cle)?.remove(); cadres.delete(cle) }
+  function ferme (f) {
+    oteCadre(f.cle)
+    fenetres.liste = fenetres.liste.filter((x) => x !== f)
+    afficheFenetres()
+  }
+  function rouvre (f) {
+    seule(f)
+    f.reduite = false
+    afficheFenetres()
+    const e = cadres.get(f.cle)
+    if (e) { e.style.zIndex = ++dessus }
+    if (f.cle === 'echos') { relisEchos() }
+    (e || bulle.querySelector('.ferme')).focus()
+  }
+  function boutonIcone (nom, d, nombre, onclick) {
+    const b = el('button', { type: 'button', className: 'icone', title: nom, ariaLabel: nom, innerHTML: dessinPlein(d, 22), onclick })
+    if (nombre) b.append(el('span', { textContent: nombre }))
+    return b
+  }
+  function ouvrePage (cle, trolls) {
+    ouvre(false)
+    let f = fenetres.liste.find((x) => x.cle === cle)
+    if (!f) fenetres.liste.push(f = { cle, reduite: true })
+    if (trolls) { oteCadre(cle); creeCadre(f, trolls) }
+    rouvre(f)
+  }
+  function afficheFenetres () {
+    const ici = moi?.coteries.find((c) => c.id === coterie)
+    if (ici && fenetres.coterie !== coterie) {
+      const autre = fenetres.coterie !== null
+      fenetres.coterie = coterie
+      if (autre) {   // les fiches étaient celles de l'ancienne coterie ; les échos se rechargent
+        if (fixee) range(false)
+        fenetres.liste = fenetres.liste.filter((f) => !f.fiche && (f.cle !== 'echos' || Number.isInteger(ici.echos)))
+        for (const cle of [...cadres.keys()]) oteCadre(cle)
+      }
+    }
+    const visibles = ici ? fenetres.liste : []
+    for (const [cle, e] of cadres) e.hidden = !visibles.some((f) => f.cle === cle && !f.reduite)
+    for (const f of visibles) {
+      if (f.reduite || f === fixee) continue
+      if (f.fiche) montreFiche(f.fiche, null, f)
+      else if (!cadres.has(f.cle)) creeCadre(f)
+    }
+    const bas = visibles.filter((f) => f.reduite)
+    onglets.hidden = masque || !bas.length
+    const cle = JSON.stringify(bas.map((f) => [f.cle, f.titre]))
+    if (onglets.dataset.cle !== cle) {
+      onglets.dataset.cle = cle
+      onglets.replaceChildren(...bas.map((f) => {
+        const nom = f.titre || PAGES[f.cle].titre
+        const b = el('button', { type: 'button', className: 'nom', title: 'Rouvrir : ' + nom, onclick: () => rouvre(f) }, logo(), el('span', { textContent: nom }))
+        b.dataset.cle = f.cle
+        return el('span', {}, b, el('button', { type: 'button', className: 'ferme', textContent: '×', title: 'Fermer', ariaLabel: 'Fermer ' + nom, onclick: () => ferme(f) }))
+      }))
+    }
+    gardeFenetres()
+  }
+
+  // Choisir des trõlls dans la vue : une case devant chaque membre de la coterie
+  function montreChoix () {
+    const n = coches.size
+    barre.hidden = !choix
+    barre.replaceChildren(el('span', { ariaLive: 'polite', textContent: n ? n + ' trõll' + (n > 1 ? 's' : '') + ' coché' + (n > 1 ? 's' : '') : 'Cochez des trõlls de votre coterie' }),
+      el('button', { type: 'button', textContent: 'Laisser un écho', disabled: !n, onclick: () => { ouvrePage('echos', [...coches]); choisit(false) } }),
+      el('button', { type: 'button', className: 'second', textContent: 'Annuler', onclick: () => choisit(false) }))
+  }
+  function choisit (oui) {
+    choix = oui
+    coches.clear()
+    montreChoix()
+    if (oui && masque) { masque = false; ecrit('masque', false); panneau() }
+    rafraichit()
+  }
+
   function panneau () {
     chauve.classList.toggle('alerte', !moi)
     chauve.classList.toggle('masque', masque)
     chauve.classList.toggle('deux', estEvenements && mode === 0)
-    if (estEvenements) chauve.title = MODES[mode] + '\nDouble clic : ' + MODES[(mode + 1) % 3].slice(13)
+    chauve.title = (estEvenements ? MODES[mode] + '\n' : '') + "Double clic pour changer l'affichage"
+    const ici = moi?.coteries.find((c) => c.id === coterie)
+    pastille.hidden = !ici?.echos
+    chauve.classList.toggle('nonlus', !!ici?.echos)
+    pastille.textContent = ici?.echos || ''
+    pastille.title = ici?.echos > 1 ? ici.echos + ' échos non lus' : 'Un écho non lu'
+    if (choix && !ici?.admin) choisit(false)
+    afficheFenetres()
     const connexion = el('button', { type: 'button', className: 'grand', textContent: 'Se connecter à SCIZ' })
     connexion.addEventListener('click', () => {
       if (!window.open(SCIZ + '/api/login?ext=1', 'sciz_connexion', 'width=560,height=720')) { message = 'Votre navigateur a bloqué la fenêtre de connexion.'; panneau() }
@@ -958,15 +1241,19 @@
     if (!moi) {
       contenu.push(el('p', { textContent: 'SCIZ affiche dans le jeu ce que votre coterie sait. Connectez-vous une fois avec votre compte MountyHall.' }), connexion)
     } else {
-      const choix = el('select', {}, ...moi.coteries.map((c) => el('option', { value: c.id, textContent: c.nom, selected: c.id === coterie })))
-      choix.addEventListener('change', () => {
-        coterie = Number(choix.value)
+      const liste = el('select', {}, ...moi.coteries.map((c) => el('option', { value: c.id, textContent: c.nom, selected: c.id === coterie })))
+      liste.addEventListener('change', () => {
+        coterie = Number(liste.value)
         ecrit('coteries', { ...lit('coteries', {}), [troll]: coterie })
         message = ''
         viseVoliere()
         change()
       })
-      contenu.push(el('p', {}, el('b', { textContent: moi.nom + ' (' + troll + ')' })), el('label', { className: 'champ' }, 'Coterie', choix))
+      const qui = el('p', {}, el('b', { textContent: moi.nom + ' (' + troll + ')' }))
+      if (ici && Number.isInteger(ici.echos)) {   // une vraie coterie : la personnelle n'a pas d'échos
+        contenu.push(boutonIcone('Échos' + (ici.echos ? ' (' + ici.echos + ' non lu' + (ici.echos > 1 ? 's' : '') + ')' : ''), ICONE_ECHOS, ici.echos, () => ouvrePage('echos')))
+      }
+      contenu.push(qui, el('label', { className: 'champ' }, 'Coterie', liste))
     }
     boite.replaceChildren(...contenu.filter(Boolean), ...(voliere ? [el('div', { className: 'pied' }, voliere)] : []))
     if (!boite.hidden) ouvre(true)
@@ -995,7 +1282,7 @@
   let clic = 0
   chauve.addEventListener('click', (e) => {
     clearTimeout(clic)
-    if (!glisse && e.detail < 2) clic = setTimeout(() => ouvre(boite.hidden), e.detail ? 280 : 0)
+    if (!glisse && e.detail < 2) clic = setTimeout(() => pastille.hidden ? ouvre(boite.hidden) : ouvrePage('echos'), e.detail ? 280 : 0)   // des échos non lus : droit à la liste
     glisse = false
   })
   chauve.addEventListener('dblclick', () => {
@@ -1008,30 +1295,30 @@
       ecrit('masque', masque)
     }
     ouvre(false)
+    if (masque) fenetres.liste.filter((f) => !f.reduite).forEach(reduit)
     panneau()
     change()
   })
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return
-    if (!boite.hidden) { ouvre(false); chauve.focus() } else if (montree) { const retour = fixee; fermeBulle(); retour?.focus() }
+    if (!boite.hidden) { ouvre(false); chauve.focus() } else if (fixee) range(false)
+    else if (!bulle.hidden) fermeBulle()
+    else {
+      const f = fenetres.liste.filter((x) => cadres.has(x.cle) && !cadres.get(x.cle).hidden).sort((a, b) => cadres.get(b.cle).style.zIndex - cadres.get(a.cle).style.zIndex)[0]
+      if (f) reduit(f)
+    }
   })
-  // Un clic ferme la bulle fixée, sauf sur un bouton, ou au bout d'un glissé (déplacer la bulle, choisir du texte)
+  // Un clic ferme la bulle fixée, sauf sur un bouton ou l'en-tête (un double clic la réduit), ou au bout d'un glissé (déplacer la bulle, choisir du texte)
   let appui = null
-  bulle.addEventListener('pointerdown', (e) => { appui = e })
+  let fermeture = 0   // un simple clic attend de savoir s'il est double
+  bulle.addEventListener('pointerdown', (e) => { appui = { x: e.clientX, y: e.clientY, tete: !!e.target.closest('.entete') } })
   bulle.addEventListener('click', (e) => {
-    if (e.detail && !e.target.closest('a, button, summary') && Math.hypot(e.clientX - appui.clientX, e.clientY - appui.clientY) < 5) fermeBulle()
+    clearTimeout(fermeture)
+    const f = fixee
+    if (e.detail === 1 && f && !e.target.closest('a, button, summary') && !appui.tete && Math.hypot(e.clientX - appui.x, e.clientY - appui.y) < 5) fermeture = setTimeout(() => { if (fixee === f) range(false) }, 300)
   })
   // La bulle fixée se déplace par son en-tête
-  let saisie = null
-  bulle.addEventListener('pointerdown', (e) => {
-    if (!fixee || !e.target.closest('.entete') || e.target.closest('a, button')) return
-    const r = bulle.getBoundingClientRect()
-    saisie = { x: e.clientX - r.left, y: e.clientY - r.top }
-    bulle.setPointerCapture(e.pointerId)
-    e.preventDefault()
-  })
-  bulle.addEventListener('pointermove', (e) => { if (saisie) dansEcran(bulle, e.clientX - saisie.x, e.clientY - saisie.y) })
-  for (const fin of ['pointerup', 'pointercancel']) bulle.addEventListener(fin, () => { saisie = null })
+  deplace(bulle, '.entete', () => fixee, () => range(true))
   document.addEventListener('pointerdown', (e) => { if (!boite.hidden && !e.composedPath().includes(hote)) ouvre(false) })
   window.addEventListener('resize', () => { place(); if (estVue && coterie !== null) ajusteTrolls(); if (!boite.hidden) ouvre(true) })
 

@@ -101,6 +101,29 @@
         </div>
       </v-card>
 
+      <!-- Discord -->
+      <v-card class="card-outlined pa-5 calls-card">
+        <div class="d-flex align-center ga-2 mb-2">
+          <v-icon :icon="mdiLinkVariant" color="primary" />
+          <h2 class="card-title">Discord</h2>
+        </div>
+        <p class="text-body-medium text-medium-emphasis mb-3">Liez votre compte Discord à ce trõll pour lire vos échos avec <span class="mono">/sciz echos</span> et choisir quand SCIZ vous mentionne. Copiez la commande, puis collez-la dans un salon où SCIZ est présent.</p>
+        <div class="d-flex flex-wrap align-center ga-2">
+          <v-btn variant="tonal" color="primary" size="small" :prepend-icon="mdiContentCopy" :loading="codant" @click="lieDiscord">Copier la commande /sciz link</v-btn>
+          <span class="text-body-small text-medium-emphasis">Valable 10 minutes, personnelle : ne la donnez à personne.</span>
+        </div>
+        <div v-if="commande" class="mono commande mt-2">{{ commande }}</div>
+        <div v-for="c in comptes" :key="c.id" class="d-flex flex-wrap align-center ga-3 mt-4">
+          <strong>{{ c.nom }}</strong>
+          <div class="ping">
+            <div class="text-body-medium">Me mentionner (@) dans les salons : <strong>{{ PINGS[rang(c)].title }}</strong></div>
+            <v-slider :model-value="rang(c)" :min="0" :max="PINGS.length - 1" :step="1" show-ticks="always" tick-size="5" hide-details aria-label="Me mentionner dans les salons" :aria-valuetext="PINGS[rang(c)].title" @update:model-value="regle(c, PINGS[$event].value)" />
+            <div class="text-body-small text-medium-emphasis">{{ PINGS[rang(c)].subtitle }}</div>
+          </div>
+          <v-btn variant="text" size="small" color="error" @click="delie(c)">Délier</v-btn>
+        </div>
+      </v-card>
+
       <!-- Historique -->
       <v-card class="card-outlined pa-5 calls-card">
         <div class="d-flex align-center ga-2 mb-3">
@@ -166,10 +189,9 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   mdiEmailFastOutline, mdiContentCopy, mdiAccountCogOutline, mdiSword, mdiEye, mdiEyeOff, mdiAlertOutline,
-  mdiAccountSync, mdiEyeRefreshOutline, mdiHistory, mdiAlertOctagonOutline,
-} from '@mdi/js'
+  mdiAccountSync, mdiEyeRefreshOutline, mdiHistory, mdiAlertOctagonOutline, mdiLinkVariant } from '@mdi/js'
 import TrollAvatar from '../components/TrollAvatar.vue'
-import { getProfil, saveProfil, deleteProfil, getMhCalls, doMhCall } from '../lib/api'
+import { getProfil, saveProfil, deleteProfil, getMhCalls, doMhCall, codeDiscord, deleteDiscord, getDiscord, pingDiscord } from '../lib/api'
 import { session, clearSession } from '../lib/session'
 import { copyText, notify } from '../lib/notify'
 import { formatDateTime, wallMs } from '../lib/time'
@@ -224,6 +246,41 @@ watch(form, () => {
   clearTimeout(timer)
   timer = setTimeout(save, 1200)
 })
+// Compte Discord
+const comptes = ref([])
+const PINGS = [
+  { value: 'rien', title: 'Jamais' },
+  { value: 'alertes', title: 'Mes alertes', subtitle: 'Votre trõll ou vos suivants en danger' },
+  { value: 'subis', title: 'Ce que je subis', subtitle: 'Vos alertes, et tout ce qu\'un autre fait à votre trõll ou à vos suivants' },
+  { value: 'tout', title: 'Toutes mes notifications', subtitle: 'Vos propres actions aussi' },
+]
+const commande = ref('')
+const codant = ref(false)
+getDiscord().then((c) => { comptes.value = c }).catch(() => {})
+async function lieDiscord () {
+  codant.value = true
+  try {
+    commande.value = '/sciz link code:' + (await codeDiscord()).code // reste affichée si la copie est refusée
+    await copyText(commande.value, 'Commande copiée : collez-la dans Discord')
+  } catch (e) { notify.error(e.message) } finally { codant.value = false }
+}
+const rang = (c) => Math.max(0, PINGS.findIndex((p) => p.value === c.ping))
+const reglages = {} // un délai par compte
+function regle (c, ping) { // enregistré quand le curseur s'arrête, pas à chaque cran
+  c.ping = ping
+  clearTimeout(reglages[c.id])
+  reglages[c.id] = setTimeout(() => enregistrePing(c, ping), 600)
+}
+async function enregistrePing (c, ping) {
+  try { comptes.value = await pingDiscord(c.id, ping) } catch (e) {
+    notify.error(e.message)
+    getDiscord().then((l) => { comptes.value = l }).catch(() => {}) // remet le vrai réglage
+  }
+}
+async function delie (c) {
+  try { comptes.value = await deleteDiscord(c.id) } catch (e) { notify.error(e.message) }
+}
+
 async function save () {
   clearTimeout(timer)
   if (!loaded.value || snapshot() === initial.value) return
@@ -239,7 +296,6 @@ async function save () {
       form.max_sp_sta = res.max_sp_sta ?? form.max_sp_sta
       initial.value = JSON.stringify({ ...JSON.parse(snap), max_sp_dyn: res.max_sp_dyn, max_sp_sta: form.max_sp_sta })
     } else initial.value = snap
-    notify.success('Profil enregistré')
   } catch (e) {
     notify.error(e.message)
   } finally {
@@ -296,6 +352,8 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.ping { flex: 1 1 260px; max-width: 420px; }
+.commande { overflow-wrap: anywhere; font-size: 0.85rem; }
 .profil { max-width: 980px; }
 .profil-head { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
 .grid { display: grid; grid-template-columns: 1fr; gap: 16px; }

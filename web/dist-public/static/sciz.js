@@ -1,0 +1,1330 @@
+// ==UserScript==
+// @name        SCIZ
+// @namespace   https://www.sciz.fr
+// @description Ce que votre coterie sait, affiché dans MountyHall
+// @version     1.0
+// @match       https://games.mountyhall.com/mountyhall/MH_Play/Play_vue*
+// @match       https://games.mountyhall.com/mountyhall/MH_Play/Play_evenement.php*
+// @match       https://games.mountyhall.com/mountyhall/MH_Play/Play_news.php*
+// @match       https://games.mountyhall.com/mountyhall/View/MonsterView.php*
+// @match       https://games.mountyhall.com/mountyhall/View/PJView_Events.php*
+// @match       https://games.mountyhall.com/mountyhall/View/TresorHistory.php*
+// @match       https://mhp.mh.raistlin.fr/mountyhall/MH_Play/Play_vue*
+// @match       https://mhp.mh.raistlin.fr/mountyhall/MH_Play/Play_evenement.php*
+// @match       https://mhp.mh.raistlin.fr/mountyhall/MH_Play/Play_news.php*
+// @match       https://mhp.mh.raistlin.fr/mountyhall/View/MonsterView.php*
+// @match       https://mhp.mh.raistlin.fr/mountyhall/View/PJView_Events.php*
+// @match       https://mhp.mh.raistlin.fr/mountyhall/View/TresorHistory.php*
+// @match       https://mh2.mh.raistlin.fr/mountyhall/MH_Play/Play_vue*
+// @match       https://mh2.mh.raistlin.fr/mountyhall/MH_Play/Play_evenement.php*
+// @match       https://mh2.mh.raistlin.fr/mountyhall/MH_Play/Play_news.php*
+// @match       https://mh2.mh.raistlin.fr/mountyhall/View/MonsterView.php*
+// @match       https://mh2.mh.raistlin.fr/mountyhall/View/PJView_Events.php*
+// @match       https://mh2.mh.raistlin.fr/mountyhall/View/TresorHistory.php*
+// @grant       none
+// ==/UserScript==
+/* SCIZ dans MountyHall : ce que votre coterie sait, affiché dans « Ma Vue », vos événements et les fiches.
+ * Extension du jeu, servie par https://www.sciz.fr/sciz.js | Licence MIT | https://github.com/sciz-mh/sciz
+ *
+ * Ce script lit la page et ajoute des informations. Il n'envoie rien au jeu et ne déclenche aucune action.
+ * Tout ce qu'il ajoute dans une case est dans un « shadow DOM » : les autres extensions (Mountyzilla...)
+ * ne le voient pas en lisant la case, et leurs styles ne s'y appliquent pas.
+ */
+(function () {
+  'use strict'
+
+  const SCIZ = 'https://www.sciz.fr'
+  // ---------- Fonctions sans page (testées par src/lib/extension.test.js)
+
+  const heure = (texte) => {
+    const m = /(\d\d)\/(\d\d)\/(\d{4}) (\d\d):(\d\d):(\d\d)/.exec(texte || '')
+    return m ? { texte: m[0], ms: Date.UTC(m[3], m[2] - 1, m[1], m[4], m[5], m[6]) } : null
+  }
+
+  const nomAge = (texte) => {
+    const m = /^\s*(.+?)\s*\[([^\]]+)\]/.exec(texte || '')
+    return m ? [m[1], m[2]] : null
+  }
+
+  // Même calcul que la colonne « Dist. » du jeu
+  const distance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.n - b.n))
+
+  // Rend, pour chaque ligne du jeu {ms, ids}, les événements SCIZ correspondants.
+  // Au plus près dans le temps (5 s), puis selon les êtres cités ; chaque événement ne sert qu'une fois.
+  // Dans une notification à plusieurs cibles, la ligne de celle que cite la ligne du jeu (le lanceur y est nommé d'abord)
+  const concernee = (message, ids) => String(message).split('\n').slice(1).find((l) => l.startsWith('- ') && l.includes('(' + ids[ids.length - 1] + ')'))
+
+  function associe (lignes, evenements) {
+    const res = lignes.map(() => [])
+    const paires = []
+    evenements.forEach((e, j) => {
+      const t = heure(e.time)
+      const ids = [e.att_id, e.def_id, e.mob_id, e.troll_id, e.owner_id].filter(Boolean)
+      lignes.forEach((l, i) => {
+        const dt = t ? Math.abs(t.ms - l.ms) : Infinity
+        if (dt <= 5000) paires.push({ i, j, dt, communs: ids.filter((id) => l.ids.includes(id)).length })
+      })
+    })
+    paires.sort((a, b) => a.dt - b.dt || b.communs - a.communs || a.i - b.i || a.j - b.j)
+    const pris = new Set()
+    const prend = (p) => { pris.add(p.j); res[p.i].push(evenements[p.j]) }
+    for (const p of paires) if (!pris.has(p.j) && !res[p.i].length) prend(p)
+    // Plusieurs événements SCIZ pour une seule ligne du jeu à la même seconde
+    for (const p of paires) if (!pris.has(p.j) && p.dt <= 1000) prend(p)
+    // Effet de zone : le jeu écrit une ligne par cible, SCIZ une seule notification, à redire sur chacune
+    for (const p of paires) if (!res[p.i].length && concernee(evenements[p.j].message, lignes[p.i].ids)) res[p.i].push(evenements[p.j])
+    return res
+  }
+
+  // Comme /sciz pv et /sciz dla : « 246/260 | 14h11→23h02 | 0+6 PA » (+6 : la DLA est passée, il peut réactiver).
+  // Rend [PV, le reste] ; les PV prennent la couleur de couleurPv
+  const couleurPv = (t) => {
+    const part = t.pdv_max ? t.pdv / t.pdv_max : null
+    return part === null ? '' : part >= 0.75 ? '#1f6324' : part >= 0.5 ? '#756000' : part >= 0.25 ? '#b34700' : '#c00000'
+  }
+  // CdM d'un monstre et bestiaire de son espèce, ligne à ligne : [[nom, CdM, bestiaire]]
+  const CARACS = [['Niveau', 'Niveau'], ['PV', 'PdV'], ['ATT', 'ATT'], ['ESQ', 'ESQ'], ['DEG', 'DEG'], ['REG', 'REG'], ['ARM', ''], ['ARMP', 'Armure Physique'], ['ARMM', 'Armure Magique'],
+    ['VUE', 'VUE'], ['MM', 'Maitrise Magique'], ['RM', 'RM'], ['Attaques/tour', 'Nombre d\'attaque par tour'], ['Vitesse', 'Vitesse'], ['Voit le caché', 'Voit le caché'],
+    ['Attaque à distance', 'Attaque à distance'], ['Attaque magique', 'Attaque magique'], ['Vole', 'Vole']]
+  function compare (mob, espece) {
+    const lus = (champs) => new Map(champs.flatMap((c) => c.name === 'Divers' ? c.value.split('\n').map((l) => l.split(' : ')) : [[c.name, c.value]]))
+    const [a, b] = [lus(mob), lus(espece)]
+    const net = (v) => (v || '').trim().replace(/^./, (l) => l.toUpperCase())   // « oui » dans une CdM, « Oui » au bestiaire
+    return CARACS.map(([x, y]) => [x, net(a.get(x)), net(b.get(y))]).filter((l) => l[1] || l[2])
+  }
+
+  // Largeur des colonnes Guilde et Race : Race a ce qu'il lui faut, Guilde se serre si le nom et ce qui le suit en ont besoin
+  function largeurs (place, nom, guilde, race) {
+    return { race, guilde: Math.max(Math.min(guilde, 90), Math.min(guilde, place - race - nom)) }
+  }
+
+  function etatTroll (t, maintenant) {
+    const connu = (v) => v !== null && v !== undefined
+    const res = []
+    const pv = connu(t.pdv) ? t.pdv + (t.pdv_max ? '/' + t.pdv_max : '') : ''
+    const m = /^(\d\d)\/(\d\d) (\d\d):(\d\d)/.exec(t.dla || '')
+    let passee = false
+    if (m) {
+      // SCIZ ne donne pas l'année : la plus proche d'aujourd'hui
+      const an = new Date(maintenant).getUTCFullYear()
+      const ecart = [an - 1, an, an + 1].map((a) => Date.UTC(a, m[2] - 1, m[1], m[3], m[4]) - maintenant).sort((a, b) => Math.abs(a) - Math.abs(b))[0]
+      const jour = Math.abs(ecart) > 86400000
+      passee = ecart <= 0 && !jour
+      const suivante = /^\d\d\/\d\d (\d\d):(\d\d)/.exec(t.dla_suivante || '')
+      res.push((jour ? m[1] + '/' + m[2] + ' ' : '') + m[3] + 'h' + m[4] + (suivante && !jour ? '→' + suivante[1] + 'h' + suivante[2] : ''))
+    }
+    if (connu(t.pa)) res.push(t.pa + (passee ? '+6' : '') + ' PA')
+    return [pv, res.join(' | ')]
+  }
+
+  if (typeof document === 'undefined') {
+    globalThis.SCIZ_TEST = { heure, nomAge, distance, associe, concernee, couleurPv, etatTroll, compare, largeurs }
+    return
+  }
+
+  // ---------- Page
+
+  const page = location.pathname.split('/').pop()
+  const estVue = /^Play_vue2?\.php$/.test(page)
+  const estEvenements = /^(Play_evenement|Play_news|MonsterView|PJView_Events)\.php$/.test(page)
+  const estTresor = page === 'TresorHistory.php'
+  if (!(estVue || estEvenements || estTresor) || document.getElementById('sciz-extension')) return
+
+  const lit = (cle, defaut) => { try { return JSON.parse(localStorage.getItem('sciz.' + cle)) ?? defaut } catch { return defaut } }
+  const ecrit = (cle, v) => { try { localStorage.setItem('sciz.' + cle, JSON.stringify(v)) } catch { /* stockage plein ou interdit */ } }
+
+  // Les fiches ouvertes à part ne disent pas quel trõll est joué : c'est le dernier vu
+  const troll = Number(document.body.dataset.idtroll) || lit('troll', 0)
+  if (Number(document.body.dataset.idtroll)) ecrit('troll', troll)
+
+  // Double clic sur la chauve-souris : avec ou sans les ajouts de SCIZ ; sur les événements, trois états à part
+  const MODES = ['Événements : MountyHall et SCIZ', 'Événements : SCIZ seul', 'Événements : MountyHall seul']
+  let mode = estEvenements ? lit('evenements', 0) : 0
+  let masque = estEvenements ? mode === 2 : lit('masque', false)
+  let moi = null
+  let coterie = null
+  let message = ''
+  let choix = false            // cases à cocher affichées dans la vue
+  const coches = new Set()     // trõlls cochés
+
+  function el (balise, props = {}, ...enfants) {
+    const e = document.createElement(balise)
+    for (const [k, v] of Object.entries(props)) k in e ? (e[k] = v) : e.setAttribute(k, v)
+    e.append(...enfants.filter((x) => x !== null && x !== undefined && x !== ''))
+    return e
+  }
+
+  // ---------- SCIZ
+
+  const jetons = () => lit('jetons', {})
+  const identite = (jeton) => {
+    try { return JSON.parse(atob(jeton.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).identity } catch { return null }
+  }
+  const garde = (jeton) => ecrit('jetons', { ...jetons(), [identite(jeton)]: jeton })
+  const oublie = (id) => { const j = jetons(); delete j[id]; ecrit('jetons', j) }
+
+  async function appel (chemin, corps, jeton = jetons()[troll]) {
+    const rep = await fetch(SCIZ + chemin, {
+      method: corps ? 'POST' : 'GET',
+      headers: { Authorization: jeton, ...(corps ? { 'Content-Type': 'application/json' } : {}) },
+      body: corps ? JSON.stringify(corps) : undefined,
+      credentials: 'omit',
+    })
+    if (!rep.ok) throw Object.assign(new Error('SCIZ ne répond pas (' + rep.status + ').'), { statut: rep.status })
+    return rep.json()
+  }
+
+  // Un autre trõll de la même maisonnée est déjà connecté : pas besoin de recommencer
+  async function connexionMaisonnee () {
+    for (const [id, jeton] of Object.entries(jetons())) {
+      if (Number(id) === troll) continue
+      try {
+        garde((await appel('/api/extension/troll/' + troll, {}, jeton)).jeton)
+        return
+      } catch (e) {
+        if (e.statut === 401) oublie(id)
+      }
+    }
+  }
+
+  // Sans fenêtre : le joueur est déjà connecté au jeu, qui redirige cette lecture vers SCIZ avec un code d'accès.
+  // S'il faut son accord ou son mot de passe, ou s'il ne connaît pas encore SCIZ, il reste le bouton.
+  async function connexionAuto () {
+    const essais = lit('essais', {})
+    if (Date.now() - (essais[troll] || 0) < 3600000) return
+    ecrit('essais', { ...essais, [troll]: Date.now() })
+    try {
+      const { parametres } = await (await fetch(SCIZ + '/api/extension/connexion', { credentials: 'omit' })).json()
+      const rep = await fetch('/mountyhall/libs/oauth2/authorize.php?' + parametres)
+      if (rep.ok && rep.url.startsWith(SCIZ + '/')) garde((await rep.json()).jeton)
+    } catch (e) { console.info('SCIZ : connexion automatique impossible', e) }
+  }
+
+  async function charge () {
+    const choisie = (m) => (m.coteries.find((c) => c.id === lit('coteries', {})[troll]) || m.coteries[0])?.id ?? null
+    message = ''
+    const connu = jetons()[troll] && relit('moi.' + troll)
+    moi = connu || null
+    const avant = coterie = connu ? choisie(connu) : null
+    if (connu) { panneau(); rafraichit() }
+    try {
+      if (troll && !jetons()[troll]) await connexionMaisonnee()
+      if (troll && !jetons()[troll]) {
+        await connexionAuto()
+        if (!jetons()[troll]) await connexionMaisonnee()
+      }
+      if (jetons()[troll]) {
+        moi = await appel('/api/extension/moi')
+        memorise('moi.' + troll, moi)
+        coterie = choisie(moi)
+      }
+    } catch (e) {
+      moi = coterie = null
+      if (e.statut === 401) { oublie(troll); message = 'Votre connexion a expiré.' } else message = e.statut ? e.message : 'SCIZ est injoignable.'
+    }
+    panneau()
+    if (!connu) rafraichit()
+    else if (coterie !== avant) change()   // plus la même coterie, ou plus de droit : rien ne reste de l'ancien affichage
+  }
+
+  // Le jeu recharge la page à chaque action : les dernières réponses, gardées le temps de l'onglet, s'affichent aussitôt,
+  // puis les nouvelles les remplacent. Une par genre : après un déplacement, les numéros demandés ne sont plus les mêmes.
+  const MEMOIRE = 30 * 60000
+  function memorise (cle, d, etre) {
+    try { sessionStorage.setItem('sciz.m.' + cle, JSON.stringify({ t: Date.now(), etre, d })) } catch { try { sessionStorage.removeItem('sciz.m.' + cle) } catch { /* stockage interdit */ } }
+  }
+  function relit (cle, etre) {
+    try {
+      const m = JSON.parse(sessionStorage.getItem('sciz.m.' + cle))
+      return m && m.etre === etre && Date.now() - m.t < MEMOIRE ? m.d : null
+    } catch { return null }
+  }
+  const cleMemoire = (route, corps) => estTresor || route === 'fiche' ? null : [coterie, route, route === 'vue' ? Object.keys(corps)[0] : ''].join('.')
+  const souvenir = async (route, corps) => { const cle = cleMemoire(route, corps); return cle && relit(cle, corps.etre) }
+
+  const demandes = new Map()
+  let cadreAccueil = null   // les échos de la page d'accueil du jeu
+  function demande (route, corps) {
+    const chemin = '/api/extension/' + coterie + '/' + route
+    const cle = chemin + JSON.stringify(corps)
+    if (!demandes.has(cle)) {
+      const memoire = cleMemoire(route, corps)
+      demandes.set(cle, appel(chemin, corps).then((d) => { if (memoire) memorise(memoire, d, corps.etre); return d }).catch((e) => {
+        demandes.delete(cle)
+        if (moi) {   // sinon la connexion a déjà échoué, et son message est plus clair
+          message = e.statut === 401 ? 'Votre connexion a expiré.' : e.statut ? e.message : 'SCIZ est injoignable.'
+          panneau()
+        }
+        return null
+      }))
+    }
+    return demandes.get(cle)
+  }
+
+  // Les données de la carte (3 Mo) sont trop grosses pour sessionStorage : une réponse par genre dans le cache du navigateur, une heure au plus
+  async function reserveCarte ({ source, data }) {
+    const { id, genre, cle, texte } = data.sciz_relit || data.sciz_garde
+    if (!['coterie', 'lieux'].includes(genre)) return
+    let lu = null
+    try {
+      const cache = await caches.open('sciz-carte')
+      if (data.sciz_garde) return await cache.put('/sciz-carte/' + genre, new Response(texte, { headers: { 'x-cle': cle, 'x-lu': String(Date.now()) } }))
+      const r = await cache.match('/sciz-carte/' + genre)
+      if (r && r.headers.get('x-cle') === cle && Date.now() - r.headers.get('x-lu') < 3600000) lu = await r.text()
+    } catch { /* stockage plein ou interdit : la carte se charge comme la première fois */ }
+    if (data.sciz_relit) source.postMessage({ sciz_reserve: id, texte: lu }, SCIZ)
+  }
+
+  // Un écho laissé pendant que le joueur est sur la page : la pastille et les échos affichés suivent, sans recharger
+  const VEILLE = 30000
+  let veilleA = Date.now()
+  async function veille () {
+    if (document.hidden || coterie === null || Date.now() - veilleA < VEILLE - 1000) return
+    veilleA = Date.now()
+    const [de, id] = [moi, coterie]
+    const neuf = await appel('/api/extension/moi').catch(() => null)   // SCIZ ne répond pas : au prochain tour
+    if (!neuf || moi !== de || coterie !== id || JSON.stringify(neuf) === JSON.stringify(moi)) return
+    if (!neuf.coteries.some((c) => c.id === coterie)) return charge()
+    const nombre = (m) => m.coteries.find((c) => c.id === coterie).echos || 0
+    const arrive = nombre(neuf) > nombre(moi)
+    moi = neuf
+    memorise('moi.' + troll, moi)
+    panneau()
+    if (arrive) relisEchos()
+  }
+  // Une page fermée ou réduite ne se relit pas : ses échos passeraient en « lu » sans avoir été vus
+  function relisEchos () {
+    for (const i of [cadres.get('echos')?.querySelector('iframe'), cadreAccueil]) if (i?.checkVisibility()) i.contentWindow.postMessage({ sciz_maj: true }, SCIZ)
+  }
+  setInterval(veille, VEILLE)
+  setInterval(() => { if (!document.hidden) relisEchos() }, 10000)   // modifiés ailleurs
+  document.addEventListener('visibilitychange', veille)
+
+  window.addEventListener('message', (e) => {
+    if (e.origin !== SCIZ || !e.data) return
+    if (typeof e.data.sciz_carte === 'string') ecrit('carte.filtres', e.data.sciz_carte)
+    if (typeof e.data.sciz_zones === 'string') ecrit('carte.zones', e.data.sciz_zones)
+    if (e.data.sciz_echos) {
+      const c = moi?.coteries.find((x) => x.id === e.data.sciz_echos.coterie)
+      if (c) { c.echos = Number(e.data.sciz_echos.n) || 0; memorise('moi.' + troll, moi); panneau() }
+    }
+    if (e.data.sciz_hauteur && cadreAccueil && e.source === cadreAccueil.contentWindow) {
+      const { total, h } = e.data.sciz_hauteur
+      cadreAccueil.style.height = Math.min(Number(h) || 0, 20000) + 'px'
+      cadreAccueil.parentElement.classList.toggle('attend', !total)
+    }
+    if (e.data.sciz_brouillon) {
+      const { coterie: c, texte } = e.data.sciz_brouillon
+      try { if (texte) sessionStorage.setItem('sciz.brouillon.' + troll + '.' + Number(c), String(texte)); else sessionStorage.removeItem('sciz.brouillon.' + troll + '.' + Number(c)) } catch { /* stockage plein ou interdit */ }
+    }
+    if (e.data.sciz_reduit) {   // double clic dans une page intégrée
+      const f = fenetres.liste.find((x) => cadres.get(x.cle)?.querySelector('iframe').contentWindow === e.source)
+      if (f) reduit(f)
+    }
+    if (e.data.sciz_relit || e.data.sciz_garde) reserveCarte(e)
+    if (typeof e.data.sciz_jeton !== 'string') return
+    garde(e.data.sciz_jeton)
+    charge()
+  })
+
+  // ---------- Ajouts dans les cases
+
+  // Couleurs et textures du thème « MountyHall » du site (src/plugins/vuetify.js, src/styles/mh.css)
+  const PARCHEMIN = "#e9e2cf url('data:image/webp;base64,UklGRmIDAABXRUJQVlA4IFYDAADwFgCdASqAAIAAPlEokkcjoqGjIIgAcAoJaWeYJTkhjtyuJsPCuBa/8ujs/4sK0FuDndrfjsA1u/t/wFpXnVgNMMXu0Rrc1vJO0yOujZ6ElA1zrpC13MZZQ665Xi7ZDQCUfH/hnuoC8buhvvOZKf7kSceiULp1Wmob7EgBoSY3Fu2D83q0dsVZXD3CWPshAfOxoEUSRUgQ6JWxY413j+BHT6Fzpbe8niW9bKYgAEqd77u+HGMvRADRd/5U+Dn5zwAA/vneEj76M6ak3v6qp6/WkI6SoPvwJMnLx9Cm29cDvS0kvIwCc4G6/XPPt7AaFLgd7j0ks9KTFoievkzpn/Fl06Z7cva2I4geGwFycOK+fC5AiycD2bhJt2aaI6QPu8P4+z53Yuc66wWeHXJxIb/GiuDA9642PSWFwoEUt+UfQUu+zK2bwKDEzyfIYzWbhiZ+fPoWA9JfOHIwXXnOapuUPjvzePi82OnazdoXkMW+ecNDF0TKdNM/gMRY+ioYh8TYorxvgttaAcKOVInPUK33McP50QCT+WjO0X4zKuILde14xFbPh3pGL0ZfQ4oPKgFD3sA/0nv8WpM4zSXjq4QksV1TsktTTWHOyK2TYMs7wg24MZ8Z5nRRxi1RRQa7FnJslkbRn8kcCz8cPjgQeO7XIrqkPfDFoFJJ2Yayjsu6P0lQK4s/kiHQnggXKFkxkmYePiYaVMXgXQchOmlVIMIc6AMq2Nl+A6Tdh4LUhuw4EdpTmrYyLKzp6RKz+qKzzVyJ2FKOYU6vREkf3T+rY6zPh1fRNInqVmWe6P433TreNdvvlWnRhnGcxktFCYad2zfn1QYje/CR3z3kqYHlwaE85tFYIunoYTdTpfZb0TgMVBPeXOD2vo9raGrVuDGMg64IgRhk+GbsOgDCQiQR+eq59nAMScdFdYodVFSgmM2fDcyWEypKyHl/0e943xfZJ/AJSdrHHYnC2y8RUh7Lp9Jg/LyEORCjwsUsyfgQ6JOiD/d4i00KpMQKzprgtju4IZA/thFrBWXa494gxFT/QETSvwRFQ/fjZlO+T0sONOKBwCiDBA8uVFIxIy1kM42bg8iKtqEJuHDiNL1FiMJmC0S5w2i1Jxp1YzEvRAUTdGhy5CmhFFAAAA==')"
+  const ENTETE = "#d1cbb3 url('data:image/webp;base64,UklGRpoDAABXRUJQVlA4II4DAACwFACdASqAAIAAPlEokEcjoqGhIIggcAoJaWT+wjjNllwSJcRjuBa+8u3yR6IBKgj/J2Aa3cAhzDZs9NGnliisgyKeW4imjbpX9JVYxiJhv17UZ3ne70eyNXPb8n+hZ46TkfqIc9+QVC6+oR4CASl+3xFbXedD8idijW0uR37zwb4kRgkWciWjwJpXLOUbAdUPrvCeMapLwetKl2qOQ92d1sBW2Qf14t1w49IgjgAA/vcBuLPrwRa6AZEjf/Du5uvWriNDb2qfohJbvBiZ/Y5IquDfPeo/wjWaQ1ORdrxZ8s40wd8LMsDHXIPpcCo4P7YQlGR77WCEDeXIvUF0qNWrRbmkKBjKoyeGjVEtYtEyG1MA+JIzzOb7E7OvcnowDWH00ltcim3Ruuj28o+EQfCR8hCd6rykiFWNmGugL4TbOnQEc06V2obDm+HIAk8I5mzqdWFf+UieMTM2Ei+3X0mokhyPOXnaeKyWmLSXvk7IihbeZccgcVDxTsBKPm8TIjcPr3POi7PvaWopWqFDXKEvOtT9yMb3/yOw+WZEvxpNLi8lLiRp4S2U+8Gzz12y1w+BK+i/zeqClCv0B9ykIdMb7tz9Z/ppLPogtPQ/qbpfNVmun2Frs7hg1jzaUqffCREWTLqVkAlJ28noPebPjU5UMUsbdcAXSJj3R5RyM9G7xGMOxM7mRUsEHADq07MSgGyFAPmhoR0CHSblWmyfeTGetRnA6DfbL5wBosOcTZw327xdyH/6KfqCKYbp9DJ2AE+kx7vdV6YWNugA6NogyNd2HGtmdteyKgbKl6zsOFuWT/SpCb+z//WvF9oTNhm/GQrqhPpyGtCfa0sltS2chxc/DkHq4f7IJQLYBG9HaeMF8UBTzQ0Jf3vNCJcCpu+xYZrNGTtfoWR5hiS06foLDk2CUUaz0cA7LtWCN1LacnIS4rWSr8LwHwqjQseGr4d9yXoz7MNKY/xmhCi7GaQIsgHmgPikvbJzpjNIoYUh0UDu7qxRucPdaVB+k1w0NmhNUdFDstBl3ZFdSgURH00V/fO5LUY7WZohL0n3hZ9CplmKSOOWZ+l9z33n+5uhhivGNOafEk7iZ4WSC7XBqNKs8Zy4bh2QtRm7OjEp5WPM2cx/2LVWDDjtFctiW0nNIZMfcJRSJIPAqVqWu4wO+IbRKNBRw05XA0yk0+qK1ACkPF/pU9+2H6/REpYH/FNogAAA')"
+  const POLICE = "'Trebuchet MS', Trebuchet, 'Fira Sans', 'Segoe UI', sans-serif"
+
+  const STYLE_CASE = `
+    :host { all: initial; display: block; color: inherit; font: inherit; }
+    .l { display: flex; gap: 2px 8px; align-items: flex-start; font-size: 0.95em; font-weight: normal; }
+    :host([data-sciz="evenement"]) { margin: 4px 0 3px; padding: 3px 8px; font-family: ${POLICE}; text-align: left; color: #221a15; background: ${PARCHEMIN}; border: 1px solid #a3967a; border-left: 5px solid #8a0000; border-radius: 2px 5px 5px 2px; box-shadow: 0 1px 2px rgba(51, 38, 28, 0.35); }
+    .l + .l { margin-top: 3px; padding-top: 3px; border-top: 1px dotted #33261c; }
+    .texte { flex: 1; min-width: 0; } .texte b { color: #8a0000; }
+    :host([data-place="suite"]) { display: inline-block; vertical-align: top; margin-left: 3px; }
+    :host([data-place="suite"]) .l { gap: 4px; align-items: center; }
+    :host([data-etiquette]) { margin-left: 6px; padding: 1px 6px; font-family: ${POLICE}; color: #221a15; background: ${PARCHEMIN}; border: 1px solid #a3967a; border-left: 4px solid #8a0000; border-radius: 2px 4px 4px 2px; }
+    :host([data-sciz="troll"][data-etiquette]) { margin-left: 3px; padding: 1px 3px 1px 4px; } :host([data-sciz="troll"][data-etiquette]) .l { font-size: 0.85em; gap: 3px; letter-spacing: -0.1px; }
+    summary .l { display: inline-flex; align-items: center; vertical-align: middle; font-size: 1em; }
+    img { width: 18px; height: 18px; flex: none; } img.logo { width: 21px; height: auto; } a { line-height: 0; } button { all: unset; line-height: 0; cursor: pointer; }
+    button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid #33261c; }
+    summary { cursor: pointer; } pre { font: inherit; white-space: pre-wrap; margin: 2px 0 0; }
+    .danger { color: #a3140c; font-weight: bold; } .info { cursor: help; border-bottom: 1px dotted currentColor; }
+    .blesse { padding: 0 4px; border: 0; border-radius: 3px; color: #fff; }`
+
+  const STYLE_BLOC = `
+    details { font-family: ${POLICE}; margin: 4px 0; background: ${PARCHEMIN}; color: #221a15; border: 1px solid #33261c; font-size: 0.95em; }
+    details summary { padding: 3px 6px; font-weight: bold; background: ${ENTETE}; } summary img { vertical-align: middle; margin-right: 4px; }
+    table { border-collapse: collapse; width: 100%; } th { text-align: left; font-weight: bold; }
+    th, td { padding: 2px 6px; border-top: 1px dotted #33261c; } a { color: #8a0000; font-weight: bold; }
+    .marque { margin-left: 6px; padding: 0 5px; border: 1px solid #8a0000; border-radius: 3px; font-size: 0.8em; white-space: nowrap; background: #8a0000; color: #fff; }
+    .marque.hors { background: none; border: 1px dashed #6b5a4a; color: #4a3b2e; }`
+
+  // Une case ne porte qu'un ajout par genre ; le refaire à l'identique ne touche pas la page.
+  // Les événements vont sous le texte du jeu, le reste à la suite sur la même ligne.
+  function pose (parent, genre, cle, contenu) {
+    let hote = [...parent.children].find((c) => c.dataset.sciz === genre)
+    if (hote && hote.dataset.cle === cle) return
+    if (!hote) {
+      hote = el('span')
+      hote.dataset.sciz = genre
+      if (genre !== 'evenement') hote.dataset.place = 'suite'
+      hote.attachShadow({ mode: 'open' })
+      parent.append(hote)
+    }
+    hote.dataset.cle = cle
+    const ajout = contenu()
+    // Une chauve-souris seule n'a pas besoin d'étiquette
+    hote.toggleAttribute('data-etiquette', genre !== 'evenement' && ajout.some((x) => x.textContent.trim()))
+    hote.shadowRoot.replaceChildren(el('style', { textContent: STYLE_CASE }), ...ajout)
+  }
+
+  const retire = (parent, genre) => [...parent.children].find((c) => c.dataset.sciz === genre)?.remove()
+
+  const nettoie = () => {
+    document.querySelectorAll('[data-sciz]').forEach((e) => e.remove())
+    document.querySelectorAll('[data-sciz-seul]').forEach((e) => e.removeAttribute('data-sciz-seul'))
+  }
+  const icone = (nom) => /^[\w.-]+$/.test(nom || '') ? el('img', { src: SCIZ + '/static/' + nom, alt: '' }) : null
+  // « SCIZ » et l'icône de lien : le site, dans un onglet
+  // Icônes des cartes : la chauve-souris de SCIZ en contour, copier, copié
+  const dessin = (d) => '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="' + d + '"/></svg>'
+  const CONTOUR = dessin('M9.6 6.4L10.6 6.9L11.5 8.4L12.7 8.3L13.6 6.6L14.6 6.5L15.0 8.4L14.4 9.8L14.6 10.8L15.9 10.1L17.0 7.8L18.3 7.9L20.5 9.3L22.7 12.1L23.0 13.0L22.8 13.7L20.6 13.8L19.0 15.4L16.2 15.6L14.8 16.8L14.1 17.6L12.6 16.7L11.6 16.7L9.8 17.6L7.8 15.6L5.2 15.5L3.4 13.8L1.4 13.8L1.0 13.4L1.6 11.6L2.9 9.8L6.3 7.7L7.0 7.8L8.1 10.0L9.4 10.8L9.6 9.9L9.0 8.7L9.0 7.5z').replace('width="18" height="18" viewBox="0 0 24 24"', 'width="24" height="16" viewBox="0 4 24 16"').replace('1.8', '1.4')
+  // Mêmes icônes que le menu du site
+  const dessinPlein = (d, t) => '<svg width="' + t + '" height="' + t + '" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="display: block;"><path d="' + d + '"/></svg>'
+  const ICONE_ECHOS = 'M12,8H4A2,2 0 0,0 2,10V14A2,2 0 0,0 4,16H5V20A1,1 0 0,0 6,21H8A1,1 0 0,0 9,20V16H12L17,20V4L12,8M15,15.6L13,14H4V10H13L15,8.4V15.6M21.5,12C21.5,13.71 20.54,15.26 19,16V8C20.53,8.75 21.5,10.3 21.5,12Z'
+  const COPIER = dessin('M9 9h11v11H9zM5 15H4V4h11v1')
+  const COPIE = dessin('M5 13l4 4L19 7')
+  const lienSciz = (chemin) => el('a', { href: SCIZ + chemin, target: '_blank', rel: 'noopener', title: 'Ouvrir dans SCIZ', ariaLabel: 'Ouvrir dans SCIZ', innerHTML: CONTOUR })
+  function boutonCopier (texte) {
+    const b = el('button', { type: 'button', title: 'Copier', ariaLabel: 'Copier dans le presse-papiers', innerHTML: COPIER })
+    b.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(texte)
+        Object.assign(b, { innerHTML: COPIE, title: 'Copié', ariaLabel: 'Copié' })
+      } catch { b.title = b.ariaLabel = 'Copie refusée par le navigateur' }
+      setTimeout(() => Object.assign(b, { innerHTML: COPIER, title: 'Copier', ariaLabel: 'Copier dans le presse-papiers' }), 1500)
+    })
+    return b
+  }
+  const boutonFermer = (onclick) => el('button', { type: 'button', className: 'ferme', textContent: '×', title: 'Fermer', ariaLabel: 'Fermer', onclick })
+  const boutonReduire = (onclick) => el('button', { type: 'button', className: 'reduit', title: 'Réduire', ariaLabel: 'Réduire', innerHTML: dessin('M5 18h14'), onclick })
+  const boutonPlein = (f, e) => {
+    const b = el('button', { type: 'button', onclick: () => { f.plein = !f.plein; e.classList.toggle('plein', f.plein); if (!f.plein) dansEcran(e, e.offsetLeft, e.offsetTop); montre(); gardeFenetres() } })
+    const montre = () => { b.innerHTML = dessin(f.plein ? 'M4 14h6v6M20 10h-6V4' : 'M5 5h14v14H5z'); b.title = b.ariaLabel = f.plein ? 'Taille normale' : 'Plein écran' }
+    montre()
+    return b
+  }
+  const logo = () => el('img', { src: SCIZ + '/static/sciz-logo-quarter.png', alt: '', className: 'logo' })
+  const ligne = (...x) => el('span', { className: 'l' }, ...x.filter(Boolean).map((t) => typeof t === 'string' ? el('span', { textContent: t }) : t))
+
+  // « Qui sur qui : résultat (jets) » : le résultat ressort, le début redit la ligne du jeu
+  function resultat (texte) {
+    const [, debut, fait, fin] = /^(.*?\) : )([^(]+)(.*)$/.exec(texte) || [null, texte, '', '']
+    return el('span', {}, debut, el('b', { textContent: fait }), fin)
+  }
+
+  // Un résumé, et le reste au clic
+  const detail = (resume, ...texte) => el('details', {}, el('summary', {}, ...[resume].flat()), el('pre', {}, ...texte))
+
+
+  // Une seule bulle à la fois. Au survol (ou au clavier) elle suit la souris ; un clic la fixe : elle se déplace et se ferme.
+  let attenteBulle = 0
+  let attendue = null  // la chauve-souris que cette attente concerne
+  let tourBulle = 0
+  let montree = null   // la chauve-souris dont la bulle parle
+  let fixee = null     // la fenêtre (voir plus bas) de cette bulle, si elle est gardée ouverte
+  // Une fiche gardée ouverte devient un onglet quand une autre prend sa place ; oublie : le joueur la ferme
+  function fermeBulle (oublie) {
+    clearTimeout(attenteBulle)
+    tourBulle++
+    bulle.hidden = true
+    bulle.classList.remove('fixee', 'plein')
+    const f = fixee
+    montree = fixee = null
+    if (!f) return
+    f.reduite = true
+    if (oublie) fenetres.liste = fenetres.liste.filter((x) => x !== f)
+    afficheFenetres()
+  }
+  function range (onglet) {
+    const retour = montree
+    fermeBulle(!onglet)
+    retour?.focus()
+  }
+
+  // fiche : { entete, corps : la demande, present, espece : [nom, âge] à comparer dans le bestiaire, page : son adresse sur sciz.fr }
+  // e : sa chauve-souris, absente au retour d'un onglet ; f : sa fenêtre, si elle est gardée ouverte
+  async function montreFiche ({ entete, corps, present, espece, page }, e, f) {
+    let posee = !!e && montree === e
+    if (fixee && fixee !== f) fermeBulle()
+    clearTimeout(attenteBulle)
+    const ce = ++tourBulle
+    let titre = entete
+    montree = e
+    fixee = f
+    bulle.classList.toggle('fixee', !!f)
+    bulle.classList.toggle('plein', !!f?.plein)
+    bulle.setAttribute('role', f ? 'dialog' : 'tooltip')
+    const remplit = (...x) => {
+      bulle.ariaLabel = titre
+      bulle.replaceChildren(
+        el('div', { className: 'entete' }, el('span', { textContent: titre }), el('span', { className: 'outils' }, texteCarte ? boutonCopier(texteCarte) : null, page ? lienSciz(page) : null, boutonReduire(() => range(true)), f ? boutonPlein(f, bulle) : null, boutonFermer(() => range(false)))),
+        ...x,
+        el('div', { className: 'clic' }, el('b', { textContent: 'Clic' }), f ? ' : fermer' : ' : garder ouvert'))
+      bulle.hidden = false
+      const b = bulle.getBoundingClientRect()
+      if (posee) dansEcran(bulle, b.left, b.top)
+      else if (e) {
+        const r = e.getBoundingClientRect()
+        dansEcran(bulle, r.right + 8 + b.width > innerWidth ? r.left - b.width - 8 : r.right + 8, r.top)
+      } else dansEcran(bulle, f.x, f.y)
+      if (f) retientPlace(f, bulle)
+    }
+    texteCarte = ''
+    remplit(el('p', { textContent: 'Chargement…' }))
+    const bestiaire = espece && demande('fiche', { nom: espece[0], age: espece[1] })
+    const d = await demande('fiche', corps)
+    if (ce !== tourBulle) return
+    if (f && d?.fiche) { f.titre = d.fiche.title; gardeFenetres() }
+    const vide = () => [el('p', { textContent: d ? 'Votre coterie n\'a pas de fiche à montrer ici.' : 'SCIZ ne répond pas.' })]
+    if (bestiaire && !compare(d?.fiche?.fields || [], []).length) titre = 'Ce que dit le bestiaire de cette espèce'   // la coterie n'a pas de CdM
+    if (d?.fiche || !bestiaire) remplit(...(d?.fiche ? contenuFiche(d.fiche, present) : vide()), bestiaire ? el('small', { textContent: 'Bestiaire : chargement…' }) : '')
+    posee = true
+    if (!bestiaire) return
+    // Le bestiaire peut prendre une à deux secondes : il vient compléter ce qui est déjà lisible
+    const b = (await bestiaire)?.fiche
+    if (ce !== tourBulle) return
+    remplit(...(d?.fiche || b ? contenuFiche(d?.fiche || { title: espece[0] + ' [' + espece[1] + ']' }, present, b) : vide()))
+  }
+
+  // Une chauve-souris et sa bulle
+  function chauveSouris (entete, corps, { present, espece, page } = {}) {
+    const e = el('button', { type: 'button', ariaLabel: entete }, logo())
+    const fiche = { entete, corps, present, espece, page }
+    const cle = 'fiche ' + (corps.etre || espece.join(' '))
+    const bientot = () => {
+      if (fixee?.cle === cle) return
+      clearTimeout(attenteBulle)
+      attendue = e
+      attenteBulle = setTimeout(() => montreFiche(fiche, e, null), 250)
+    }
+    // Seulement ce qui est à elle : perdre le focus ne doit pas fermer la bulle d'une autre
+    const quitte = () => {
+      if (attendue === e) clearTimeout(attenteBulle)
+      if (montree === e && !fixee) fermeBulle()
+    }
+    e.addEventListener('pointerenter', (v) => { if (v.pointerType !== 'touch') bientot() })
+    e.addEventListener('pointerleave', quitte)
+    e.addEventListener('focus', () => { if (e.matches(':focus-visible')) bientot() })
+    e.addEventListener('blur', quitte)
+    e.addEventListener('click', async (v) => {
+      if (fixee?.cle !== cle) {
+        let f = fenetres.liste.find((x) => x.cle === cle)
+        if (!f) fenetres.liste.push(f = { cle, titre: espece ? espece[0] : entete, fiche, reduite: true })
+        seule(f)
+        Object.assign(f, { fiche, reduite: false })
+        const prete = montreFiche(fiche, e, f)
+        afficheFenetres()
+        await prete
+      }
+      if (!v.detail && fixee?.cle === cle) bulle.querySelector('.ferme').focus()   // au clavier : la bulle est loin dans la page
+    })
+    return e
+  }
+
+  // Le texte est écrit pour Discord : seuls le gras et les « \\ » d'échappement servent ici
+  const brut = (t) => t.replace(/\*\*(.+?)\*\*/g, '$1').replace(/\\([^\w\s])/g, '$1')
+  let texteCarte = ''   // ce que copie le bouton de la carte affichée
+  const texteDiscord = (t) => t.split(/\*\*(.+?)\*\*/).map((x, i) => { const p = x.replace(/\\([^\w\s])/g, '$1'); return i % 2 ? el('b', { textContent: p }) : p })
+  // « Vu le… par… » passe en petit sous la fiche ; sans intérêt pour ce que le joueur a sous les yeux (present)
+  const contenuFiche = (f, present, espece) => {
+    const petit = (f.footer?.text || '').split('\n')
+    if (espece?.footer) petit.push('Bestiaire : ' + espece.footer.text)
+    let champs = (f.fields || []).map((c) => {
+      if (c.name !== 'Position') return c
+      const [ou, ...vu] = c.value.split('\n')
+      petit.unshift(...vu.map((v) => v.replace(/^vu/, 'Vu')))
+      return { ...c, value: ou }
+    })
+    let tableau = null
+    if (espece) {
+      const cdm = compare(champs, []).length
+      const capa = (c) => /^Capacité/.test(c.name)
+      if (cdm) {
+        const lus = compare(champs, espece.fields)
+        const noms = new Set([...lus.map((l) => l[0]), 'Divers'])
+        champs = [...champs.filter((c) => !noms.has(c.name)), ...(champs.some(capa) ? [] : espece.fields.filter(capa))]
+        tableau = el('table', { className: 'compare' }, el('thead', {}, el('tr', {}, ...['', 'CdM', 'Bestiaire'].map((t) => el('th', { scope: 'col', textContent: t })))),
+          el('tbody', {}, ...lus.map(([nom, a, b]) => el('tr', {}, el('th', { scope: 'row', textContent: nom }), el('td', {}, el('b', { textContent: a || '?' })), el('td', { textContent: b || '?' })))))
+      } else champs = [...champs, ...espece.fields]
+    }
+    const estCapa = (c) => /^(Compétences|Sortilèges)/.test(c.name)
+    const capas = champs.filter(estCapa)
+    champs = champs.filter((c) => !estCapa(c))
+    const notes = petit.filter((l) => l && !(present && /^(Vu|Position vue) le /.test(l))).join('\n')
+    texteCarte = [f.title, f.description, ...[...champs, ...capas].map((c) => c.name + (c.value.includes('\n') ? ' :\n' : ' : ') + brut(c.value)),
+      ...[...(tableau?.rows || [])].map((r) => [...r.cells].map((x) => x.textContent).join(' | ').replace(/^ \| /, 'Carac. | ')), notes].filter(Boolean).join('\n')
+    // Trois par ligne ; un champ large termine la ligne commencée plutôt que d'y laisser un champ seul
+    let rang = 0
+    const place = (c) => { const libre = 3 - rang % 3; rang = c.inline ? rang + 1 : 0; return c.inline ? '' : libre < 3 ? 'span ' + libre : '1 / -1' }
+    const long = champs.some((c) => c.name !== 'Recap' && c.value.split('\n').length > 6)
+    const grille = (liste) => liste.length ? el('div', { className: 'champs' }, ...liste.map((c) => el('div', { style: 'grid-column: ' + (long ? (c.inline ? '' : '1 / -1') : place(c)) }, el('b', { textContent: c.name }), el('div', { className: c.name !== 'Recap' && c.value.split('\n').length > 6 ? 'long' : '' }, ...(/^(Bonus\/Malus|PV à venir)$/.test(c.name) ? [brut(c.value)] : texteDiscord(c.value)))))) : null
+    return [
+      el('b', { className: 'titre', textContent: f.title }),
+      f.description ? el('div', { textContent: f.description }) : null,
+      grille(champs),
+      tableau,
+      capas.length ? el('details', { className: 'capas', ontoggle: () => { const r = bulle.getBoundingClientRect(); dansEcran(bulle, r.left, r.top) } },
+        el('summary', { textContent: 'Compétences et sortilèges' }),
+        ...capas.map((c) => el('div', {}, / \(suite\)$/.test(c.name) ? null : el('b', { textContent: c.name }), el('div', { textContent: c.value })))) : null,
+      notes ? el('small', { textContent: notes }) : null,
+    ].filter(Boolean)
+  }
+
+  // ---------- Ma Vue
+
+  const table = (bloc) => document.querySelector('#VUE_' + bloc + ' tbody')
+  const lignes = (bloc) => [...(table(bloc)?.rows || [])].filter((tr) => tr.querySelector('td.ref'))
+  const ref = (tr) => Number(tr.querySelector('td.ref').textContent)
+  const refs = (bloc) => lignes(bloc).map(ref).sort((a, b) => a - b)
+  // La case Dist. a aussi une valeur de tri quand le joueur affiche les distances en H|V
+  const caseNom = (tr) => tr.querySelector('td[data-sort-value]:not(.dist)')
+
+  function position () {
+    try { return JSON.parse(document.getElementById('position').dataset.position) } catch { return null }
+  }
+
+  // Ajout unique dans la page, juste avant un élément du jeu
+  function avant (cible, genre, cle, style, contenu) {
+    const ancien = document.querySelector('[data-sciz="' + genre + '"]')
+    if (ancien?.dataset.cle === cle) return
+    ancien?.remove()
+    const hote = el('div')
+    hote.dataset.sciz = genre
+    hote.dataset.cle = cle
+    hote.attachShadow({ mode: 'open' }).append(el('style', { textContent: style }), ...contenu())
+    cible.before(hote)
+  }
+  // Jamais de ligne ni de colonne ajoutée aux tableaux du jeu : Mountyzilla y associe les lignes aux données par
+  // leur rang et n'ajoute ses colonnes qu'aux siennes. Ce que la vue ne montre pas va dans un bloc à part, au-dessus.
+  function bloc (nom, genre, titre, ouvert, entetes, rangs) {
+    const parent = document.getElementById('VUE_' + nom)?.parentElement
+    if (!parent) return
+    let hote = parent.querySelector(':scope > [data-sciz="' + genre + '"]')
+    const cle = JSON.stringify(rangs.map((r) => r.cle))
+    if (hote && (hote.dataset.cle === cle)) return
+    ouvert = lit('blocs', {})[genre] ?? ouvert   // replié ou déplié : comme le joueur l'a laissé
+    hote?.remove()
+    if (!rangs.length) return
+    hote = el('div')
+    hote.dataset.sciz = genre
+    hote.dataset.cle = cle
+    hote.attachShadow({ mode: 'open' }).append(el('style', { textContent: STYLE_CASE + STYLE_BLOC }),
+      el('details', { open: ouvert, ontoggle: (e) => { if (e.target.open !== ouvert) { ouvert = e.target.open; ecrit('blocs', { ...lit('blocs', {}), [genre]: ouvert }) } } }, el('summary', {}, logo(), titre),
+        el('table', {}, el('thead', {}, el('tr', {}, ...entetes.map((t) => el('th', { textContent: t, scope: 'col' })))),
+          el('tbody', {}, ...rangs.map((r) =>
+            el('tr', { title: r.titre || '' }, ...r.cases.map((c) => el('td', {}, ...[c ?? ''].flat().map((x) => typeof x === 'object' ? x : String(x))))))))))
+    parent.prepend(hote)
+  }
+
+  // SCIZ envoie l'heure de Paris étiquetée GMT : on la relit telle quelle
+  const quand = (d) => { const t = new Date(d); return isNaN(t) ? '' : t.toLocaleString('fr-FR', { timeZone: 'UTC', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) }
+
+  // Heure de Paris, écrite comme si elle était UTC, à l'image des heures du jeu
+  const maintenant = () => Date.parse(new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).replace(' ', 'T') + 'Z')
+
+  let membres = new Set()   // trõlls de la coterie choisie
+  const lienTroll = (t, present) => chauveSouris(membres.has(t.id) ? 'Trõll de votre coterie' : 'Trõll hors coterie, d\'après ce que votre coterie en a vu', { etre: t.id },
+    { present, page: '/trollarium?' + new URLSearchParams({ c: coterie, t: t.id }) })
+  const cleTroll = (t) => [choix && membres.has(t.id), t.id, t.pdv, t.pdv_max, t.pa, t.dla, t.dla_suivante, t.pv_a_venir, t.pv_bas].join('|')
+  const infosTroll = (t, present) => {
+    const [pv, reste] = etatTroll(t, maintenant())
+    const vie = pv && el('b', { textContent: pv })
+    const bas = t.pv_bas ?? null
+    if (vie && bas !== null) {   // blessé, ou le sera à sa réactivation : la couleur du pire des deux
+      if (bas < t.pdv) vie.append(' → ' + bas)
+      vie.style.background = bas ? couleurPv({ pdv: bas, pdv_max: t.pdv_max }) : '#000'
+    } else if (vie) vie.style.color = couleurPv(t)
+    if (vie && t.pv_a_venir) Object.assign(vie, { title: t.pv_a_venir, className: 'info' })
+    if (vie && bas !== null) vie.classList.add('blesse')
+    const coche = choix && membres.has(t.id) ? el('input', { type: 'checkbox', className: 'coche', checked: coches.has(t.id), ariaLabel: 'Choisir ' + t.nom, onchange: (e) => { coches[e.target.checked ? 'add' : 'delete'](t.id); montreChoix() } }) : null
+    return [ligne(coche, el('span', {}, vie, pv && reste ? ' | ' : '', reste), lienTroll(t, present))]
+  }
+
+  // Le jeu donne la même largeur aux colonnes Nom, Guilde et Race : le nom et ce que SCIZ y ajoute prennent ce que les autres n'utilisent pas
+  function ajusteTrolls () {
+    const t = document.getElementById('VUE_trolls')
+    const col = (nom) => [...(t?.tHead?.rows[0]?.cells || [])].find((c) => c.textContent.trim() === nom && c.offsetWidth)
+    const [nom, ...autres] = ['Nom', 'Guilde', 'Race'].map(col)
+    for (const c of autres) if (c) c.style.width = c.style.boxSizing = ''
+    if (masque || !nom || autres.includes(undefined)) return
+    const large = (c) => c.getBoundingClientRect().width
+    const place = [nom, ...autres].reduce((n, c) => n + large(c), 0)
+    const { tableLayout, width } = t.style
+    Object.assign(t.style, { tableLayout: 'auto', width: 'max-content' })
+    const besoin = [nom, ...autres].map((c) => Math.ceil(large(c)) + 2)
+    Object.assign(t.style, { tableLayout, width })
+    const l = largeurs(place, ...besoin)
+    Object.assign(autres[0].style, { boxSizing: 'border-box', width: l.guilde + 'px' })
+    Object.assign(autres[1].style, { boxSizing: 'border-box', width: l.race + 'px' })
+  }
+
+  // « Blessé 37-49 % | 143-163/260-280 PV », comme /sciz recap : [élément ou null, clé]
+  function blessure (b) {
+    if (!b) return [null, '']
+    const [min, max] = b.blessure || []
+    const titre = !b.blessure ? 'Blessé' : max === 0 ? 'Indemne' : 'Blessé ' + (min === max ? min : min + '-' + max) + ' %'
+    const fort = el('b', { textContent: titre })
+    if (b.blessure) fort.style.color = couleurPv({ pdv: 100 - (min + max) / 2, pdv_max: 100 })
+    return [el('span', {}, fort, ' | ' + b.pv + ' PV'), titre + b.pv]
+  }
+
+  // Dernières positions connues dans la zone que le jeu affiche (limite choisie par le joueur), absentes du tableau
+  const zone = (ici) => ici ? { zone: { x: ici.x, y: ici.y, n: ici.n, h: ici.porteeH ?? ici.vueH, v: ici.porteeV ?? ici.vueV } } : {}
+  const sansGowap = () => /n'affiche pas[^]*Gowap/.test(document.getElementById('infoTab')?.textContent || '')
+  const parDistance = (ici, liste) => liste.map((t) => ({ ...t, dist: distance(ici, { x: t.pos_x, y: t.pos_y, n: t.pos_n }) })).sort((a, b) => a.dist - b.dist)
+  const cleRang = (t) => [t.id, t.dist, t.vu_le]
+
+  // Le trõll connecté d'abord : le jeu l'omet parfois de sa propre vue, ou le range après d'autres
+  function moiEnTete (trolls, ici) {
+    const tableau = document.getElementById('VUE_trolls')
+    const premiere = lignes('trolls')[0]
+    if (premiere && ref(premiere) === troll) return document.querySelector('[data-sciz="moi"]')?.remove()
+    const t = { ...(trolls.find((x) => x.id === troll) || { id: troll, nom: moi?.nom || 'Vous' }), ...(ici && { pos_x: ici.x, pos_y: ici.y, pos_n: ici.n }) }
+    const pos = [t.pos_x, t.pos_y, t.pos_n]
+    avant(tableau, 'moi', [cleTroll(t), t.niv, ...pos].join('|'), STYLE_CASE + STYLE_BLOC + 'table { margin: 4px 0; background: ' + PARCHEMIN + '; color: #221a15; border: 1px solid #33261c; font-size: .95em; font-family: ' + POLICE + '; }', () => [
+      el('table', { ariaLabel: 'Votre trõll' }, el('tbody', {}, el('tr', {}, ...[
+        el('span', { className: 'marque', style: 'margin: 0', textContent: 'Vous' }), t.id, el('a', { href: 'javascript:PVT(' + troll + ')', textContent: t.nom }),
+        t.guilde_nom, t.niv && 'Niv. ' + t.niv, t.race, pos.every((v) => v != null) && pos.join(' | '),
+      ].filter(Boolean).map((c) => el('td', {}, c)), el('td', {}, ...infosTroll(t)))))])
+  }
+
+  const VUE = {
+    async trolls (demande) {
+      if (!table('trolls')) return   // pas encore rempli par le jeu ; vide, il manque au moins le trõll connecté
+      const ici = position()
+      const d = await demande('vue', { trolls: refs('trolls'), ...zone(ici) })
+      if (!d) return
+      return () => {
+        const connus = new Map(d.trolls.map((t) => [t.id, t]))
+        membres = new Set(d.membres)
+        const autres = new Set(d.connus)
+        const presents = new Set()
+        for (const tr of lignes('trolls')) {
+          presents.add(ref(tr))
+          const t = connus.get(ref(tr))
+          if (t) pose(caseNom(tr), 'troll', cleTroll(t), () => infosTroll(t, true))
+          else if (autres.has(ref(tr))) pose(caseNom(tr), 'troll', String(ref(tr)), () => [ligne(lienTroll({ id: ref(tr), nom: caseNom(tr).dataset.sortValue }, true))])
+          else retire(caseNom(tr), 'troll')
+        }
+        ajusteTrolls()
+        moiEnTete(d.trolls, ici)
+        if (!ici) return
+        const pj = (t) => el('a', { href: 'javascript:PVT(' + Number(t.id) + ')', textContent: t.nom })
+        // Ceux de la coterie où qu'ils soient, les autres dans la zone affichée
+        const absents = parDistance(ici, [...d.trolls, ...(d.caches || [])].filter((t) => !presents.has(t.id) && t.id !== troll && [t.pos_x, t.pos_y, t.pos_n].every((v) => v !== null)))
+        bloc('trolls', 'absents', 'Trõlls non visibles dans votre vue (' + absents.length + ')', false,
+          ['Dist.', 'Réf.', 'Nom', 'Niv.', 'Race', 'X', 'Y', 'N', 'Vu le', 'Position connue par', 'État'],
+          absents.map((t) => ({
+            cle: [...cleRang(t), cleTroll(t)],
+            titre: t.last_profile_update_at ? 'Profil du ' + quand(t.last_profile_update_at) : '',
+            cases: [t.dist, t.id, [pj(t), membres.has(t.id) ? el('span', { className: 'marque', textContent: 'Coterie' }) : el('span', { className: 'marque hors', textContent: 'Hors coterie' })], t.niv, t.race, t.pos_x, t.pos_y, t.pos_n, t.vu_le, t.source, infosTroll(t)],
+          })))
+      }
+    },
+    async monstres (demande) {
+      if (!lignes('monstres').length) return
+      const noms = lignes('monstres').map((tr) => nomAge(caseNom(tr)?.dataset.sortValue)).filter(Boolean)
+      const uniques = [...new Map(noms.map((n) => [n.join(' '), n])).values()].sort((a, b) => a.join() < b.join() ? -1 : 1)
+      const ici = position()
+      const d = await demande('vue', { monstres: uniques, suivants: refs('monstres'), ...zone(ici) })
+      if (!d) return
+      return () => {
+        const connus = new Set(d.monstres)
+        const maitres = new Map(d.suivants.map((m) => [m.id, m.nom]))
+        const lien = (n, id, present) => {
+          const espece = connus.has(n?.join(' ')) ? n : null
+          return chauveSouris('Ce que votre coterie sait de ce monstre', { etre: id },
+            { present, espece, page: espece && '/bestiaire?' + new URLSearchParams({ nom: n[0], age: n[1] }) })
+        }
+        const presents = new Set()
+        for (const tr of lignes('monstres')) {
+          presents.add(ref(tr))
+          const n = nomAge(caseNom(tr)?.dataset.sortValue)
+          const fiche = n && connus.has(n.join(' '))
+          const maitre = maitres.get(ref(tr))
+          const [etat, cleEtat] = blessure(d.blesses?.[ref(tr)])
+          if (!fiche && !maitre && !etat) { retire(caseNom(tr), 'monstre'); continue }
+          pose(caseNom(tr), 'monstre', ref(tr) + '|' + (fiche ? n.join(' ') : '') + '|' + (maitre || '') + '|' + cleEtat, () => [ligne(
+            etat, maitre ? (etat ? '| ' : '') + 'appartenant à ' + maitre : null, lien(n, ref(tr), true))])
+        }
+        if (!ici) return
+        // Le joueur a masqué les gowaps au-delà d'une case : ils ne sont pas invisibles pour autant
+        const caches = parDistance(ici, (d.caches || []).filter((m) => !presents.has(m.id))).filter((m) => m.dist <= 1 || !/gowap/i.test(m.nom) || !sansGowap())
+        bloc('monstres', 'caches', 'Monstres invisibles dans votre vue (' + caches.length + ')', false,
+          ['Dist.', 'Réf.', 'Nom', 'X', 'Y', 'N', 'Vu le', 'Position connue par', 'État'],
+          caches.map((m) => ({ cle: [...cleRang(m), blessure(d.blesses?.[m.id])[1]], cases: [m.dist, m.id, el('a', { href: 'javascript:PVM(' + Number(m.id) + ')', textContent: m.nom + (m.age ? ' [' + m.age + ']' : '') }), m.pos_x, m.pos_y, m.pos_n, m.vu_le, m.source, ligne(blessure(d.blesses?.[m.id])[0], lien([m.nom, m.age], m.id))] })))
+      }
+    },
+    // À côté des boutons de Mountyzilla, au-dessus du tableau : pour les admins de la coterie
+    async echo () {
+      const titre = document.querySelector('#trolls label.lbl-toggle')
+      return () => {
+        titre?.querySelector('[data-sciz="echo"]')?.remove()
+        if (!titre || !moi?.coteries.find((c) => c.id === coterie)?.admin) return
+        const nom = choix ? 'Annuler l\'écho' : 'Laisser un écho à des trõlls'
+        const b = el('span', {}, el('button', { type: 'button', className: 'mh_form_submit', title: nom, ariaLabel: nom, innerHTML: dessinPlein(ICONE_ECHOS, 16), style: 'margin-left: 5px; padding: 1px 6px; vertical-align: middle; cursor: pointer;' + (choix ? ' background: #8a0000; color: #fff;' : '') }))
+        b.dataset.sciz = 'echo'
+        b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); choisit(!choix) })   // le titre replie le tableau
+        titre.append(b)
+      }
+    },
+    // Rien n'est chargé tant que le joueur ne l'ouvre pas ; son choix est gardé.
+    // Une position sans zoom : la page s'ouvre de près sur le trõll, avec les filtres de son dernier passage
+    async carte () {
+      const cible = document.getElementById('monstres')
+      const ici = position()
+      if (!cible || !ici) return
+      return () => avant(cible, 'carte', String(coterie), STYLE_CASE + STYLE_BLOC + '.cadre { height: 780px; overflow: hidden; } iframe { display: block; width: 125%; height: 125%; border: 0; transform: scale(.8); transform-origin: 0 0; } details { margin-bottom: 14px; }', () => {
+        const d = el('details', {}, el('summary', {}, logo(), 'Carte'))
+        const montre = () => {
+          if (d.open && !d.querySelector('iframe')) d.append(el('div', { className: 'cadre' }, el('iframe', { allow: 'clipboard-write', src: SCIZ + '/carte/' + coterie + '?' + new URLSearchParams({ x: ici.x, y: ici.y }) + '#' + new URLSearchParams({ j: jetons()[troll], r: lit('carte.filtres', ''), z: lit('carte.zones', '') }), title: 'Carte SCIZ' })))
+        }
+        d.addEventListener('toggle', () => { ecrit('carte', d.open); montre() })
+        d.open = lit('carte', false)
+        montre()
+        return [d]
+      })
+    },
+    tresors: (demande) => objets(demande, 'tresors', (t) => [t.nom, t.templates, t.mithril ? 'en Mithril' : '', t.effet]),
+    champignons: (demande) => objets(demande, 'champignons', (c) => [c.nom, c.qualite]),
+    async lieux (demande) {
+      const ici = position()
+      if (!table('lieux')?.rows.length) return
+      const corps = { portails: refs('lieux') }
+      if (ici) corps.pieges = { x: ici.x, y: ici.y, n: ici.n, h: ici.vueH, v: ici.vueV }
+      const d = await demande('vue', corps)
+      if (!d) return
+      return () => {
+        const portails = new Map((d.portails || []).map((p) => [p.id, p]))
+        const presents = new Set()
+        for (const tr of lignes('lieux')) {
+          presents.add(ref(tr))
+          const p = portails.get(ref(tr))
+          if (p && p.pos_x_dst !== null) pose(caseNom(tr), 'portail', String(p.id), () => [ligne('vers ' + p.pos_x_dst + ' / ' + p.pos_y_dst + ' / ' + p.pos_n_dst + ' | créé le ' + quand(p.creation) + (p.owner_nom ? ' par ' + p.owner_nom : ''), logo())])
+          const piege = (d.pieges || []).find((x) => x.id === ref(tr))
+          if (!p && !piege) retire(caseNom(tr), 'portail')
+          if (piege) pose(caseNom(tr), 'portail', piege.id + '|' + piege.degats, () => [ligne('posé le ' + piege.creation_datetime + (piege.owner_nom ? ' par ' + piege.owner_nom : '') + ' | MM ' + piege.mm + (piege.degats ? ' | DEG ' + piege.degats : ''), logo())])
+        }
+        const pieges = (d.pieges || []).filter((p) => !presents.has(p.id))
+          .map((p) => ({ ...p, dist: distance(ici, { x: p.pos_x, y: p.pos_y, n: p.pos_n }) })).sort((a, b) => a.dist - b.dist)
+        bloc('lieux', 'pieges', 'Pièges de la coterie (' + pieges.length + ')', true, ['Dist.', 'Réf.', 'Type', 'X', 'Y', 'N', 'MM', 'Dégâts', 'Posé par', 'Posé le'],
+          pieges.map((p) => ({
+            cle: [p.id, p.dist, p.degats],
+            cases: [p.dist, p.id, el('span', { className: 'danger', textContent: 'Piège ' + (p.type || '') }), p.pos_x, p.pos_y, p.pos_n, p.mm, p.degats, p.owner_nom, p.creation_datetime],
+          })))
+      }
+    },
+  }
+
+  async function objets (demande, bloc, champs) {
+    if (!lignes(bloc).length) return
+    const d = await demande('vue', { [bloc]: refs(bloc) })
+    if (!d) return
+    return () => {
+      const connus = new Map(d[bloc].map((o) => [o.id, o]))
+      for (const tr of lignes(bloc)) {
+        const texte = champs(connus.get(ref(tr)) || {}).filter(Boolean).join(' | ')
+        if (texte) pose(caseNom(tr), 'objet', ref(tr) + texte, () => [ligne(texte, logo())])
+        else retire(caseNom(tr), 'objet')
+      }
+    }
+  }
+
+  // ---------- Événements
+
+  // Le trõll ou le monstre dont la page montre les événements
+  const etre = !estEvenements ? 0 : Number(new URLSearchParams(location.search).get('ai_IDPJ')) || (/^Play_/.test(page) ? troll : 0)
+
+  async function evenements (demande) {
+    const lus = [...document.querySelectorAll('#events tbody tr')].map((tr) => ({
+      tr, ...heure(tr.querySelector('td.eventDate, td')?.textContent),
+      ids: [...tr.querySelectorAll('a[href*="PVT("], a[href*="PVM("]')].map((a) => Number(/\((\d+)\)/.exec(a.getAttribute('href'))?.[1])),
+    })).filter((l) => l.ms)
+    if (!etre || !lus.length) return
+    const d = await demande('evenements', { etre, heures: [...new Set(lus.map((l) => l.texte))].sort() })
+    if (!d) return
+    return () => {
+      associe(lus, d.evenements).forEach((liste, i) => {
+        const td = lus[i].tr.lastElementChild
+        if (!liste.length || !lus[i].tr.isConnected) return
+        const textes = liste.map((e) => String(e.message).replace(/^\d\d\/\d\d\/\d\d \d\dh\d\d(:\d\d)? /, ''))
+        pose(td, 'evenement', textes.join('\n'), () => liste.map((e, k) => {
+          const [titre, ...suite] = textes[k].split('\n').filter((l) => !/^\s*Blason\b/i.test(l))
+          const riche = resultat(titre)
+          // La cible de cette ligne du jeu : en gras, visible sans déplier, puis à sa place dans la liste
+          const cible = concernee(textes[k], lus[i].ids)
+          const gras = (t) => el('b', { textContent: t })
+          return ligne(icone(e.icon), el('span', { className: 'texte' }, suite.length
+            ? detail(cible ? [riche, ' | ', gras(cible.slice(2))] : riche, ...suite.map((l) => el('div', {}, l === cible ? gras(l) : l)))
+            : riche), k === 0 && logo())
+        }))
+        // SCIZ seul : le texte du jeu est caché, pas retiré ; une ligne inconnue de SCIZ le garde
+        if (mode === 1 && !td.hasAttribute('data-sciz-seul')) {
+          const { fontSize } = getComputedStyle(td)
+          const ajout = [...td.children].find((c) => c.dataset.sciz === 'evenement')
+          Object.assign(ajout.style, { fontSize, lineHeight: 'normal' })
+          td.setAttribute('data-sciz-seul', '')
+        }
+      })
+    }
+  }
+
+  // ---------- Les échos, au-dessus des événements de la page d'accueil du jeu (lecture seule)
+
+  async function accueil () {
+    const table = page === 'Play_news.php' && document.getElementById('events')
+    if (!table || !Number.isInteger(moi?.coteries.find((c) => c.id === coterie)?.echos)) return
+    // « attend » : invisible tant que la page n'a pas dit qu'il y a au moins un écho
+    return () => avant(table, 'echos', String(coterie), STYLE_CASE + STYLE_BLOC + 'iframe { display: block; width: 100%; height: 0; border: 0; } details { margin: 10px 0; text-align: left; } .attend { height: 0; margin: 0; border: 0; overflow: hidden; visibility: hidden; }', () => {
+      const d = el('details', {}, el('summary', {}, logo(), 'Échos'))
+      const montre = () => {
+        if (!d.open || d.querySelector('iframe')) return
+        d.className = 'attend'
+        d.append(cadreAccueil = el('iframe', { title: 'Échos', src: SCIZ + '/echos?lecture=1&c=' + coterie + '#' + new URLSearchParams({ j: jetons()[troll] }) }))
+      }
+      d.addEventListener('toggle', () => { ecrit('accueil', d.open); montre(); relisEchos() })
+      d.open = lit('accueil', true)
+      montre()
+      return [d]
+    })
+  }
+
+  // ---------- Fiche d'un trésor
+
+  async function tresor (demande) {
+    const id = Number(new URLSearchParams(location.search).get('id_tresor'))
+    if (!id) return
+    const d = await demande('vue', { tresors: [id] })
+    const t = d?.tresors[0]
+    const cible = document.querySelector('.view h1, .view h2, .view h3, main h2, h1, h2, h3') || document.body
+    const texte = t ? [t.nom, t.templates, t.mithril ? 'en Mithril' : '', t.effet].filter(Boolean).join(' | ') : ''
+    if (texte) return () => pose(cible, 'objet', id + texte, () => [ligne(texte, logo())])
+  }
+
+  // ---------- Affichage, et réaffichage quand le jeu ou une autre extension refait un tableau
+
+  let tour = 0
+  let rappelee = null   // la coterie dont les dernières réponses ont été réaffichées
+  async function rafraichit () {
+    const ce = ++tour
+    if (coterie === null || masque) return
+    const travaux = estVue ? Object.values(VUE) : estTresor ? [tresor] : [accueil, evenements]
+    const joue = (lecture) => Promise.all(travaux.map(async (t) => {
+      try {
+        const affiche = await t(lecture)
+        // La coterie a changé ou tout a été masqué entre-temps : ne rien poser de l'ancien choix
+        if (affiche && ce === tour) affiche()
+        if (montree && !montree.isConnected && !fixee) fermeBulle()   // sa chauve-souris vient d'être refaite
+      } catch (e) { console.error('SCIZ', e) }
+    }))
+    if (rappelee !== coterie) { rappelee = coterie; await joue(souvenir) }
+    if (ce === tour) await joue(demande)
+  }
+
+  let attente = 0
+  const observateur = new MutationObserver((mutations) => {
+    const deNous = (n) => n.dataset?.sciz
+    if (mutations.every((m) => [...m.addedNodes, ...m.removedNodes].every(deNous))) return
+    clearTimeout(attente)
+    attente = setTimeout(rafraichit, 150)
+  })
+  const zones = estVue ? ['monstres', 'trolls', 'tresors', 'champignons', 'lieux'] : ['events']
+  zones.map((id) => document.getElementById(id)).filter(Boolean).forEach((z) => observateur.observe(z, { childList: true, subtree: true }))
+
+  document.addEventListener('scroll', () => { if (!fixee) fermeBulle() }, { passive: true })
+
+  function change () {
+    fermeBulle()
+    nettoie()
+    if (estVue) ajusteTrolls()
+    rafraichit()
+  }
+
+  // ---------- La carte SCIZ : intégrée dans « Ma Vue », et dans le menu des vues 2D de Mountyzilla s'il est là
+
+  const CARTE = 'Carte SCIZ'
+  function carte () {
+    const ici = position()
+    const limite = (id, defaut) => { const v = parseInt(document.getElementById(id)?.value, 10); return v >= 0 ? v : defaut }
+    window.open(SCIZ + cheminCarte(limite('MZvueExtMaxH', ici?.vueH), limite('MZvueExtMaxV', ici?.vueV)), '_blank', 'noopener')
+  }
+  function cheminCarte (h, v) {
+    const ici = position()
+    const q = ici ? '?' + new URLSearchParams({ x: ici.x, y: ici.y, z: 2 * h + 1, n0: Math.max(-110, ici.n - v), n1: Math.min(0, ici.n + v) }) : ''
+    return '/carte' + (coterie === null ? '' : '/' + coterie) + q
+  }
+  function boutonCarte () {
+    const b = el('input', { type: 'button', className: 'mh_form_submit', value: 'Voir' })
+    b.addEventListener('click', carte)
+    document.getElementById('viewForm')?.replaceChildren(b)
+  }
+  function vue2D () {
+    const s = document.getElementById('selectVue2D')
+    if (!s || [...s.options].some((o) => o.value === CARTE)) return
+    s.append(el('option', { value: CARTE, textContent: CARTE }))
+    if (lit('vue2d', false)) { s.value = CARTE; boutonCarte() }
+  }
+  if (estVue) {
+    // Avant Mountyzilla, qui garderait en mémoire un choix qu'il ne connaît pas et retirerait ensuite tout son menu
+    document.addEventListener('change', (e) => {
+      if (e.target.id !== 'selectVue2D') return
+      const nous = e.target.value === CARTE
+      ecrit('vue2d', nous)
+      if (nous) { e.stopImmediatePropagation(); boutonCarte() }
+    }, true)
+    const titre = document.getElementById('MHTitreH2')
+    if (titre) new MutationObserver(vue2D).observe(titre.parentNode, { childList: true })
+    vue2D()
+  }
+
+  // ---------- La chauve-souris et son panneau
+
+  const TAILLE = 60
+  const hote = el('div', { id: 'sciz-extension' })
+  const ombre = hote.attachShadow({ mode: 'open' })
+  const chauve = el('button', { id: 'chauve', type: 'button', title: 'SCIZ', ariaLabel: 'SCIZ', ariaExpanded: 'false' }, el('img', { src: SCIZ + '/static/sciz-logo-quarter.png', alt: '', draggable: false }), el('img', { src: SCIZ + '/static/troll-mh.png', alt: '', draggable: false, className: 'mh' }))
+  const boite = el('div', { id: 'panneau', role: 'dialog', ariaLabel: 'Réglages SCIZ', hidden: true })
+  const bulle = el('div', { id: 'bulle', role: 'tooltip', hidden: true })
+  const pastille = el('span', { id: 'pastille', hidden: true })
+  chauve.append(pastille)
+  const onglets = el('div', { id: 'onglets', role: 'region', ariaLabel: 'Fenêtres SCIZ réduites', hidden: true })
+  const barre = el('div', { id: 'barre', hidden: true, role: 'region', ariaLabel: 'Trõlls choisis pour un écho' })
+  ombre.append(el('style', { textContent: `
+    :host { all: initial; }
+    * { box-sizing: border-box; font-family: ${POLICE}; }
+    [hidden] { display: none !important; }
+    #chauve { position: fixed; z-index: 2147481000; width: ${TAILLE}px; height: ${TAILLE}px; padding: 4px; border: 2px solid #33261c; border-radius: 50%;
+      background: ${PARCHEMIN}; box-shadow: 0 1px 5px rgba(0,0,0,.5); cursor: grab; touch-action: none; display: flex; align-items: center; justify-content: center; }
+    #chauve img { width: 100%; pointer-events: none; }
+    #chauve.alerte { border-color: #a3140c; } #chauve.masque img { opacity: .3; filter: grayscale(1); }
+    #chauve .mh { display: none; }
+    /* Échos non lus : clignote jusqu'à leur lecture, s'arrête sous la souris */
+    #chauve.nonlus { border-color: #b00000; box-shadow: 0 0 0 4px rgba(208,0,0,.75), 0 0 14px 6px rgba(208,0,0,.6); animation: halo 1.2s ease-in-out infinite; }
+    #chauve.nonlus #pastille { animation: bat 1.2s ease-in-out infinite; }
+    #chauve.nonlus:hover, #chauve.nonlus:hover #pastille { animation: none; }
+    @keyframes halo { 50% { background-color: #ff5a4a; background-blend-mode: multiply; box-shadow: 0 0 0 0 rgba(208,0,0,0); } }
+    @keyframes bat { 50% { transform: scale(1.45); } }
+    @media (prefers-reduced-motion: reduce) { #chauve.nonlus, #chauve.nonlus #pastille { animation: none; } }
+    #chauve.deux img { position: absolute; width: 54%; right: 5%; bottom: 17%; }
+    #chauve.deux .mh { display: block; width: 44%; left: 11%; top: 11%; right: auto; bottom: auto; }
+    #chauve.deux::after { content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; background: linear-gradient(to bottom right, transparent calc(50% - 1px), #33261c calc(50% - 1px), #33261c calc(50% + 1px), transparent calc(50% + 1px)); }
+    #chauve:focus-visible, #panneau :focus-visible { outline: 3px solid #1c62b8; outline-offset: 1px; }
+    #panneau { position: fixed; z-index: 2147483001; background: ${PARCHEMIN}; color: #221a15; border: 2px solid #33261c; border-radius: 6px; box-shadow: 0 3px 12px rgba(0,0,0,.45); font-size: 12px; line-height: 1.3; }
+    #panneau { width: 240px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto; padding: 9px; }
+    #bulle { position: fixed; z-index: 2147483002; pointer-events: none; background: ${PARCHEMIN}; color: #221a15; border: 2px solid #33261c; border-radius: 6px; box-shadow: 0 3px 12px rgba(0,0,0,.45);
+      width: 410px; max-width: calc(100vw - 16px); max-height: calc(100vh - 8px); overflow: hidden; padding: 8px 10px; font-size: 11px; line-height: 1.25; }
+    .entete, .clic { margin: -8px -10px 8px; padding: 3px 10px; background: ${ENTETE}; font-size: 11px; font-weight: bold; border-bottom: 1px solid #33261c; }
+    .clic { margin: 8px -10px -8px; font-weight: normal; border-bottom: 0; border-top: 1px solid #33261c; } .clic b { color: #8a0000; }
+    #bulle.fixee { pointer-events: auto; overflow: auto; } .outils { display: none; } .fixee .outils { display: flex; gap: 5px; align-items: center; }
+    .entete { display: flex; justify-content: space-between; gap: 10px; align-items: center; } .fixee .entete { cursor: move; touch-action: none; user-select: none; position: sticky; top: -8px; }
+    .outils a, .outils button { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 20px; box-sizing: border-box; border: 0; border-radius: 4px; padding: 0; background: none; color: #8a0000; cursor: pointer; }
+    .outils a:hover, .outils button:hover { background: rgba(138,0,0,.14); }
+    .outils .ferme, .outils .ferme:hover { font-size: 18px; line-height: 1; background: #8a0000; color: #fff; } .outils :focus-visible { outline: 3px solid #1c62b8; outline-offset: 1px; }
+    #bulle p { margin: 0; } .titre { font-size: 13px; color: #8a0000; } small { display: block; margin-top: 6px; opacity: .8; white-space: pre-line; }
+    .champs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px 10px; margin-top: 6px; white-space: pre-line; overflow-wrap: anywhere; }
+    .capas { margin-top: 6px; white-space: pre-line; } .capas summary { cursor: pointer; font-weight: bold; color: #8a0000; } .capas > div { margin-top: 5px; }
+    .compare { width: 100%; margin-top: 6px; border-collapse: collapse; } .compare th, .compare td { text-align: left; padding: 0 8px 0 0; border-top: 1px dotted #a3967a; } .compare thead th { border: 0; }
+    #bulle:has(.long) { width: 760px; font-size: 11px; } #bulle:has(.long) .champs { grid-template-columns: repeat(6, 1fr); } .long { columns: 2; column-gap: 14px; }
+    p { margin: 0 0 8px; } .erreur { color: #a3140c; }
+    .champ { display: block; margin-bottom: 8px; } select { width: 100%; margin-top: 2px; padding: 3px; font-size: 12px; }
+    .grand { width: 100%; padding: 6px; border: 0; border-radius: 4px; background: #8a0000; color: #fff; font-size: 13px; cursor: pointer; }
+    .site { float: right; margin: -4px -4px 4px 8px; padding: 4px; line-height: 0; } .site img { width: 36px; height: auto; }
+    .pied { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; padding-top: 8px; border-top: 1px solid #33261c; }
+    .pied a { color: #8a0000; font-size: 13px; text-decoration: underline; cursor: pointer; }
+    #pastille { position: absolute; top: -7px; right: -7px; min-width: 21px; height: 21px; padding: 0 5px; border-radius: 99px; background: #b00000; color: #fff; border: 1px solid #fff; font: bold 12px/19px sans-serif; text-align: center; cursor: pointer; }
+    .fenetre { position: fixed; inset: 6px 6px 34px; display: flex; flex-direction: column; border: 2px solid #33261c; border-radius: 6px; background: ${PARCHEMIN}; color: #221a15; box-shadow: 0 3px 16px rgba(0,0,0,.5); overflow: hidden; outline: 0; }
+    .cadre { flex: 1; overflow: hidden; } .cadre iframe { display: block; width: 100%; height: 100%; border: 0; }
+    #bulle.plein { inset: 6px 6px 34px !important; width: auto; max-width: none; max-height: none; } .plein .entete { cursor: default !important; }
+    #onglets { position: fixed; z-index: 2147482900; left: 8px; bottom: 0; max-width: calc(100vw - 16px); display: flex; flex-wrap: wrap-reverse; gap: 4px; pointer-events: none; }
+    #onglets > span { display: flex; pointer-events: auto; background: ${ENTETE}; border: 2px solid #33261c; border-bottom: 0; border-radius: 6px 6px 0 0; box-shadow: 0 -1px 6px rgba(0,0,0,.35); }
+    #onglets button { height: 24px; border: 0; background: none; color: #221a15; font-size: 12px; font-weight: bold; cursor: pointer; } #onglets button:hover { color: #8a0000; }
+    #onglets .nom { display: flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; } #onglets .nom span { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #onglets .logo { width: 20px; height: auto; }
+    #onglets .ferme { padding: 0 9px 0 2px; font-size: 17px; } #onglets :focus-visible { outline: 3px solid #1c62b8; outline-offset: -3px; }
+    .tete { flex: none; cursor: move; touch-action: none; user-select: none; display: flex; justify-content: space-between; align-items: center; height: 26px; padding: 0 5px 0 9px; background: ${ENTETE}; border-bottom: 1px solid #33261c; font-size: 12px; font-weight: bold; } .tete .outils { display: flex; gap: 5px; }
+    .icone { float: right; position: relative; margin: -4px 0 4px 8px; padding: 4px; border: 0; border-radius: 4px; background: none; color: #8a0000; cursor: pointer; } .icone:hover { background: rgba(138,0,0,.14); }
+    .icone span { position: absolute; top: -4px; right: -5px; min-width: 16px; padding: 0 3px; border-radius: 99px; background: #b00000; color: #fff; border: 1px solid #fff; font: bold 11px/16px sans-serif; text-align: center; box-sizing: border-box; }
+    .grand + .grand { margin-top: 6px; } .second { background: #6b5a45 !important; }
+    #barre { position: fixed; z-index: 2147483001; left: 50%; bottom: 44px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; align-items: center; max-width: calc(100vw - 16px); padding: 6px 9px; background: ${PARCHEMIN}; color: #221a15; border: 2px solid #33261c; border-radius: 6px; box-shadow: 0 3px 12px rgba(0,0,0,.45); font-size: 12px; }
+    #barre button { padding: 4px 9px; border: 0; border-radius: 4px; background: #8a0000; color: #fff; font-size: 12px; cursor: pointer; } #barre button:disabled { opacity: .5; cursor: default; }
+` }), chauve, boite, bulle, onglets, barre)
+
+  // Dans une page d'un autre site, sciz.fr n'a pas sa session : l'aperçu reçoit le jeton de lecture de l'extension,
+  // après le # pour qu'il ne parte ni au serveur ni dans ses journaux
+
+  function dansEcran (e, x, y) {
+    // Sans la barre de défilement ; la pastille de la chauve-souris dépasse de son bord
+    e.style.left = Math.max(4, Math.min(x, document.documentElement.clientWidth - e.offsetWidth - (e === chauve ? 10 : 4))) + 'px'
+    e.style.top = Math.max(4, Math.min(y, innerHeight - e.offsetHeight - 4)) + 'px'
+  }
+
+  // La position est gardée depuis le bord droit : elle reste bonne si la fenêtre change de largeur
+  function place () {
+    const p = lit('position.' + page)   // déplacée sur cette page seulement : ailleurs, elle reste en haut à droite
+    if (p) return dansEcran(chauve, innerWidth - p.droite, p.haut)
+    // Par défaut : en haut à droite, au-dessus de [Refresh] [Logout] ; à leur gauche s'il n'y a pas la place
+    const r = document.querySelector('a[href$="TurnStart.php"]')?.getBoundingClientRect()
+    const dessus = !r || r.top + scrollY >= TAILLE + 8
+    dansEcran(chauve, dessus ? innerWidth : r.left - TAILLE - 10, r && dessus ? r.top + scrollY - TAILLE - 4 : 4)
+  }
+
+  function ouvre (oui) {
+    boite.hidden = !oui
+    chauve.ariaExpanded = String(oui)
+    if (!oui) return
+    const r = chauve.getBoundingClientRect()
+    dansEcran(boite, r.right - boite.offsetWidth, r.bottom + 6 + boite.offsetHeight > innerHeight ? r.top - boite.offsetHeight - 6 : r.bottom + 6)
+  }
+
+  // ---------- Fenêtres : la carte et les échos (pages de sciz.fr), les fiches gardées ouvertes. Réduites, elles sont des
+  // onglets en bas. Le jeu recharge la page à chaque action : leur état est gardé le temps de l'onglet du navigateur.
+  // Les fiches du jeu ouvertes à part ont le leur, sinon elles montreraient les fenêtres de la page qui les a ouvertes.
+  const CLE_FENETRES = 'sciz.fenetres.' + troll + (/^Play_/.test(page) ? '' : '.' + page)
+  const fenetres = { coterie: null, liste: [] }   // liste : { cle, titre, reduite, x, y } et plein, et pour une fiche { fiche }
+  try { Object.assign(fenetres, JSON.parse(sessionStorage.getItem(CLE_FENETRES))) } catch { /* stockage interdit */ }
+  // Une seule fenêtre ouverte à la fois : les autres deviennent des onglets
+  function seule (f) {
+    if (fixee && fixee !== f) fermeBulle()
+    for (const x of fenetres.liste) if (x !== f) x.reduite = true
+  }
+  // La carte n'est plus une fenêtre : oublie celles d'avant
+  fenetres.liste = fenetres.liste.filter((f) => f.cle !== 'carte')
+  function gardeFenetres () { try { sessionStorage.setItem(CLE_FENETRES, JSON.stringify(fenetres)) } catch { /* stockage plein ou interdit */ } }
+  const retientPlace = (f, e) => { if (f.plein) return; const r = e.getBoundingClientRect(); Object.assign(f, { x: r.left, y: r.top }); gardeFenetres() }
+
+  // Une page n'est chargée qu'à sa première ouverture, puis reste en place : réduire ne perd rien
+  const cadres = new Map()
+  let dessus = 2147482000
+  const PAGES = {
+    echos: { titre: 'Échos', chemin: () => '/echos?c=' + coterie, secret: () => { try { return { e: sessionStorage.getItem('sciz.brouillon.' + troll + '.' + coterie) || '' } } catch { return {} } } },
+  }
+  function creeCadre (f, trolls) {
+    const { titre, chemin, secret } = PAGES[f.cle]
+    const e = el('div', { className: 'fenetre ' + f.cle, role: 'dialog', ariaLabel: titre + ' SCIZ', tabIndex: -1 })
+    const tete = el('div', { className: 'tete' }, el('span', { textContent: titre }), el('span', { className: 'outils' }, lienSciz(chemin()), boutonReduire(() => reduit(f)), boutonFermer(() => ferme(f))))
+    // Sans « clipboard-write », le navigateur interdit à la page intégrée de copier (image de la carte, noms)
+    e.append(tete, el('div', { className: 'cadre' }, el('iframe', { title: titre, allow: 'clipboard-write', src: SCIZ + chemin() + (trolls ? '&t=' + trolls.join() : '') + '#' + new URLSearchParams({ j: jetons()[troll], ...secret() }) })))
+    e.style.zIndex = ++dessus
+    cadres.set(f.cle, e)
+    ombre.append(e)
+    e.addEventListener('pointerdown', () => { e.style.zIndex = ++dessus })
+    tete.addEventListener('dblclick', (v) => { if (!v.target.closest('a, button')) reduit(f) })
+  }
+  // Tirer l'en-tête déplace ; un double clic n'importe où, sauf sur un bouton ou un lien, réduit
+  function deplace (e, entete, f, range) {   // f() : sa fenêtre
+    let saisie = null
+    let libre = false   // la capture du pointeur attribue les clics à e : c'est l'appui qui dit où ils sont
+    e.addEventListener('pointerdown', (v) => {
+      libre = !!f() && !v.target.closest('a, button, summary')
+      if (!libre || !v.target.closest(entete) || f().plein) return
+      const r = e.getBoundingClientRect()
+      saisie = { x: v.clientX - r.left, y: v.clientY - r.top }
+      e.setPointerCapture(v.pointerId)
+      v.preventDefault()
+    })
+    e.addEventListener('pointermove', (v) => { if (saisie) dansEcran(e, v.clientX - saisie.x, v.clientY - saisie.y) })
+    for (const fin of ['pointerup', 'pointercancel']) e.addEventListener(fin, () => { if (saisie) { saisie = null; if (f()) retientPlace(f(), e) } })
+    e.addEventListener('dblclick', () => { if (libre && f()) { getSelection().removeAllRanges(); range() } })
+  }
+  function reduit (f) {
+    if (f === fixee) return range(true)
+    f.reduite = true
+    afficheFenetres()
+    onglets.querySelector('[data-cle="' + f.cle + '"]')?.focus()
+  }
+  function oteCadre (cle) { cadres.get(cle)?.remove(); cadres.delete(cle) }
+  function ferme (f) {
+    oteCadre(f.cle)
+    fenetres.liste = fenetres.liste.filter((x) => x !== f)
+    afficheFenetres()
+  }
+  function rouvre (f) {
+    seule(f)
+    f.reduite = false
+    afficheFenetres()
+    const e = cadres.get(f.cle)
+    if (e) { e.style.zIndex = ++dessus }
+    if (f.cle === 'echos') { relisEchos() }
+    (e || bulle.querySelector('.ferme')).focus()
+  }
+  function boutonIcone (nom, d, nombre, onclick) {
+    const b = el('button', { type: 'button', className: 'icone', title: nom, ariaLabel: nom, innerHTML: dessinPlein(d, 22), onclick })
+    if (nombre) b.append(el('span', { textContent: nombre }))
+    return b
+  }
+  function ouvrePage (cle, trolls) {
+    ouvre(false)
+    let f = fenetres.liste.find((x) => x.cle === cle)
+    if (!f) fenetres.liste.push(f = { cle, reduite: true })
+    if (trolls) { oteCadre(cle); creeCadre(f, trolls) }
+    rouvre(f)
+  }
+  function afficheFenetres () {
+    const ici = moi?.coteries.find((c) => c.id === coterie)
+    if (ici && fenetres.coterie !== coterie) {
+      const autre = fenetres.coterie !== null
+      fenetres.coterie = coterie
+      if (autre) {   // les fiches étaient celles de l'ancienne coterie ; les échos se rechargent
+        if (fixee) range(false)
+        fenetres.liste = fenetres.liste.filter((f) => !f.fiche && (f.cle !== 'echos' || Number.isInteger(ici.echos)))
+        for (const cle of [...cadres.keys()]) oteCadre(cle)
+      }
+    }
+    const visibles = ici ? fenetres.liste : []
+    for (const [cle, e] of cadres) e.hidden = !visibles.some((f) => f.cle === cle && !f.reduite)
+    for (const f of visibles) {
+      if (f.reduite || f === fixee) continue
+      if (f.fiche) montreFiche(f.fiche, null, f)
+      else if (!cadres.has(f.cle)) creeCadre(f)
+    }
+    const bas = visibles.filter((f) => f.reduite)
+    onglets.hidden = masque || !bas.length
+    const cle = JSON.stringify(bas.map((f) => [f.cle, f.titre]))
+    if (onglets.dataset.cle !== cle) {
+      onglets.dataset.cle = cle
+      onglets.replaceChildren(...bas.map((f) => {
+        const nom = f.titre || PAGES[f.cle].titre
+        const b = el('button', { type: 'button', className: 'nom', title: 'Rouvrir : ' + nom, onclick: () => rouvre(f) }, logo(), el('span', { textContent: nom }))
+        b.dataset.cle = f.cle
+        return el('span', {}, b, el('button', { type: 'button', className: 'ferme', textContent: '×', title: 'Fermer', ariaLabel: 'Fermer ' + nom, onclick: () => ferme(f) }))
+      }))
+    }
+    gardeFenetres()
+  }
+
+  // Choisir des trõlls dans la vue : une case devant chaque membre de la coterie
+  function montreChoix () {
+    const n = coches.size
+    barre.hidden = !choix
+    barre.replaceChildren(el('span', { ariaLive: 'polite', textContent: n ? n + ' trõll' + (n > 1 ? 's' : '') + ' coché' + (n > 1 ? 's' : '') : 'Cochez des trõlls de votre coterie' }),
+      el('button', { type: 'button', textContent: 'Laisser un écho', disabled: !n, onclick: () => { ouvrePage('echos', [...coches]); choisit(false) } }),
+      el('button', { type: 'button', className: 'second', textContent: 'Annuler', onclick: () => choisit(false) }))
+  }
+  function choisit (oui) {
+    choix = oui
+    coches.clear()
+    montreChoix()
+    if (oui && masque) { masque = false; ecrit('masque', false); panneau() }
+    rafraichit()
+  }
+
+  function panneau () {
+    chauve.classList.toggle('alerte', !moi)
+    chauve.classList.toggle('masque', masque)
+    chauve.classList.toggle('deux', estEvenements && mode === 0)
+    chauve.title = (estEvenements ? MODES[mode] + '\n' : '') + "Double clic pour changer l'affichage"
+    const ici = moi?.coteries.find((c) => c.id === coterie)
+    pastille.hidden = !ici?.echos
+    chauve.classList.toggle('nonlus', !!ici?.echos)
+    pastille.textContent = ici?.echos || ''
+    pastille.title = ici?.echos > 1 ? ici.echos + ' échos non lus' : 'Un écho non lu'
+    if (choix && !ici?.admin) choisit(false)
+    afficheFenetres()
+    const connexion = el('button', { type: 'button', className: 'grand', textContent: 'Se connecter à SCIZ' })
+    connexion.addEventListener('click', () => {
+      if (!window.open(SCIZ + '/api/login?ext=1', 'sciz_connexion', 'width=560,height=720')) { message = 'Votre navigateur a bloqué la fenêtre de connexion.'; panneau() }
+    })
+    const voliere = etre && moi && coterie !== null ? el('a', { target: '_blank', rel: 'noopener', textContent: 'Voir dans la Volière' }) : null
+    const viseVoliere = () => { if (voliere) voliere.href = SCIZ + '/voliere?' + new URLSearchParams({ c: coterie, numero: etre }) }
+    viseVoliere()
+    const contenu = [el('a', { className: 'site', href: SCIZ, target: '_blank', rel: 'noopener', title: 'Ouvrir SCIZ', ariaLabel: 'Ouvrir SCIZ' }, logo()), message ? el('p', { className: 'erreur', role: 'alert', textContent: message }) : null]
+    if (!moi) {
+      contenu.push(el('p', { textContent: 'SCIZ affiche dans le jeu ce que votre coterie sait. Connectez-vous une fois avec votre compte MountyHall.' }), connexion)
+    } else {
+      const liste = el('select', {}, ...moi.coteries.map((c) => el('option', { value: c.id, textContent: c.nom, selected: c.id === coterie })))
+      liste.addEventListener('change', () => {
+        coterie = Number(liste.value)
+        ecrit('coteries', { ...lit('coteries', {}), [troll]: coterie })
+        message = ''
+        viseVoliere()
+        change()
+      })
+      const qui = el('p', {}, el('b', { textContent: moi.nom + ' (' + troll + ')' }))
+      if (ici && Number.isInteger(ici.echos)) {   // une vraie coterie : la personnelle n'a pas d'échos
+        contenu.push(boutonIcone('Échos' + (ici.echos ? ' (' + ici.echos + ' non lu' + (ici.echos > 1 ? 's' : '') + ')' : ''), ICONE_ECHOS, ici.echos, () => ouvrePage('echos')))
+      }
+      contenu.push(qui, el('label', { className: 'champ' }, 'Coterie', liste))
+    }
+    boite.replaceChildren(...contenu.filter(Boolean), ...(voliere ? [el('div', { className: 'pied' }, voliere)] : []))
+    if (!boite.hidden) ouvre(true)
+  }
+
+  let prise = null
+  chauve.addEventListener('pointerdown', (e) => {
+    const r = chauve.getBoundingClientRect()
+    prise = { dx: e.clientX - r.left, dy: e.clientY - r.top, x: e.clientX, y: e.clientY, bouge: false }
+    chauve.setPointerCapture(e.pointerId)
+  })
+  chauve.addEventListener('pointermove', (e) => {
+    if (!prise) return
+    prise.bouge ||= Math.hypot(e.clientX - prise.x, e.clientY - prise.y) > 5
+    if (prise.bouge) { ouvre(false); dansEcran(chauve, e.clientX - prise.dx, e.clientY - prise.dy) }
+  })
+  let glisse = false
+  const lache = () => {
+    glisse = !!prise?.bouge
+    if (glisse) { const r = chauve.getBoundingClientRect(); ecrit('position.' + page, { droite: innerWidth - r.left, haut: r.top }) }
+    prise = null
+  }
+  chauve.addEventListener('pointerup', lache)
+  chauve.addEventListener('pointercancel', lache)
+  // Un clic : le panneau, après le délai d'un double clic (tout de suite au clavier) ; deux : affiche ou masque les ajouts
+  let clic = 0
+  chauve.addEventListener('click', (e) => {
+    clearTimeout(clic)
+    if (!glisse && e.detail < 2) clic = setTimeout(() => pastille.hidden ? ouvre(boite.hidden) : ouvrePage('echos'), e.detail ? 280 : 0)   // des échos non lus : droit à la liste
+    glisse = false
+  })
+  chauve.addEventListener('dblclick', () => {
+    if (estEvenements) {
+      mode = (mode + 1) % 3
+      ecrit('evenements', mode)
+      masque = mode === 2
+    } else {
+      masque = !masque
+      ecrit('masque', masque)
+    }
+    ouvre(false)
+    if (masque) fenetres.liste.filter((f) => !f.reduite).forEach(reduit)
+    panneau()
+    change()
+  })
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return
+    if (!boite.hidden) { ouvre(false); chauve.focus() } else if (fixee) range(false)
+    else if (!bulle.hidden) fermeBulle()
+    else {
+      const f = fenetres.liste.filter((x) => cadres.has(x.cle) && !cadres.get(x.cle).hidden).sort((a, b) => cadres.get(b.cle).style.zIndex - cadres.get(a.cle).style.zIndex)[0]
+      if (f) reduit(f)
+    }
+  })
+  // Un clic ferme la bulle fixée, sauf sur un bouton ou l'en-tête (un double clic la réduit), ou au bout d'un glissé (déplacer la bulle, choisir du texte)
+  let appui = null
+  let fermeture = 0   // un simple clic attend de savoir s'il est double
+  bulle.addEventListener('pointerdown', (e) => { appui = { x: e.clientX, y: e.clientY, tete: !!e.target.closest('.entete') } })
+  bulle.addEventListener('click', (e) => {
+    clearTimeout(fermeture)
+    const f = fixee
+    if (e.detail === 1 && f && !e.target.closest('a, button, summary') && !appui.tete && Math.hypot(e.clientX - appui.x, e.clientY - appui.y) < 5) fermeture = setTimeout(() => { if (fixee === f) range(false) }, 300)
+  })
+  // La bulle fixée se déplace par son en-tête
+  deplace(bulle, '.entete', () => fixee, () => range(true))
+  document.addEventListener('pointerdown', (e) => { if (!boite.hidden && !e.composedPath().includes(hote)) ouvre(false) })
+  window.addEventListener('resize', () => { place(); if (estVue && coterie !== null) ajusteTrolls(); if (!boite.hidden) ouvre(true) })
+
+  document.body.append(hote)
+  if (estEvenements) document.head.append(el('style', { textContent: '[data-sciz-seul] { font-size: 0 !important; line-height: 0 !important; } [data-sciz-seul] > :not([data-sciz]) { display: none !important; }' }))
+  panneau()
+  place()
+  charge()
+})()

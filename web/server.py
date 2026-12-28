@@ -6,6 +6,7 @@ from classes.user import User
 from classes.user_mh_call import MhCall
 from classes.user_partage import Partage
 from classes.coterie import Coterie, ToutesCoteries
+from classes.echo import CompteDiscord
 from classes.coterie_hook import Hook
 from classes.being import Being
 from classes.being_troll import Troll
@@ -22,7 +23,7 @@ from classes.event import Event
 from classes.event_cdm import cdmEvent
 from modules.mh_caller import MhCaller
 from modules.sql_helper import unaccent
-from modules import carte, desktop, diplomatie, mh_statiques, mob_lookup, recap, stats, troll_lookup
+from modules import carte, desktop, diplomatie, echos, mh_statiques, mob_lookup, recap, stats, troll_lookup
 from functools import wraps
 from flask import Flask, render_template, jsonify, request, make_response, redirect, session
 from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt_identity, get_jwt
@@ -126,7 +127,8 @@ def user_jwt_check(view_function):
     return wrapper
 
 # EXTENSION MOUNTYHALL (web/front/public/sciz.js) : son jeton est lisible par les autres scripts du jeu,
-# il n'ouvre donc que les routes /api/extension, le bestiaire, la carte et la fiche du trollarium, en lecture seule
+# il n'ouvre donc que les routes /api/extension, le bestiaire, la carte et la fiche du trollarium, en lecture seule,
+# et les échos, que les admins écrivent aussi depuis le jeu
 # Le jeu et ses relais : seules ces adresses reçoivent le jeton (les mêmes que les @match du script)
 EXTENSION_ORIGINES = ('https://games.mountyhall.com', 'https://mhp.mh.raistlin.fr', 'https://mh2.mh.raistlin.fr')
 EXTENSION_JOURS = 90
@@ -812,7 +814,9 @@ def extension_moi():
     if user is None:
         return jsonify(message='Autorisation requise'), 401
     coteries = sorted((p.coterie for p in user.partages_actifs), key=lambda c: (c.nom or '').lower()) + [p.coterie for p in user.partages if not p.coterie.grouped]
-    return jsonify(id=user.id, nom=user.troll.nom, coteries=[{'id': c.id, 'nom': c.nom} for c in coteries]), 200
+    nb = echos.non_lus(user.id, [c for c in coteries if c.grouped])
+    admin = {p.coterie_id for p in user.partages_actifs if p.admin}
+    return jsonify(id=user.id, nom=user.troll.nom, coteries=[{'id': c.id, 'nom': c.nom, 'echos': nb.get(c.id), 'admin': c.id in admin} for c in coteries]), 200
 
 @webapp.route('/api/extension/troll/<int:troll_id>', endpoint='extension_troll', methods=('POST',))
 @extension_check
@@ -901,6 +905,90 @@ def extension_evenements(hook):
     return jsonify(evenements=hook.get_events_for(etre, min(heures).timestamp() * 1000 - 5000, max(heures).timestamp() * 1000 + 5000, heures)), 200
 
 # BESTIAIRE
+# ÉCHOS (consignes des admins) : sciz.fr et la page intégrée au jeu par l'extension
+def echos_route(chemin, methode, admin=True):
+    def decore(f):
+        @webapp.route('/api/echos/<int:coterie_id>' + chemin, endpoint=f.__name__, methods=(methode,))
+        @lecture_check
+        @wraps(f)
+        def wrapper(coterie_id, **kwargs):
+            coterie = sg.db.session.get(Coterie, coterie_id)
+            if coterie is None or not coterie.grouped or not coterie.has_partage(int(get_jwt_identity()), admin):
+                return jsonify(message='Réservé aux %s de la coterie' % ('administrateurs' if admin else 'membres')), 403
+            try:
+                f(coterie, **kwargs)
+            except ValueError as e:
+                sg.db.session.rollback()
+                return jsonify(message=str(e)), 400
+            res = jsonify(echos.liste(coterie, get_jwt_identity()))
+            if methode != 'GET':
+                return res
+            res.headers['Cache-Control'] = 'private, no-cache'   # relue toutes les 10 s : rien à renvoyer si rien n'a changé
+            res.add_etag()
+            return res.make_conditional(request)
+        return wrapper
+    return decore
+
+@echos_route('', 'GET', admin=False)
+def get_echos(coterie): pass
+
+@echos_route('', 'POST')
+def set_echo(coterie): echos.enregistre(coterie, get_jwt_identity(), request.get_json())
+
+@echos_route('/<int:id>', 'DELETE')
+def delete_echo(coterie, id): echos.supprime(coterie, id)
+
+@echos_route('/ordre', 'POST')
+def ordre_echos(coterie): echos.ordonne(coterie, request.get_json())
+
+@echos_route('/groupes', 'POST')
+def set_echo_groupe(coterie): echos.enregistre_groupe(coterie, request.get_json())
+
+@echos_route('/groupes/<int:id>', 'DELETE')
+def delete_echo_groupe(coterie, id): echos.supprime_groupe(coterie, id)
+
+@webapp.route('/api/echos/<int:coterie_id>/lu', endpoint='lu_echos', methods=('POST',))
+@lecture_check
+def lu_echos(coterie_id):
+    coterie = sg.db.session.get(Coterie, coterie_id)
+    ids = request.get_json()
+    if coterie is None or not coterie.has_partage(int(get_jwt_identity())) or not isinstance(ids, list):
+        return jsonify(message='Autorisation requise'), 403
+    if not get_jwt().get('impersonated_by'):   # le dépannage ne lit pas à la place du joueur
+        echos.marque_lus(coterie, [int(get_jwt_identity())], [i for i in ids if type(i) is int])
+    return jsonify(non_lus=echos.non_lus(int(get_jwt_identity()), [coterie])[coterie_id]), 200
+
+@webapp.route('/api/echos', endpoint='non_lus_echos', methods=('GET',))
+@user_jwt_check
+def non_lus_echos():
+    user = sg.db.session.get(User, get_jwt_identity())
+    return jsonify(echos.non_lus(user.id, [p.coterie for p in user.partages_actifs])), 200
+
+# COMPTES DISCORD LIÉS (/sciz link)
+@webapp.route('/api/discord', endpoint='comptes_discord', methods=('GET',))
+@webapp.route('/api/discord/<string:id>', endpoint='comptes_discord', methods=('POST', 'DELETE'))
+@user_jwt_check
+def comptes_discord(id=None):
+    q = sg.db.session.query(CompteDiscord).filter(CompteDiscord.user_id == int(get_jwt_identity()))
+    if id is not None:
+        compte = q.filter(CompteDiscord.discord_id == id)
+        if request.method == 'DELETE':
+            compte.delete()
+        else:
+            ping = (request.get_json() or {}).get('ping')
+            if ping not in CompteDiscord.PINGS:
+                return jsonify(message='Demande invalide.'), 400
+            compte.update({'ping': ping})
+        sg.db.session.commit()
+    return jsonify([{'id': c.discord_id, 'nom': c.nom, 'ping': c.ping} for c in q.order_by(CompteDiscord.nom)]), 200
+
+@webapp.route('/api/discord/code', endpoint='code_discord', methods=('POST',))
+@user_jwt_check
+def code_discord():
+    if get_jwt().get('impersonated_by'):
+        return jsonify(message='Impossible pendant le dépannage d\'un autre compte'), 403
+    return jsonify(code=echos.code_discord(get_jwt_identity()), minutes=echos.CODE_MINUTES), 200
+
 @webapp.route('/api/bestiaire', endpoint='get_bestiaire', methods=('POST',))
 @lecture_check
 def get_bestiaire():

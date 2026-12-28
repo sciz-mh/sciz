@@ -453,11 +453,10 @@ watch(() => props.coterie.id, () => { tab.value = 'general'; invitable.value = [
 // Enregistrement immédiat : une modification partielle de la coterie (le serveur
 // n'applique que ce qui est fourni), puis relecture des partages.
 const NO_CHANGE = () => ({ admins: [], users: [], pending: [], toExpire: [], pendingToAdd: [] })
-async function persist (key, data, message) {
+async function persist (key, data) {
   busy.value = key
   try {
     await setGroup(props.coterie.id, data)
-    notify.success(message)
     return true
   } catch (e) {
     notify.error(e.message)
@@ -483,17 +482,16 @@ async function saveIdentity () {
     nom: draft.nom.trim(),
     blason_uri: draft.blason_uri.trim() || null,
     desc: draft.desc.trim() || null,
-  }, 'Coterie enregistrée')
+  })
   if (ok) { savedIdentity.value = snap; emit('changed') }
 }
 
-const SHARE_LABELS = { sharingEvents: 'Partage des événements', sharingProfile: 'Partage du profil', sharingView: 'Partage de la vue', sharingInventaire: "Partage de l'inventaire", sharingInventaireGuilde: "Partage de l'inventaire de guilde", hookPropagation: 'Diffusion par les intégrations' }
 async function saveMine (key, value) {
   const m = mine.value
   if (!m) return
   m.partage[key] = value
   const list = m.partage.admin ? 'admins' : 'users'
-  await persist('mine', { partages: { ...NO_CHANGE(), [list]: [m] } }, `${SHARE_LABELS[key]} ${value ? 'activé' : 'désactivé'}`)
+  await persist('mine', { partages: { ...NO_CHANGE(), [list]: [m] } })
 }
 
 // Les clics rapides s'enregistrent l'un après l'autre : deux envois simultanés pouvaient arriver dans le désordre
@@ -505,13 +503,13 @@ function saveMineFilters (filtres) {
   m.partage.filtres = filtres
   const list = m.partage.admin ? 'admins' : 'users'
   const data = { partages: { ...NO_CHANGE(), [list]: [{ ...m, partage: { ...m.partage } }] } }
-  return queued(() => persist('mine', data, 'Filtres enregistrés'))
+  return queued(() => persist('mine', data))
 }
 const coterieFiltres = ref(null)
 watch(() => props.coterie, (c) => { coterieFiltres.value = c.filtres || null }, { immediate: true })
 function saveCoterieFilters (filtres) {
   coterieFiltres.value = filtres
-  return queued(async () => { if (await persist('filtres', { filtres }, 'Filtres de la coterie enregistrés')) emit('changed') })
+  return queued(async () => { if (await persist('filtres', { filtres })) emit('changed') })
 }
 
 // Messages automatiques de SCIZ : absent = activé
@@ -536,33 +534,33 @@ function saveSeuil (a, champ) {
   const v = Math.min(a.max, Math.max(1, Math.round(Number(champ.value)) || a.seuil))
   champ.value = v
   if (v === seuil(a)) return
-  return enregistreMessages({ ...messages.value, seuils: { ...messages.value.seuils, [a.cle]: v }, ...(actif(a) ? { [a.cle]: v } : {}) }, `${a.titre} : seuil ${v}`)
+  return enregistreMessages({ ...messages.value, seuils: { ...messages.value.seuils, [a.cle]: v }, ...(actif(a) ? { [a.cle]: v } : {}) })
 }
 // Second seuil de « Grosse perte de PV » : en % des PV max
 const PCT = 25
 function savePct (champ) {
   const v = Math.min(99, Math.max(1, Math.round(Number(champ.value)) || PCT))
   champ.value = v
-  if (v !== (messages.value.malus_pct || PCT)) return enregistreMessages({ ...messages.value, malus_pct: v }, `Grosse perte de PV : seuil ${v} %`)
+  if (v !== (messages.value.malus_pct || PCT)) return enregistreMessages({ ...messages.value, malus_pct: v })
 }
 function saveMessage (a, oui) {
   const m = { ...messages.value, [a.cle]: oui && (a.seuil ? seuil(a) : true) }
   if (a.seuil && !oui) m.seuils = { ...m.seuils, [a.cle]: seuil(a) }
-  return enregistreMessages(m, `${a.titre} : ${oui ? 'activé' : 'coupé'}`)
+  return enregistreMessages(m)
 }
 // @everyone : décoché par défaut, on garde la liste des messages cochés
 const avecEveryone = () => messages.value.avec_everyone || []
 const everyone = (a) => avecEveryone().includes(a.cle)
 function saveEveryone (a, oui) {
   const liste = avecEveryone().filter((k) => k !== a.cle)
-  return enregistreMessages({ ...messages.value, avec_everyone: oui ? [...liste, a.cle] : liste }, `${a.titre} : ${oui ? 'avec' : 'sans'} @everyone`)
+  return enregistreMessages({ ...messages.value, avec_everyone: oui ? [...liste, a.cle] : liste })
 }
-function enregistreMessages (m, texte) {
+function enregistreMessages (m) {
   messages.value = m
   const data = { messages: { ...m } }
   enCours++
   return queued(async () => {
-    const ok = await persist('messages', data, texte)
+    const ok = await persist('messages', data)
     enCours--
     if (ok) emit('changed')
     else relitMessages()
@@ -573,8 +571,7 @@ function canManage (m) { return isAdmin.value && props.coterie.grouped }
 async function togglePropagation (m) {
   const value = !m.partage.hookPropagation
   const list = m.partage.admin ? 'admins' : 'users'
-  await persist('member', { partages: { ...NO_CHANGE(), [list]: [{ ...m, partage: { ...m.partage, hookPropagation: value } }] } },
-    value ? `Les événements de ${m.nom} sont diffusés` : `Les événements de ${m.nom} ne sont plus diffusés`)
+  await persist('member', { partages: { ...NO_CHANGE(), [list]: [{ ...m, partage: { ...m.partage, hookPropagation: value } }] } })
 }
 // Rafraîchir le profil ou la vue d'un membre (admins) ; le bouton attend une minute après un appel
 const depasse = ref(null)
@@ -600,27 +597,26 @@ async function appelle (m, script, force = false) {
   } finally { busy.value = null }
 }
 async function promote (m) {
-  await persist('member', { partages: { ...NO_CHANGE(), admins: [{ ...m, partage: { ...m.partage, admin: true } }] } }, `${m.nom} est administrateur`)
+  await persist('member', { partages: { ...NO_CHANGE(), admins: [{ ...m, partage: { ...m.partage, admin: true } }] } })
 }
 async function demote (m) {
   if (partages.admins.length <= 1) return
-  await persist('member', { partages: { ...NO_CHANGE(), users: [{ ...m, partage: { ...m.partage, admin: false } }] } }, `${m.nom} n'est plus administrateur`)
+  await persist('member', { partages: { ...NO_CHANGE(), users: [{ ...m, partage: { ...m.partage, admin: false } }] } })
 }
 async function exclude (m) {
   if (!m) return
-  const ok = await persist('exclude', { partages: { ...NO_CHANGE(), toExpire: [m.partage.user_id] } }, `${m.nom} a été exclu de la coterie`)
+  const ok = await persist('exclude', { partages: { ...NO_CHANGE(), toExpire: [m.partage.user_id] } })
   if (ok) { excludeTarget.value = null; emit('changed') }
 }
 async function invite (id) {
   if (!id) return
-  const u = invitable.value.find((x) => x.id === id)
-  await persist('invite', { partages: { ...NO_CHANGE(), pendingToAdd: [id] } }, `Invitation envoyée à ${u ? u.nom : 'n° ' + id}`)
+  await persist('invite', { partages: { ...NO_CHANGE(), pendingToAdd: [id] } })
   await nextTick()
   inviteSel.value = null
   inviteSearch.value = ''
 }
 async function cancelInvite (p) {
-  await persist('cancel' + p.partage.user_id, { partages: { ...NO_CHANGE(), toExpire: [p.partage.user_id] } }, `Invitation de ${p.nom} annulée`)
+  await persist('cancel' + p.partage.user_id, { partages: { ...NO_CHANGE(), toExpire: [p.partage.user_id] } })
 }
 
 async function loadInvitable () {
@@ -642,7 +638,6 @@ async function changeDesktop (coteries) {
   busy.value = 'desktop'
   try {
     await regleDesktop(coteries)
-    notify.success(surDesktop.value ? 'Notifications desktop activées' : 'Notifications desktop désactivées')
   } catch (e) { notify.error(e.message) } finally { busy.value = null }
 }
 
@@ -651,7 +646,6 @@ async function alertesSeules (champ) {
   busy.value = 'desktop'
   try {
     await regleDesktop(desktop.coteries, champ.checked ? [...autres, id] : autres)
-    notify.success(champ.checked ? 'Desktop : seulement les alertes' : 'Desktop : toutes les notifications')
   } catch (e) { champ.checked = desktop.alertes.includes(id); notify.error(e.message) } finally { busy.value = null }
 }
 

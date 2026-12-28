@@ -60,7 +60,7 @@
         <h3 id="cookies"><a href="#cookies" class="anchor" aria-label="Lien vers cette section" @click.prevent="go('cookies')">#</a>Cookies et stockage local</h3>
         <ul>
           <li>Un seul cookie, <code>sciz_session</code>, qui vous garde connecté. Il expire à la fin de la durée de session choisie dans votre profil.</li>
-          <li>L'extension SCIZ dans MountyHall garde dans votre navigateur un jeton de lecture valable 90 jours, vos réglages et les dernières données affichées, pour les remontrer sans attendre (30 minutes, une heure pour la carte). Elle se connecte seule si vous êtes inscrit à SCIZ ; désactivez-la dans les options du jeu pour l'arrêter.</li>
+          <li>L'extension SCIZ dans MountyHall garde dans votre navigateur un jeton valable 90 jours (lecture, et écriture des seuls échos), vos réglages et les dernières données affichées, pour les remontrer sans attendre (30 minutes, une heure pour la carte). Elle se connecte seule si vous êtes inscrit à SCIZ ; désactivez-la dans les options du jeu pour l'arrêter.</li>
           <li>Vos préférences d'affichage (thème, coterie, filtres) sont enregistrées dans votre navigateur.</li>
           <li>Aucun traceur ni mesure d'audience. Les polices sont hébergées par SCIZ. Les blasons sont chargés depuis leur site d'origine (MountyHall ou l'hébergeur choisi), qui voit alors votre adresse IP.</li>
         </ul>
@@ -69,7 +69,7 @@
         <ul>
           <li>Le bot ne traite que les commandes <code>/sciz</code> qui lui sont adressées. Il ne lit pas les messages des salons.</li>
           <li>Il conserve l'identifiant du salon associé à une coterie, jusqu'à <code>/sciz unregister</code>.</li>
-          <li>Il ne conserve aucun identifiant ni aucune donnée des utilisateurs Discord.</li>
+          <li>Il ne conserve votre identifiant et votre nom Discord que si vous liez votre compte à votre trõll avec <code>/sciz link</code>, pour vous montrer vos échos et vous mentionner selon votre réglage. Vous pouvez le délier depuis la page Profil. Il ne conserve rien d'autre des utilisateurs Discord.</li>
           <li>Des journaux techniques (identifiant de salon, coterie, commande) servent uniquement au diagnostic.</li>
         </ul>
 

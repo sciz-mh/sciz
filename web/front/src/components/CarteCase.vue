@@ -33,7 +33,8 @@
       <div v-if="!els.length && !trous && !choix.recherche" class="sous">Rien de connu ici avec les filtres choisis.</div>
       <details v-for="sec in sections" :key="sec.key" class="section" :open="!replies.has(sec.key)" @toggle="replies[$event.target.open ? 'delete' : 'add'](sec.key)">
         <summary>{{ sec.label }} <span class="sous">{{ sec.els.length }}</span></summary>
-        <button v-for="e in sec.els" :key="e.genre + e.id" type="button" class="element" @click="choix.recherche ? $emit('montrer', e) : element = e">
+        <div v-for="e in sec.els" :key="e.genre + e.id" class="rangee">
+        <button type="button" class="element" @click="choix.recherche ? $emit('montrer', e) : element = e">
           <v-icon v-if="e.fantome" :icon="mdiGhost" size="14" :color="couleurDe(e)" class="spectre" title="Plus visible" /><span v-else class="pastille" :style="{ background: couleurDe(e) }" :title="CAT[e.cat].un" />
           <span class="min-w-0 flex-grow-1">
             <b>{{ e.nom }}<template v-if="e.age"> [{{ e.age }}]</template><template v-if="e.tag"> {{ e.tag }}</template></b><b v-if="diplo(e)" :style="{ color: STATUTS[diplo(e).statut].color }"> {{ STATUTS[diplo(e).statut].label }}</b>
@@ -41,6 +42,8 @@
           </span>
           <span class="n">{{ choix.cases ? `${e.x} / ${e.y} / ${e.n}` : `N ${e.n}` }}</span>
         </button>
+        <button type="button" class="copie" title="Copier le nom complet" :aria-label="'Copier ' + complet(e)" @click="copyText(complet(e), 'Copié : ' + complet(e))"><v-icon :icon="mdiContentCopy" size="11" /></button>
+        </div>
       </details>
     </div>
 
@@ -75,12 +78,13 @@ const replies = reactive(new Set())
 <script setup>
 import { apercu } from '../lib/session'
 import { computed, ref, watch } from 'vue'
-import { mdiAlert, mdiArrowLeft, mdiClose, mdiGhost } from '@mdi/js'
+import { mdiAlert, mdiArrowLeft, mdiClose, mdiContentCopy, mdiGhost } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
 import { CAT, STATUTS, anciennete, couleurDe, niveau, resume, vuParLe } from '../lib/carte'
 import { getCarteFiche, getEvents } from '../lib/api'
 import { COMMUNE } from '../lib/coteries'
 import { normalizeEvent } from '../lib/events'
+import { copyText } from '../lib/notify'
 import { formatDateTime } from '../lib/time'
 
 const props = defineProps({
@@ -100,6 +104,7 @@ const position = (k, v) => { const m = (k === 'Destination' || k === 'Origine') 
 
 const commune = computed(() => props.coterieId === COMMUNE.id)
 const depuis = (e) => (commune.value && e.vu < 1440 ? 'il y a moins de 24 h' : commune.value ? anciennete(e.vu) : vuParLe(props.heure, e)) // la carte communautaire ne dit que le jour
+const complet = (e) => `${e.nom}${e.age ? ` [${e.age}]` : ''}${e.tag ? ' ' + e.tag : ''} (${e.id})`
 const element = ref(null)
 const n = ref(props.fond)
 const fiche = ref(null)
@@ -147,6 +152,9 @@ watch(element, async (e) => {
 .section summary { position: sticky; top: -4px; z-index: 1; padding: 3px 2px; font-size: 0.74rem; font-weight: 700; cursor: pointer; background: rgb(var(--v-theme-surface)); }
 .section + .section { border-top: thin solid rgba(var(--v-border-color), var(--v-border-opacity)); }
 .element { box-sizing: border-box; display: flex; align-items: baseline; gap: 6px; width: 100%; padding: 2px; text-align: left; border: 0; border-radius: 5px; background: none; color: inherit; overflow-wrap: anywhere; }
+.rangee { display: flex; align-items: center; }
+.copie { flex: none; padding: 3px; line-height: 0; border: 0; border-radius: 4px; background: none; color: inherit; opacity: 0.55; }
+.copie:hover, .copie:focus-visible { opacity: 1; background: rgba(var(--v-theme-on-surface), 0.1); }
 .element:hover, .element:focus-visible { background: rgba(var(--v-theme-on-surface), 0.06); }
 .element b { font-weight: 600; }
 .element b + b, .element b + .sous { margin-left: 5px; }

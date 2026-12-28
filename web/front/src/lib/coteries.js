@@ -1,6 +1,6 @@
 // Coteries de l'utilisateur, partagées entre la navigation, la Volière et la page Coteries.
 import { reactive } from 'vue'
-import { getGroups } from './api'
+import { getGroups, getNonLus } from './api'
 
 // Carte ouverte à tous : lieux et monstres, sans aucune donnée de coterie
 export const COMMUNE = { id: -1, nom: 'Communautaire' }
@@ -17,6 +17,10 @@ export const groups = reactive({
 
 // Sélection réservée à l'administrateur, proposée comme une coterie dans la Volière et sur la carte
 export const TOUTES = { id: 0, nom: 'Toutes les coteries' }
+
+// Échos non lus, par coterie
+export const nonLus = reactive({})
+export const chargeNonLus = () => getNonLus().then((n) => Object.assign(nonLus, n))
 
 let pending = null
 

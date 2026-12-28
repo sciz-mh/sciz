@@ -45,6 +45,10 @@ Les réponses ne sont visibles que par l'auteur de la commande. Un bouton « Par
     foi, même face à une AA plus récente ;
   - sinon, la dernière AA faite sur lui par un membre qui partage ses événements ;
   - position : la plus récente vue par un membre qui partage sa vue, depuis le début de son partage.
+- `/sciz echos` : les échos (consignes des admins, page Échos de sciz.fr) de la coterie du salon, par priorité. Un trõll cité avec @ devient une mention s'il a lié son compte (et prévient au partage). Compte lié :
+  ceux adressés à ses trõlls en plus des publics, et ils passent en « lu ». Sinon : seulement les publics.
+- `/sciz link code:` : lie le compte Discord à un trõll, avec le code de sciz.fr > Profil (10 minutes). Plusieurs trõlls possibles.
+  Le Profil règle quand SCIZ mentionne le compte (`<@…>`) avec une notification : rien, ses alertes (au départ), ce qu'il subit, tous ses événements.
 - `/sciz mundidey` : prochain Mundidey (mois, cycle, date) et jours restants (`modules/calendrier.py`).
 - Calendrier : à minuit (heure de Paris), un message dans chaque salon Discord inscrit et chaque salle Miaou
   (poussé comme les notifications, sans icône), les jours particuliers

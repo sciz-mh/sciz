@@ -7,6 +7,7 @@
 # IMPORTS
 from modules.sql_helper import SqlHelper, unaccent
 import modules.globals as sg
+import io
 import time
 from modules.requester import Requester
 from modules.notifier import Notifier
@@ -15,6 +16,7 @@ import modules.mob_lookup as mob_lookup
 import modules.calendrier as calendrier
 import modules.recap as recap
 import modules.sante as sante
+import modules.echos as echos
 import modules.alertes as alertes
 import modules.couleurs as couleurs
 from modules import fiches
@@ -197,6 +199,13 @@ def alerte_embed(event, alerte):
 
 EVERYONE = {'content': '@everyone', 'allowed_mentions': discord.AllowedMentions(everyone=True)}
 
+def mentions(everyone, comptes):
+    """Arguments du message qui prévient tout le salon et ces comptes Discord, eux seuls"""
+    if not comptes:
+        return EVERYONE if everyone else {}
+    return {'content': ' '.join((['@everyone'] if everyone else []) + ['<@%s>' % c for c in comptes]),
+            'allowed_mentions': discord.AllowedMentions(everyone=everyone, users=[discord.Object(int(c)) for c in comptes], roles=False)}
+
 def db_pending_events(hook_id):
     """Événements à envoyer pour un hook. Reprend Hook.trigger(), mais sans avancer
     last_event_id : il n'est avancé qu'après envoi (db_advance_hook). Le hook Discord
@@ -219,6 +228,7 @@ def db_pending_events(hook_id):
     ).order_by(asc(Event.time)).all()
     partages = {p.user_id: p for p in coterie.partages_actifs or []}
     reglages = coterie.alertes
+    comptes = echos.comptes_discord(partages) if events else {}
     for event in events:
         if event.owner_id in users_id_propagation:
             text = sg.no.stringify(event, sg.no.format_for(hook.type), membres=users_id)
@@ -227,7 +237,7 @@ def db_pending_events(hook_id):
                 continue
             payload = notif_payload(event, text) if text and text.strip() else None
             cles, alerte = alertes.dites(event, hook, reglages, set(partages))
-            info['events'].append({'id': event.id, 'message': text, 'everyone': any(coterie.message_everyone(k) for k in cles), 'skip': False,
+            info['events'].append({'id': event.id, 'message': text, 'everyone': any(coterie.message_everyone(k) for k in cles), 'mentions': echos.mentionnes(event, cles, comptes), 'skip': False,
                                    'embeds': ([payload['embed']] if payload else []) + ([alerte_embed(event, alerte)] if alerte else [])})
         else:
             # pas de propagation vers les hooks pour ce membre : consommé sans envoi (comme trigger())
@@ -366,9 +376,9 @@ def last_events_embed(lines, titre='Derniers événements', vide=None):
 
 class Partage(discord.ui.View):
     """Bouton « Partager au salon » sous une réponse privée : la republie pour tout le salon, une seule fois."""
-    def __init__(self, messages):
+    def __init__(self, messages, pings=()):
         super().__init__(timeout=14 * 60)   # Discord ne laisse plus modifier la réponse après 15 min : le bouton est retiré avant
-        self.messages, self.reponse, self.partage = messages, None, False
+        self.messages, self.pings, self.reponse, self.partage = messages, pings, None, False
 
     @discord.ui.button(label='Partager au salon', style=discord.ButtonStyle.secondary)
     async def partager(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -378,9 +388,10 @@ class Partage(discord.ui.View):
         self.partage, button.disabled, button.label = True, True, 'Partagé au salon'
         await interaction.response.edit_message(view=self)
         self.stop()
-        auteur = '-# Partagé par ' + discord.utils.escape_markdown(interaction.user.display_name)
+        auteur = '-# Partagé par ' + discord.utils.escape_markdown(interaction.user.display_name) + ''.join(' <@%s>' % c for c in self.pings)
+        permis = discord.AllowedMentions(everyone=False, roles=False, users=[discord.Object(int(c)) for c in self.pings])
         for i, m in enumerate(self.messages()):
-            await interaction.followup.send(content=auteur if i == 0 else None, allowed_mentions=discord.AllowedMentions.none(), **m)
+            await interaction.followup.send(content=auteur if i == 0 else None, allowed_mentions=permis, **m)
 
     async def on_timeout(self):
         try:
@@ -395,10 +406,10 @@ class Partage(discord.ui.View):
         except discord.HTTPException:
             pass
 
-async def repond(interaction, messages):
+async def repond(interaction, messages, pings=()):
     """Répond en privé à une commande déjà différée ; messages() rend les arguments de chaque message (rappelé au partage :
-    un fichier joint ne s'envoie qu'une fois). Le bouton est sous le dernier et partage le tout."""
-    envois, vue = messages(), Partage(messages)
+    un fichier joint ne s'envoie qu'une fois). pings : comptes prévenus au partage. Le bouton est sous le dernier et partage le tout."""
+    envois, vue = messages(), Partage(messages, pings)
     for m in envois[:-1]:
         await interaction.followup.send(ephemeral=True, **m)
     vue.reponse = await interaction.followup.send(ephemeral=True, wait=True, view=vue, **envois[-1])
@@ -551,7 +562,7 @@ async def process_hook(hook_id):
         message = event['message']
         try:
             if event['embeds']:   # la notification et ses alertes dans un seul message
-                await channel.send(embeds=event['embeds'], **(EVERYONE if event['everyone'] else {}))
+                await channel.send(embeds=event['embeds'], **mentions(event['everyone'], event['mentions']))
                 n_sent += 1
                 REFUS.pop(info['channel_id'], None)
             elif message is None:
@@ -1157,6 +1168,97 @@ async def slash_recap(interaction: discord.Interaction, qui: str):
     log('command PROCESSED from discord /sciz recap ' + qui)
     carte = recap_embed(r)
     await repond(interaction, lambda: [{'embed': carte}])
+
+def db_echos(channel_id, discord_id):
+    """[(coterie, compte lié, [écho])] du salon ; False s'il n'est associé à aucune coterie. Les affiche comme lus."""
+    coteries = db_channel_coteries(channel_id)
+    if not coteries:
+        return False
+    lies = echos.trolls_discord(discord_id)
+    out = []
+    for c in coteries:
+        noms = {p.user_id: p.user.troll.nom or str(p.user_id) for p in c.partages_actifs or []}
+        moi = [u for u in lies if u in noms]
+        vus = echos.visibles(c, moi)
+        comptes = echos.comptes_discord(noms)
+        groupes = echos.mentions_groupes(c, {t: noms[t] for t in moi}, comptes, discord_id)
+        liste = []
+        for e, vises in vus:
+            texte, images = echos.markdown(e.texte, comptes, groupes)
+            pour = 'toute la coterie' if e.general else ', '.join(noms[t] for t in sorted(vises, key=lambda t: (t not in moi, noms[t].lower()))) or 'personne'
+            liste.append({'id': e.id, 'titre': e.titre, 'texte': texte, 'images': images, 'pings': [k for t in echos.cites(e.texte) for k, _ in comptes.get(t, ())], 'prive': not e.public, 'expiration': e.expiration, 'pour': pour})
+        out.append((c.nom, bool(lies), liste))
+        if moi:
+            echos.marque_lus(c, moi, [e.id for e, _ in vus])
+    return out
+
+def echos_messages(res):
+    """Arguments des messages : une carte par écho, ses images en pièces jointes"""
+    messages, embeds, fichiers, taille = [], [], [], 0
+    for nom, _, liste in res:
+        for e in liste:
+            texte = e['texte'] if len(e['texte']) <= 3000 else e['texte'][:2990] + '…'
+            pied = '-# Pour : ' + discord.utils.escape_markdown(e['pour'][:300]) + (' | privé' if e['prive'] else '') \
+                + (e['expiration'].strftime(' | jusqu\'au %d/%m à %Hh%M') if e['expiration'] else '')
+            # Adresse propre à chaque écho : Discord fusionne les cartes d'un message qui ont la même
+            carte = discord.Embed(title=('%s | %s' % (discord.utils.escape_markdown(e['titre']), nom))[:256], url='https://www.sciz.fr/echos?echo=%d' % e['id'], description=texte + '\n' + pied, colour=COLOR_FICHE)
+            images = e['images'][:4]
+            # Limites de Discord : 10 cartes et 6000 caractères par message
+            if embeds and (len(embeds) + max(1, len(images)) > 10 or taille + len(carte) > 5800):
+                messages.append({'embeds': embeds, 'files': fichiers})
+                embeds, fichiers, taille = [], [], 0
+            embeds.append(carte)
+            taille += len(carte)
+            for i, (genre, octets) in enumerate(images):
+                if i:
+                    embeds.append(discord.Embed(colour=COLOR_FICHE))
+                nom_image = 'echo%d.%s' % (len(fichiers), genre)
+                fichiers.append(discord.File(io.BytesIO(octets), nom_image))
+                embeds[-1].set_image(url='attachment://' + nom_image)
+    if embeds:
+        messages.append({'embeds': embeds, 'files': fichiers})
+    return messages
+
+@sciz_group.command(name='echos', description='Vos échos : les consignes des admins de la coterie, par priorité')
+async def slash_echos(interaction: discord.Interaction):
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    try:
+        res = await run_db(db_echos, interaction.channel_id, interaction.user.id)
+    except Exception:
+        log('exception dans /sciz echos', err=True)
+        traceback.print_exc()
+        await interaction.followup.send('Erreur à la lecture des échos.', ephemeral=True)
+        return
+    if res is False:
+        await interaction.followup.send('Ce salon n\'est associé à aucune coterie : utilisez d\'abord /sciz register.', ephemeral=True)
+        return
+    log('command PROCESSED from discord /sciz echos')
+    aide = '' if res[0][1] else 'Seuls les échos publics sont affichés. Pour voir aussi les vôtres, liez votre trõll : sciz.fr > Profil > Discord.'
+    if not any(liste for _, _, liste in res):
+        await interaction.followup.send(('Aucun écho pour le moment. ' + aide).strip(), ephemeral=True)
+        return
+    if any(e['prive'] for _, _, liste in res for e in liste):   # pas de bouton « Partager au salon » sous un écho privé
+        for m in echos_messages(res):
+            await interaction.followup.send(ephemeral=True, **m)
+    else:
+        await repond(interaction, lambda: echos_messages(res), sorted({k for _, _, liste in res for e in liste for k in e['pings']}))
+    if aide:
+        await interaction.followup.send(aide, ephemeral=True)
+
+@sciz_group.command(name='link', description='Lier votre compte Discord à votre trõll')
+@app_commands.describe(code='Code affiché sur sciz.fr > Profil > Discord')
+async def slash_link(interaction: discord.Interaction, code: str):
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    try:
+        nom = await run_db(echos.lie_discord, code, interaction.user.id, interaction.user.name)
+    except Exception:
+        log('exception dans /sciz link', err=True)
+        traceback.print_exc()
+        await interaction.followup.send('Erreur : compte non lié.', ephemeral=True)
+        return
+    log('command PROCESSED from discord /sciz link')
+    await interaction.followup.send('Votre compte Discord est lié à **%s**.' % discord.utils.escape_markdown(nom) if nom else
+                                    'Code incorrect ou périmé (%d minutes) : prenez-en un nouveau sur sciz.fr > Profil > Discord.' % echos.CODE_MINUTES, ephemeral=True)
 
 # Réponse de /sciz ping : en image, car un dessin en texte se replie sur téléphone
 PING_IMAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ping.png')

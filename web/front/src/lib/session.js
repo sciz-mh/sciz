@@ -17,6 +17,7 @@ export const apercu = !!jetonApercu
 // Réglages de la carte intégrée : gardés par l'extension, car le navigateur peut interdire tout stockage à un site dans un autre
 export const reglagesApercu = (() => { try { return JSON.parse(recu.get('r')) || {} } catch { return {} } })()
 export const zonesApercu = recu.get('z')
+export const brouillonApercu = (() => { try { return JSON.parse(recu.get('e')) } catch { return null } })() // écho en cours d'écriture
 if (apercu) history.replaceState(null, '', location.pathname + location.search)
 
 let expiryTimer = null

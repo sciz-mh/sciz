@@ -104,7 +104,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useDisplay } from 'vuetify'
-import { mdiChevronDoubleLeft, mdiChevronDoubleRight, mdiBat, mdiBookOpenPageVariantOutline, mdiCardAccountDetailsStarOutline, mdiAccountGroupOutline, mdiAccountCircleOutline, mdiIncognito, mdiChartBar, mdiMapOutline } from '@mdi/js'
+import { mdiChevronDoubleLeft, mdiChevronDoubleRight, mdiBat, mdiBookOpenPageVariantOutline, mdiCardAccountDetailsStarOutline, mdiAccountGroupOutline, mdiAccountCircleOutline, mdiIncognito, mdiChartBar, mdiMapOutline, mdiBullhornOutline } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
 import UserMenu from './UserMenu.vue'
 import ThemeToggle from './ThemeToggle.vue'
@@ -113,7 +113,7 @@ import InvitationsDialog from './InvitationsDialog.vue'
 import { session } from '../lib/session'
 import { stopImpersonation } from '../lib/api'
 import { notify } from '../lib/notify'
-import { groups, loadGroups } from '../lib/coteries'
+import { chargeNonLus, groups, loadGroups, nonLus } from '../lib/coteries'
 import { image } from '../lib/images'
 import { prefs } from '../lib/prefs'
 import { iconeDuJour, nomDuJour, texteDateMh, texteProchainMundidey } from '../lib/calendrier'
@@ -134,12 +134,13 @@ const nav = computed(() => [
   { to: '/carte', title: 'Carte', icon: mdiMapOutline },
   { to: '/bestiaire', title: 'Bestiaire', icon: mdiBookOpenPageVariantOutline },
   { to: '/trollarium', title: 'Trollarium', icon: mdiCardAccountDetailsStarOutline },
+  { to: '/echos', title: 'Échos', icon: mdiBullhornOutline, badge: Object.values(nonLus).reduce((a, b) => a + b, 0) || null },
   { to: '/coteries', title: 'Coteries', icon: mdiAccountGroupOutline, badge: groups.invitations.length || null },
   { to: '/stats', title: 'Stats', icon: mdiChartBar },
   { to: '/profil', title: 'Profil', icon: mdiAccountCircleOutline },
 ])
 
-onMounted(() => loadGroups().catch(() => {}))
+onMounted(() => { loadGroups().catch(() => {}); chargeNonLus().catch(() => {}) })
 
 const leaving = ref(false)
 async function leave () {
@@ -182,8 +183,10 @@ async function leave () {
   border-top: thin solid rgba(var(--v-border-color), var(--v-border-opacity));
   padding-bottom: env(safe-area-inset-bottom);
 }
-/* Les six entrées doivent tenir dans 360 px */
-.shell-bottom :deep(.v-btn) { min-width: 0 !important; padding: 0 2px; }
+/* Plus d'entrées que de place : la barre défile de gauche à droite */
+.shell-bottom :deep(.v-bottom-navigation__content) { overflow-x: auto; justify-content: flex-start; scrollbar-width: none; }
+.shell-bottom :deep(.v-badge__badge) { bottom: calc(100% - 10px) !important; }
+.shell-bottom :deep(.v-btn) { min-width: 68px !important; flex: 1 0 auto; padding: 0 4px; }
 .shell-bottom :deep(.v-btn__content > span) { font-size: 0.68rem; white-space: nowrap; }
 .shell-main { min-height: 100vh; }
 .shell-footer {
