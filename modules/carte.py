@@ -96,34 +96,50 @@ def niveaux():
         "mode() within group (order by btrim(mob_race, E' \\t')) from sciz.event_cdm where mob_nom is not null group by 1, 2"))})
 
 
-def zones_vues(membres, starts):
+def _appels(membres, starts):
+    """{trõll: date de sa dernière vue relevée}, depuis le début de son partage"""
+    return {v: t for v, t in sg.db.session.execute(text(
+        "select user_id, max(time) from sciz.user_mh_call where user_id = any(:m) and nom = 'Vue2' and status = 0 group by 1"), {'m': list(membres)}) if starts.get(v) is None or t >= starts[v]}
+
+
+def _suivants():
+    return _garde('suivants', 600, lambda: {r[0] for r in sg.db.session.execute(text('select distinct mob_id from sciz.being_mob_private where owner_id is not null'))})
+
+
+def _lignes(genre, membres, jours, dates=None):
+    """Positions vues par les membres eux-mêmes (à ces dates seulement) : [(id, observateur, x, y, n, date, vient d'un appel de vue)]"""
+    table, cle = VUS[genre]
+    return sg.db.session.execute(text(
+        "select %s, viewer_id, pos_x, pos_y, pos_n, last_seen_at, last_seen_with = 'SV2' from sciz.%s where viewer_id = any(:m) and last_seen_by = viewer_id "
+        'and last_seen_at > now() - make_interval(days => :j) and pos_x is not null and pos_y is not null and pos_n is not null%s' % (cle, table, '' if dates is None else ' and last_seen_at = any(cast(:d as timestamp[]))')),
+        {'m': list(membres), 'j': jours, **({} if dates is None else {'d': list(dates)})}).fetchall() if membres else []
+
+
+def zones_vues(membres, appels, lignes):
     """[(date, xmin, xmax, ymin, ymax, nmin, nmax)] : la zone de la dernière vraie vue de chaque membre. Déduite de ce qu'elle montre
-    (boîte entourant ses éléments), donc jamais plus grande que la vraie. L'heure vient de l'appel : une fiche recopiée
-    d'un autre membre garde sa mention SV2 avec une autre date, et passerait pour une vue presque vide.
+    (boîte entourant ses éléments, dans `lignes` : {genre: positions}), donc jamais plus grande que la vraie. L'heure vient de l'appel : une fiche
+    recopiée d'un autre membre garde sa mention SV2 avec une autre date, et passerait pour une vue presque vide.
     Les suivants ne comptent pas : leur position peut venir d'un autre membre sans que la date change. Une boîte plus large que la vue du trõll est écartée."""
-    boites = {}
     portee = dict(sg.db.session.execute(text(
         'select troll_id, coalesce(base_vue_max, base_vue_min) + coalesce(bonus_vue_phy, 0) + coalesce(bonus_vue_mag, 0) from sciz.being_troll_private '
         'where troll_id = viewer_id and troll_id = any(:m)'), {'m': list(membres)}).fetchall())
-    suivants = [r[0] for r in sg.db.session.execute(text('select distinct mob_id from sciz.being_mob_private where owner_id is not null'))]   # lus une fois : bien plus rapide qu'une sous-requête
-    for table, _ in VUS.values():
-        sans = 'and p.mob_id <> all(:suivants) ' if table == 'being_mob_private' else ''
-        for v, t, *b in sg.db.session.execute(text(
-                "select a.user_id, a.t, min(p.pos_x), max(p.pos_x), min(p.pos_y), max(p.pos_y), min(p.pos_n), max(p.pos_n) from "
-                "(select user_id, max(time) t from sciz.user_mh_call where user_id = any(:m) and nom = 'Vue2' and status = 0 group by 1) a "
-                "join sciz.%s p on p.viewer_id = a.user_id and p.last_seen_at = a.t and p.last_seen_by = a.user_id and p.last_seen_with = 'SV2' "
-                "where p.pos_x is not null and p.pos_y is not null and p.pos_n is not null %sgroup by 1, 2" % (table, sans)), {'m': list(membres), **({'suivants': suivants} if sans else {})}):
-            if starts.get(v) is None or t >= starts[v]:
-                boites.setdefault((v, t), []).append(b)
-    zones = [(v, t, *(f(b[k] for b in l) for k, f in enumerate((min, max) * 3))) for (v, t), l in boites.items()]
-    return [z[1:] for z in zones if portee.get(z[0]) is not None and max(z[3] - z[2], z[5] - z[4]) <= 2 * (portee[z[0]] + 2)]   # + 2 : un bonus de vue a pu changer
+    boites, suivants = {}, _suivants()
+    for genre, rows in lignes.items():
+        for i, v, x, y, n, t, sv2 in rows:
+            if sv2 and appels.get(v) == t and not (genre == 'monstres' and i in suivants):
+                b = boites.get(v)
+                if b is None:
+                    boites[v] = [x, x, y, y, n, n]
+                else:
+                    b[0], b[1], b[2], b[3], b[4], b[5] = min(b[0], x), max(b[1], x), min(b[2], y), max(b[3], y), min(b[4], n), max(b[5], n)
+    return [(appels[v], *b) for v, b in boites.items() if portee.get(v) is not None and max(b[1] - b[0], b[3] - b[2]) <= 2 * (portee[v] + 2)]   # + 2 : un bonus de vue a pu changer
 
 
 def dernieres(rows, starts, zones):
     """{id: (date, x, y, n, [observateurs possibles, à cette date], fantôme)} : la dernière position vue par un membre.
     Fantôme : une vue plus récente d'un membre couvre cette case sans le montrer (parti, ou caché)."""
     vus = {}
-    for i, v, x, y, n, t in rows:
+    for i, v, x, y, n, t, *_ in rows:
         if starts.get(v) is not None and t < starts[v]:
             continue
         if i not in vus or t > vus[i][0]:
@@ -145,16 +161,9 @@ def _ont_vu(paires):
         'or exists (select 1 from sciz.event e where e.owner_id = p.v and e.time = p.t)'), {'q': list(qui), 't': list(quand)})}
 
 
-def _vus(genre, membres, starts, jours, zones, fantomes=False):
+def _vus(rows, starts, zones, fantomes=False):
     """Dernières positions ; fantomes : aussi ce qui n'est plus visible là où on l'a vu"""
-    table, cle = VUS[genre]
-    if not membres:
-        return {}
-    vus = dernieres(sg.db.session.execute(text(
-        'select %s, viewer_id, pos_x, pos_y, pos_n, last_seen_at from sciz.%s where viewer_id = any(:m) and last_seen_by = viewer_id '
-        'and last_seen_at > now() - make_interval(days => :j) and pos_x is not null and pos_y is not null and pos_n is not null' % (cle, table)),
-        {'m': list(membres), 'j': jours}).fetchall(), starts, zones)
-    return {i: p for i, p in vus.items() if fantomes or not p[5]}
+    return {i: p for i, p in dernieres(rows, starts, zones).items() if fantomes or not p[5]}
 
 
 def _details(sql, ids, **params):
@@ -170,8 +179,9 @@ def carte(coterie, user_id, jours=7):
     min_ = lambda t: max(0, int((now.replace(second=0, microsecond=0) - t.replace(second=0, microsecond=0)).total_seconds() // 60))
     out = {'heure': now.isoformat(timespec='seconds'), 'jours': jours, 'partagent': len(vue)}
 
-    zones = zones_vues(vue, starts)
-    trolls = _vus('trolls', vue, starts, jours, zones, True)
+    lignes = {g: _lignes(g, vue, jours) for g in VUS}
+    zones = zones_vues(vue, _appels(vue, starts), lignes)
+    trolls = _vus(lignes['trolls'], starts, zones, True)
     # Un membre qui partage son profil sans sa vue : sa propre position seulement. Celui qui regarde se voit toujours, lui seul
     for i, t, x, y, n in sg.db.session.execute(text(
             'select troll_id, last_seen_at, pos_x, pos_y, pos_n from sciz.being_troll_private where troll_id = viewer_id and troll_id = any(:m) and pos_x is not null '
@@ -184,7 +194,7 @@ def carte(coterie, user_id, jours=7):
     out['trolls'] = [{'id': i, 'nom': d[i][0] or 'Trõll %s' % i, 'race': d[i][1], 'niv': d[i][2], 'guilde': d[i][3], 'guilde_id': d[i][4], 'membre': i in membres,
                       'x': x, 'y': y, 'n': n, 'vu': min_(t), 'fantome': f} for i, (t, x, y, n, _, f) in trolls.items() if i in d]
 
-    mobs = _vus('monstres', vue, starts, jours, zones, True)
+    mobs = _vus(lignes['monstres'], starts, zones, True)
     d = _details('select b.id, b.nom, m.age, m.tag from sciz.being b join sciz.being_mob m on m.id = b.id where b.id = any(:i) and m.mort is not true', mobs)
     # Niveau de la CdM d'un membre, sinon celui du bestiaire pour ce nom et cet âge ; propriétaire d'un suivant
     cdm = _details('select mob_id, max(niv_min), min(niv_max), max(owner_id) from sciz.being_mob_private where mob_id = any(:i) and viewer_id = any(:m) '
@@ -202,13 +212,13 @@ def carte(coterie, user_id, jours=7):
         out['monstres'].append({'id': i, 'nom': nom, 'age': age, 'tag': tag or None, 'niv': None if lo is None else [lo, hi],
                                 'famille': famille, 'suivant': c[2] is not None or bool(SUIVANT.search(nom or '')), 'x': x, 'y': y, 'n': n, 'vu': min_(t), 'fantome': f})
 
-    tresors = _vus('tresors', vue, starts, jours, zones)
+    tresors = _vus(lignes['tresors'], starts, zones)
     d = _details('select id, type from sciz.tresor where id = any(:i) and destroyed is not true', tresors)
     noms = _details('select tresor_id, max(nom) from sciz.tresor_private where tresor_id = any(:i) and nom is not null and viewer_id = any(:m) group by 1', tresors, m=list(events | vue))
     out['tresors'] = [{'id': i, 'nom': (noms.get(i) or (None,))[0] or d[i][0] or 'Trésor', 'type': d[i][0], 'x': x, 'y': y, 'n': n, 'vu': min_(t)}
                       for i, (t, x, y, n, *_) in tresors.items() if i in d]
 
-    champis = _vus('champignons', vue, starts, jours, zones)
+    champis = _vus(lignes['champignons'], starts, zones)
     d = _details('select id from sciz.champi where id = any(:i) and destroyed is not true', champis)
     out['champignons'] = [{'id': i, 'nom': 'Champignon', 'x': x, 'y': y, 'n': n, 'vu': min_(t)} for i, (t, x, y, n, *_) in champis.items() if i in d]
 
@@ -239,9 +249,10 @@ def _monstres_communs():
     starts = {u: None if sans else debut for u, sans, debut in sg.db.session.execute(text(
         'select p.user_id, bool_or(p.start is null), min(p.start) from sciz.user_partage p join sciz.coterie c on c.id = p.coterie_id where c.grouped and p."sharingView" '
         'and p.pending is not true and (p.start is null or p.start < now()) and (p."end" is null or p."end" > now()) group by 1'))}
-    mobs, now, nivs = _vus('monstres', starts, starts, 30, zones_vues(starts, starts)), datetime.datetime.now(), niveaux()
-    d = _details('select b.id, b.nom, m.age from sciz.being b join sciz.being_mob m on m.id = b.id where b.id = any(:i) and m.mort is not true '
-                 'and not exists (select 1 from sciz.being_mob_private p where p.mob_id = b.id and p.owner_id is not null)', mobs)
+    appels = _appels(starts, starts)
+    lignes = {g: _lignes(g, starts, 30, None if g == 'monstres' else appels.values()) for g in VUS}   # les autres genres ne servent qu'à délimiter les vues
+    mobs, now, nivs = _vus(lignes['monstres'], starts, zones_vues(starts, appels, lignes)), datetime.datetime.now(), niveaux()
+    d = _details('select b.id, b.nom, m.age from sciz.being b join sciz.being_mob m on m.id = b.id where b.id = any(:i) and m.mort is not true', mobs.keys() - _suivants())
     out = []
     for i, (t, x, y, n, *_) in mobs.items():
         if i in d and not SUIVANT.search(d[i][0] or ''):
@@ -253,7 +264,7 @@ def _monstres_communs():
 
 def communautaire(user_id, jours=7):
     """Même forme que carte(), avec les seuls monstres. `moi` est la position de celui qui demande, pour centrer sa carte"""
-    now, monstres = _garde('monstres', 300, _monstres_communs)
+    now, monstres = _garde('monstres', 1800, _monstres_communs)
     moi = sg.db.session.execute(text('select pos_x, pos_y, pos_n from sciz.being_troll_private where troll_id = :u and viewer_id = :u and pos_x is not null and pos_n is not null'), {'u': int(user_id)}).first()
     return {'heure': now.isoformat(timespec='seconds'), 'jours': jours, 'trolls': [], 'tresors': [], 'champignons': [], 'pieges': [], 'diplomatie': [], 'admin': False,
             'monstres': [{**m, 'vu': j * 1440} for j, m in monstres if j < jours], **({'moi': dict(zip('xyn', moi))} if moi else {})}
@@ -261,7 +272,7 @@ def communautaire(user_id, jours=7):
 
 def fiche_communautaire(genre, id_):
     if genre == 'monstres':
-        m = next((m for _, m in _garde('monstres', 300, _monstres_communs)[1] if m['id'] == id_), None)
+        m = next((m for _, m in _garde('monstres', 1800, _monstres_communs)[1] if m['id'] == id_), None)
         if m is None:
             return None
         mob = sg.db.session.get(Mob, id_)
@@ -429,6 +440,11 @@ if __name__ == '__main__':   # python3 -m modules.carte
     rows = [(10, 2, 1, 1, -5, t(8)), (11, 2, 50, 1, -5, t(8)), (12, 3, 0, 0, -5, t(6)), (13, 2, 2, 2, -5, t(13)), (20, 1, 0, 0, -9, t(12)), (10, 4, 2, 2, -5, t(7))]
     r = dernieres(rows, {1: None, 3: t(7)}, [(t(12), 0, 5, 0, 5, -9, -1)])
     assert {i: p[5] for i, p in r.items()} == {10: True, 11: False, 13: False, 20: False} and r[10][1:5] == (1, 1, -5, [2]), r
+    # Zone du trõll 1 : son dernier appel seulement, sans les suivants ; celle du trõll 2 dépasse sa vue, elle est écartée
+    sg.db = type('Db', (), {'session': type('S', (), {'execute': lambda self, *a: type('R', (), {'fetchall': lambda self: [(1, 5), (2, 1)]})()})()})
+    _cache['suivants'] = (time.time() + 60, {30})
+    l = {'monstres': [(10, 1, 0, 0, -5, t(8), True), (11, 1, 4, 3, -7, t(8), True), (30, 1, 90, 0, -5, t(8), True), (12, 1, 70, 0, -5, t(7), True), (13, 1, 60, 0, -5, t(8), False), (14, 2, 0, 0, -5, t(9), True), (15, 2, 9, 0, -5, t(9), True)]}
+    assert zones_vues([1, 2], {1: t(8), 2: t(9)}, l) == [(t(8), 0, 4, 0, 3, -7, -5)], zones_vues([1, 2], {1: t(8), 2: t(9)}, l)
     assert [genre_lieu(n) for n in ('Puits', 'Nid', 'Grande Tanière (9)', 'Geyser du Feu', 'Téléporteur', 'Portail Démoniaque', 'Portail de Téléportation', "Porte d'Outre-Monde")] == ['danger', 'repaire', 'lieu', 'danger', 'transport', 'repaire', 'transport', 'repaire']
     assert [bool(PORTAIL.search(n)) for n in ('Portail de Téléportation', 'Sortie de Portail', 'Portail Démoniaque', 'Téléporteur')] == [True, True, False, False]
     assert SUIVANT.search('Gros Gowap Apprivoisé') and not SUIVANT.search('Gowap Sauvage') and fourchette((3, 3)) == '3' and fourchette((2, None), 'D6') == '2D6 au moins' and fourchette((250, 230)) == '230 à 250'

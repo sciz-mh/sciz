@@ -3,7 +3,7 @@
 
 # IMPORTS
 from classes.tresor_meta import MetaTresor
-from sqlalchemy import event, Column, Integer, String, Boolean, DateTime, ForeignKey, PrimaryKeyConstraint
+from sqlalchemy import event, Column, Integer, String, Boolean, DateTime, ForeignKey, Index, PrimaryKeyConstraint
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
 import modules.globals as sg
@@ -80,7 +80,8 @@ class TresorPrivate(sg.sqlalchemybase):
 
     # SQL Table Mapping
     __tablename__ = 'tresor_private'
-    __table_args__ = (PrimaryKeyConstraint('tresor_id', 'viewer_id'), )
+    # Index : dernières positions vues par un membre (modules/carte.py)
+    __table_args__ = (PrimaryKeyConstraint('tresor_id', 'viewer_id'), Index('tresor_private_viewer_seen_idx', 'viewer_id', 'last_seen_at'))
 
     @hybrid_property
     def tooltip(self):

@@ -2,7 +2,7 @@
 #coding: utf-8
 
 # Imports
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, PrimaryKeyConstraint
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, Index, PrimaryKeyConstraint
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
 import modules.globals as sg
@@ -154,7 +154,8 @@ class MobPrivate(sg.sqlalchemybase):
 
     # SQL Table Mapping
     __tablename__ = 'being_mob_private'
-    __table_args__ = (PrimaryKeyConstraint('mob_id', 'viewer_id'), )
+    # Index : dernières positions vues par un membre (modules/carte.py)
+    __table_args__ = (PrimaryKeyConstraint('mob_id', 'viewer_id'), Index('being_mob_private_viewer_seen_idx', 'viewer_id', 'last_seen_at'))
 
     @hybrid_property
     def tooltip(self):

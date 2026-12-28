@@ -10,6 +10,15 @@ export const session = reactive({
   exp: 0, // ms epoch
 })
 
+// Aperçu d'une fiche dans le jeu, ouvert par l'extension (public/sciz.js) : jeton de lecture après le #, gardé en mémoire
+const recu = new URLSearchParams(window.parent !== window ? location.hash.slice(1) : '')
+const jetonApercu = recu.get('j') || ''
+export const apercu = !!jetonApercu
+// Réglages de la carte intégrée : gardés par l'extension, car le navigateur peut interdire tout stockage à un site dans un autre
+export const reglagesApercu = (() => { try { return JSON.parse(recu.get('r')) || {} } catch { return {} } })()
+export const zonesApercu = recu.get('z')
+if (apercu) history.replaceState(null, '', location.pathname + location.search)
+
 let expiryTimer = null
 
 function readCookie (name) {
@@ -31,7 +40,7 @@ export function decodeJwtPayload (jwt) {
 }
 
 export function loadSession () {
-  const jwt = readCookie(COOKIE)
+  const jwt = jetonApercu || readCookie(COOKIE)
   if (!jwt || jwt.split('.').length < 3) return clearSession(false)
   let data
   try {

@@ -111,6 +111,7 @@
           <v-btn icon size="small" variant="text" aria-label="Actualiser" :loading="chargement" @click="charge"><v-icon :icon="mdiRefresh" /><v-tooltip activator="parent">Actualiser</v-tooltip></v-btn>
           <v-btn icon size="small" variant="text" aria-label="Copier le lien de cette vue" @click="copyText(lien(), commune ? 'Lien copié : tout inscrit à SCIZ peut l\'ouvrir' : 'Lien copié : seuls les membres de la coterie peuvent l\'ouvrir')"><v-icon :icon="mdiLinkVariant" /><v-tooltip activator="parent">Copier le lien de cette vue</v-tooltip></v-btn>
           <v-btn icon size="small" variant="text" aria-label="Copier l'image de la carte" @click="copieImage"><v-icon :icon="mdiImageOutline" /><v-tooltip activator="parent">Copier l'image</v-tooltip></v-btn>
+          <v-btn v-if="zones.length" icon size="small" variant="text" aria-label="Effacer les annotations" @click="effaceOuvert = true"><v-icon :icon="mdiEraser" /><v-tooltip activator="parent">Effacer les annotations</v-tooltip></v-btn>
         </div>
         <div ref="toile" class="toile">
           <CarteCanvas ref="canvas" v-model:vue="vue" v-model:zones="zones" :cases="cases" :trous="cats.includes('danger') ? trous : VIDE" :moi="donnees?.moi || null" :heure="(!commune && donnees?.heure) || null" :marques="marques" :trajet="trajet" :choix="choix" :liens="liensChoix" class="fill-height" @choisir="choisir" @double="doubleClic" />
@@ -143,9 +144,14 @@
         <v-card-actions><v-spacer /><v-btn variant="text" :prepend-icon="mdiContentCopy" @click="copieListe">Copier la liste</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
+    <ConfirmDialog v-model="effaceOuvert" title="Effacer les annotations ?" :text="zones.length > 1 ? `Les ${zones.length} zones et flèches de la carte seront effacées.` : 'La zone ou la flèche de la carte sera effacée.'" confirm="Effacer" @confirm="zones = []; effaceOuvert = false" />
     <DiplomatieDialog v-if="donnees && coterieId > 0" v-model="diploOuverte" :coterie-id="coterieId" :lignes="donnees.diplomatie" :admin="donnees.admin" :depart="diploDepart" @change="(l) => { donnees = { ...donnees, diplomatie: l } }" />
   </div>
 </template>
+
+<script>
+const dernieres = new Map()   // dernière carte lue, gardée quand on quitte la page ('trõll/coterie/jours' vers la réponse)
+</script>
 
 <script setup>
 // Carte 2D de la coterie. La position, le zoom, la profondeur et la recherche sont dans l'adresse : le lien se partage.
@@ -153,18 +159,20 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 import { VBottomSheet } from 'vuetify/components'
-import { mdiContentCopy, mdiCheckboxBlankOutline, mdiCheckboxMarked, mdiClose, mdiCrosshairsGps, mdiGhost, mdiImageOutline, mdiLinkVariant, mdiLock, mdiMapMarkerOffOutline, mdiRefresh, mdiTune } from '@mdi/js'
+import { mdiContentCopy, mdiCheckboxBlankOutline, mdiCheckboxMarked, mdiClose, mdiCrosshairsGps, mdiEraser, mdiGhost, mdiImageOutline, mdiLinkVariant, mdiLock, mdiMapMarkerOffOutline, mdiRefresh, mdiTune } from '@mdi/js'
 import CarteCanvas from '../components/CarteCanvas.vue'
 import CarteCase from '../components/CarteCase.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import DiplomatieDialog from '../components/DiplomatieDialog.vue'
 import CoterieSelect from '../components/CoterieSelect.vue'
 import TrajetPanel from '../components/TrajetPanel.vue'
 import { getCarte, getCarteLieux } from '../lib/api'
+import { depuisLien, versLien } from '../lib/zones'
 import { CAT, CATEGORIES, COMMUNES, COULEUR_COTERIE, N_MIN, STATUTS, appliqueStatuts, VUE_DEPART, VUE_MAX, vuParLe, chercheDans, cle, couleurDe, diplomate, elementsCoterie, elementsLieux, filtre, lieuCommun, parCase, plat, trousDe } from '../lib/carte'
 import { COMMUNE, allMemberCoteries, loadGroups } from '../lib/coteries'
 import { copyText, notify } from '../lib/notify'
 import { prefs, read } from '../lib/prefs'
-import { session } from '../lib/session'
+import { apercu, reglagesApercu, session, zonesApercu } from '../lib/session'
 import { terrain } from '../lib/trajet'
 
 const VIDE = new Map()
@@ -241,19 +249,26 @@ const erreur = ref('')
 const chargement = ref(false)
 let tour = 0
 let centrer = q.x === undefined && q.y === undefined // sans position dans l'adresse : sur son trõll, sinon 0 / 0
+function applique (d) {
+  appliqueStatuts(d.statuts)
+  donnees.value = d
+  elements.value = elementsCoterie(d)
+  if (centrer && d.moi && !vue.value.x && !vue.value.y) surMoi()
+  centrer = false
+}
 async function charge () {
   if (coterieId.value === null) return
   const moi = ++tour
+  const cle = [session.user?.id, coterieId.value, jours.value].join('/')
+  const garde = dernieres.get(cle)
+  if (garde && !donnees.value) applique(garde)   // de retour sur la page : la dernière carte tout de suite, la nouvelle dès qu'elle arrive
   chargement.value = true
   erreur.value = ''
   try {
     const d = await getCarte(coterieId.value, jours.value)
     if (moi !== tour) return
-    appliqueStatuts(d.statuts)
-    donnees.value = d
-    elements.value = elementsCoterie(d)
-    if (centrer && d.moi && !vue.value.x && !vue.value.y) surMoi()
-    centrer = false
+    dernieres.clear(); dernieres.set(cle, d)
+    applique(d)
   } catch (e) {
     if (moi !== tour) return
     erreur.value = e.status === 401 ? 'Cette carte est réservée aux membres de la coterie.' : e.message
@@ -388,8 +403,19 @@ function ouvreDiplo (depart) { diploDepart.value = depart; diploOuverte.value = 
 
 // --- Trajet ---
 const trajetDe = ref(q.de || '')
-// Zones et flèches (clic droit, ou Shift + glisser sur la carte) : venues d'un lien partagé, sinon aucune
-const zones = ref((() => { try { return JSON.parse(q.zn || '[]').filter((z) => z.length >= 5 && z.slice(0, 4).every(Number.isInteger)).map(([x0, y0, x1, y1, texte, couleur, fleche]) => ({ x0, y0, x1, y1, texte: String(texte || '').slice(0, 200), ...(/^#[0-9a-f]{6}$/i.test(couleur) ? { couleur } : {}), ...(fleche ? { fleche: true } : {}) })) } catch { return [] } })())
+// Zones et flèches (clic droit sur la carte) : gardées sur ce navigateur, celles d'un lien partagé s'y ajoutent
+const zones = ref(depuisLien(apercu ? zonesApercu : JSON.stringify(read(CLE + '.zones', []))))
+const effaceOuvert = ref(false)
+function gardeZones () {
+  const z = versLien(zones.value)
+  if (apercu) window.parent.postMessage({ sciz_zones: z }, '*')
+  else localStorage.setItem(CLE + '.zones', z)
+}
+watch(zones, gardeZones)
+if (q.zn) {
+  const connues = new Set(zones.value.map((z) => versLien([z])))
+  zones.value = [...zones.value, ...depuisLien(q.zn).filter((z) => !connues.has(versLien([z])))]
+}
 const trajetVers = ref(q.vers || '')
 const trajet = shallowRef(null)
 const blocTrajet = ref(null)
@@ -570,14 +596,14 @@ function adresse () {
   if (nivMax.value !== '' && nivMax.value !== null) o.niv1 = nivMax.value
   return { path: route.path, query: o }
 }
-// Les zones ne vont pas dans l'adresse affichée (un rechargement les efface), seulement dans le lien copié
-const lien = () => { const a = adresse(); if (zones.value.length) a.query.zn = JSON.stringify(zones.value.map((z) => [z.x0, z.y0, z.x1, z.y1, z.texte, ...(z.couleur || z.fleche ? [z.couleur || ''] : []), ...(z.fleche ? [1] : [])])); return location.origin + router.resolve(a).href }
+// Les zones ne vont pas dans l'adresse affichée, seulement dans le lien copié
+const lien = () => { const a = adresse(); if (zones.value.length) a.query.zn = versLien(zones.value); return location.origin + router.resolve(a).href }
 let attente = null
 watch([vue, n, liste, figees, jours, nivMin, nivMax, familles, cats, trajetOpts, trajetDe, trajetVers], () => {
   clearTimeout(attente)
   attente = setTimeout(() => router.replace(adresse()), 400)
 }, { deep: true })
-if (q.zn) router.replace(adresse()) // zones d'un lien partagé : affichées, mais retirées de l'adresse (un rechargement les efface)
+if (q.zn) router.replace(adresse()) // zones d'un lien partagé : reprises plus haut, retirées de l'adresse
 onBeforeRouteLeave(() => clearTimeout(attente)) // sinon la mise à jour de l'adresse annulerait le départ vers une autre page
 onBeforeUnmount(() => { clearTimeout(attente); clearTimeout(saisieEnCours); tour++ })
 </script>
