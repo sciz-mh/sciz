@@ -29,7 +29,7 @@ def extension(coterie, id_):
     return troll_embed(texte, None, None, capas, sources, troll_lookup.statut_troll(coterie, id_)).to_dict() if texte else None
 
 def bestiaire(nom, age):
-    """La fiche de /sciz bestiaire (dict), ou None sans CdM ; gardée une heure : une espèce courante prend plusieurs secondes"""
+    """La fiche de /sciz bestiaire (dict), ou None sans CdM ; gardée une heure"""
     texte = carte._garde(('bestiaire', nom, age), 3600, lambda: sg.req.bestiaire(nom, age))
     return None if 'Basé sur 0 CDM' in texte else bestiaire_embed(texte).to_dict()
 

@@ -367,9 +367,9 @@ class Requester:
     def bestiaire_mob(self, name, age):
         """(MobPrivate consolidé, nombre de CdM, nombre de monstres) pour ce nom et cet âge"""
         # Get all the related CdM
-        res = sg.db.session.query(cdmEvent) \
-            .filter(cdmEvent.mob_nom == name, cdmEvent.mob_age == age) \
-            .order_by(cdmEvent.time.desc()).all()
+        # La table des CdM seule : lire aussi les événements (13 Go, avec leur mail) prenait jusqu'à une minute
+        cdm = cdmEvent.__table__
+        res = sg.db.session.query(cdm).filter(cdm.c.mob_nom == name, cdm.c.mob_age == age).order_by(cdm.c.id.desc()).all()
         unique = set()
         # Create a mob private
         pm = MobPrivate()
