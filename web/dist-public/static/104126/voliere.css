@@ -1,0 +1,196 @@
+/* SCIZ | profil de trõll MountyHall : la volière de nuit
+   Pour toute la maisonnée : tout est dans ce fichier, rien n'est lié à un trõll.
+   Changer l'ambiance : les six couleurs ci-dessous. */
+:is(#PJView, body) {
+  --nuit: #1a1014; --cuir: #2a1a1f; --cuir-clair: #3a242b;
+  --sang: #a8323f; --or: #e3b765; --os: #efe4cd;
+  --encre: #33211c; --carte: rgba(18, 10, 13, .5); --filet: rgba(227, 183, 101, .28);
+  --titres: "Palatino Linotype", Palatino, "Book Antiqua", "URW Palladio L", Georgia, serif;
+  margin: 0; min-height: 100vh; color: var(--os);
+  font: 14px/1.5 var(--titres);
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 160' width='1600' height='160'%3E%3Cpath fill='%232b1c22' d='M0 0L0 12L30 88L47 11L72 90L94 11L119 58L141 7L162 127L188 14L214 48L235 16L265 42L282 12L301 111L329 11L347 39L376 8L393 59L424 10L452 90L471 12L494 96L518 11L538 112L565 16L593 150L612 9L631 117L659 7L686 70L706 14L728 83L753 14L769 145L800 15L823 61L847 10L865 148L894 14L914 108L941 9L971 47L988 7L1008 123L1035 7L1063 49L1082 12L1105 57L1129 13L1148 59L1176 7L1199 110L1224 9L1254 61L1271 9L1300 128L1318 10L1346 61L1365 7L1395 110L1412 9L1439 61L1459 9L1476 75L1506 12L1526 48L1553 10L1576 105L1600 10V0z'/%3E%3Cpath fill='%23150c10' d='M0 0L0 11L35 102L67 8L93 94L133 14L162 98L200 13L242 41L267 16L308 42L333 10L359 74L400 16L428 29L467 9L506 82L533 9L560 73L600 7L628 83L667 15L702 70L733 15L761 48L800 9L832 28L867 8L897 31L933 7L964 71L1000 16L1036 96L1067 12L1093 81L1133 6L1175 29L1200 16L1224 81L1267 11L1305 76L1333 16L1358 51L1400 13L1441 69L1467 13L1506 84L1533 10L1570 98L1600 10V0z'/%3E%3C/svg%3E") top center repeat-x,
+    radial-gradient(ellipse 900px 520px at 50% 60px, rgba(168, 50, 63, .38), transparent 70%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 460' width='640' height='460'%3E%3Cg fill='%237d3540'%3E%3Cpath transform='translate(60 70) scale(1.5) rotate(-12 12 12)' opacity='0.5' d='M0.75,8C0.75,8 5,7 8,9C8,9 8.5,12.75 10.5,12.75V11C10.5,11 11,12 12,12C13,12 13.5,11 13.5,11V12.75C15.5,12.75 16,9 16,9C19,7 23.25,8 23.25,8C21.25,9 21,12.5 21,12.5C17,12.5 17,15.75 17,15.75C12,14.75 12,18.5 12,18.5C12,18.5 12,14.75 7,15.75C7,15.75 7,12.5 3,12.5C3,12.5 2.75,9 0.75,8Z'/%3E%3Cpath transform='translate(250 190) scale(1) rotate(14 12 12)' opacity='0.32' d='M0.75,8C0.75,8 5,7 8,9C8,9 8.5,12.75 10.5,12.75V11C10.5,11 11,12 12,12C13,12 13.5,11 13.5,11V12.75C15.5,12.75 16,9 16,9C19,7 23.25,8 23.25,8C21.25,9 21,12.5 21,12.5C17,12.5 17,15.75 17,15.75C12,14.75 12,18.5 12,18.5C12,18.5 12,14.75 7,15.75C7,15.75 7,12.5 3,12.5C3,12.5 2.75,9 0.75,8Z'/%3E%3Cpath transform='translate(420 60) scale(2.2) rotate(8 12 12)' opacity='0.42' d='M0.75,8C0.75,8 5,7 8,9C8,9 8.5,12.75 10.5,12.75V11C10.5,11 11,12 12,12C13,12 13.5,11 13.5,11V12.75C15.5,12.75 16,9 16,9C19,7 23.25,8 23.25,8C21.25,9 21,12.5 21,12.5C17,12.5 17,15.75 17,15.75C12,14.75 12,18.5 12,18.5C12,18.5 12,14.75 7,15.75C7,15.75 7,12.5 3,12.5C3,12.5 2.75,9 0.75,8Z'/%3E%3Cpath transform='translate(560 260) scale(1.2) rotate(-18 12 12)' opacity='0.3' d='M0.75,8C0.75,8 5,7 8,9C8,9 8.5,12.75 10.5,12.75V11C10.5,11 11,12 12,12C13,12 13.5,11 13.5,11V12.75C15.5,12.75 16,9 16,9C19,7 23.25,8 23.25,8C21.25,9 21,12.5 21,12.5C17,12.5 17,15.75 17,15.75C12,14.75 12,18.5 12,18.5C12,18.5 12,14.75 7,15.75C7,15.75 7,12.5 3,12.5C3,12.5 2.75,9 0.75,8Z'/%3E%3Cpath transform='translate(140 330) scale(2) rotate(10 12 12)' opacity='0.36' d='M0.75,8C0.75,8 5,7 8,9C8,9 8.5,12.75 10.5,12.75V11C10.5,11 11,12 12,12C13,12 13.5,11 13.5,11V12.75C15.5,12.75 16,9 16,9C19,7 23.25,8 23.25,8C21.25,9 21,12.5 21,12.5C17,12.5 17,15.75 17,15.75C12,14.75 12,18.5 12,18.5C12,18.5 12,14.75 7,15.75C7,15.75 7,12.5 3,12.5C3,12.5 2.75,9 0.75,8Z'/%3E%3Cpath transform='translate(380 400) scale(0.9) rotate(-8 12 12)' opacity='0.28' d='M0.75,8C0.75,8 5,7 8,9C8,9 8.5,12.75 10.5,12.75V11C10.5,11 11,12 12,12C13,12 13.5,11 13.5,11V12.75C15.5,12.75 16,9 16,9C19,7 23.25,8 23.25,8C21.25,9 21,12.5 21,12.5C17,12.5 17,15.75 17,15.75C12,14.75 12,18.5 12,18.5C12,18.5 12,14.75 7,15.75C7,15.75 7,12.5 3,12.5C3,12.5 2.75,9 0.75,8Z'/%3E%3C/g%3E%3C/svg%3E") top center,
+    linear-gradient(#24151b, var(--nuit) 700px);
+  background-color: var(--nuit);
+  scrollbar-color: var(--sang) var(--nuit);
+}
+:is(#PJView, body) .view { box-sizing: border-box; max-width: 1080px; margin: 0 auto; padding: 20px 16px 48px; background: none !important; color: var(--os); font-size: 14px; line-height: 1.5; }
+:is(#PJView, body) td, :is(#PJView, body) th { font: inherit; color: inherit; border: 0; }
+:is(#PJView, body) a { color: var(--or); text-decoration: none; }
+:is(#PJView, body) a:hover { color: #fff3d6; text-decoration: underline; }
+:is(#PJView, body) a:focus-visible, :is(#PJView, body) button:focus-visible, :is(#PJView, body) input:focus-visible { outline: 2px solid var(--or); outline-offset: 2px; }
+
+/* Le nom, sous la chauve-souris et ses échos */
+:is(#PJView, body) h1.entete {
+  position: relative; margin: 0 auto 22px; padding: 176px 10px 0; border: 0; background: none;
+  font: 700 46px/1.1 var(--titres); letter-spacing: .02em; color: var(--os);
+  text-shadow: 0 2px 0 #000, 0 0 28px rgba(227, 183, 101, .45); overflow-wrap: anywhere;
+}
+:is(#PJView, body) h1.entete::before {
+  content: ""; position: absolute; top: 52px; left: 50%; width: 213px; height: 116px; margin-left: -106px;
+  background: url(https://www.sciz.fr/static/sciz-logo-quarter.png) center / 232px auto no-repeat;
+  filter: drop-shadow(0 0 2px var(--os)) drop-shadow(0 8px 14px rgba(0, 0, 0, .6));
+  animation: sciz-plane 6s ease-in-out infinite;
+}
+:is(#PJView, body) h1.entete::after {
+  content: ""; position: absolute; top: 0; left: 50%; width: 220px; height: 220px; margin-left: -110px; border-radius: 50%; pointer-events: none;
+  background: repeating-radial-gradient(circle, transparent 0 25px, rgba(227, 183, 101, .5) 26px 27px, transparent 28px 36px);
+  -webkit-mask: radial-gradient(circle, transparent 30%, #000 45%, transparent 70%); mask: radial-gradient(circle, transparent 30%, #000 45%, transparent 70%);
+  animation: sciz-echo 4s ease-out infinite;
+}
+@keyframes sciz-plane { 50% { transform: translateY(-7px) rotate(-2deg); } }
+@keyframes sciz-echo { from { transform: scale(.55); opacity: 0; } 35% { opacity: 1; } to { transform: scale(1.25); opacity: 0; } }
+
+/* La barre des pages */
+:is(#PJView, body) form .mh_tdborder { width: 100%; border-collapse: collapse; background: rgba(20, 11, 14, .78); border: 1px solid var(--filet); border-radius: 12px; overflow: hidden; }
+:is(#PJView, body) form tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 10px; background: none; }
+:is(#PJView, body) form th { width: auto !important; padding: 0; background: none; font-size: 13px; }
+:is(#PJView, body) form th:first-child { flex: 1 1 520px; display: flex; flex-wrap: wrap; font-size: 0; }
+:is(#PJView, body) form th a { padding: 7px 11px; border-radius: 8px; font-size: 14px; font-weight: 600; }
+:is(#PJView, body) form th a:hover { background: var(--sang); color: #fff; text-decoration: none; }
+#PJView form a:first-child, #PJView_Events form a[href*="_Events"], #PJView_Chasse form a[href*="_Chasse"], #PJView_Achievements form a[href*="_Achievements"],
+#trolligion form a[href*="_Trolligion"], #PJView_Classements form a[href*="_Classements"], #maisonnee form a[href*="_Maison"] { background: rgba(168, 50, 63, .55); color: #fff; }
+:is(#PJView, body) input[type=text] { width: 84px; padding: 5px 8px; border: 1px solid var(--filet); border-radius: 7px; background: #120a0d; color: var(--os); font: inherit; }
+:is(#PJView, body) button, :is(#PJView, body) input.btn { margin: 0; padding: 6px 13px; border: 0; border-radius: 7px; background: var(--sang); color: #fff; font: 600 13px var(--titres); }
+:is(#PJView, body) button:hover, :is(#PJView, body) input.btn:hover { background: #c33e4c; }
+:is(#PJView, body) h2, :is(#PJView, body) h3 { margin: 30px 0 12px; font: italic 600 21px var(--titres); color: var(--or); }
+
+/* La fiche : rubriques à gauche, blason à droite */
+#PJView h3 + .mh_tdborder { display: block; background: none; border: 0; }
+#PJView h3 + .mh_tdborder > tbody {
+  display: grid; grid-template-columns: 214px minmax(0, 1fr) 316px; align-items: stretch;
+  background: linear-gradient(160deg, var(--cuir-clair), var(--cuir) 40%); border: 1px solid var(--filet); border-radius: 16px; overflow: hidden;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 240, 210, .12);
+}
+#PJView h3 + .mh_tdborder tr { display: contents; }
+#PJView h3 + .mh_tdborder td { width: auto !important; padding: 9px 16px; background: none; border: 0; border-bottom: 1px solid rgba(227, 183, 101, .13); vertical-align: middle; }
+#PJView td.mh_tdtitre, #PJView tr.mh_tdtitre > td:only-child { color: var(--or); font-size: 13px; letter-spacing: .03em; }
+#PJView h3 + .mh_tdborder td:first-child { grid-column: 1; }
+#PJView h3 + .mh_tdborder td:nth-child(2) { grid-column: 2; }
+#PJView h3 + .mh_tdborder td[colspan="2"]:only-child { grid-column: 1 / 3; }
+#PJView h3 + .mh_tdborder td.mh_tdtitre + td[colspan="2"] { grid-column: 2 / -1; }
+#PJView h3 + .mh_tdborder td[colspan="3"] { grid-column: 1 / -1; }
+#PJView tr.mh_tdtitre > td[colspan="2"]:only-child { padding-bottom: 2px; border-bottom: 0; }
+
+/* Blason */
+#PJView h3 + .mh_tdborder td[rowspan] { grid-column: 3; grid-row: 1 / span 8; display: grid; place-items: start center; padding: 22px 18px; border: 0; }
+#PJView td[rowspan] img {
+  box-sizing: border-box; width: 272px !important; height: 272px; padding: 26px; object-fit: contain; border-radius: 50%; border: 3px solid var(--or);
+  background: radial-gradient(circle, #f5ecd7 35%, #d3bd93); box-shadow: 0 0 0 7px var(--cuir), 0 0 0 9px var(--sang), 0 0 46px rgba(227, 183, 101, .3);
+}
+
+/* Réincarnations, palmarès, distinctions, maladies : des étiquettes */
+#PJView td > li { display: inline-block; margin: 3px 5px 3px 0; padding: 3px 11px; border-radius: 99px; background: rgba(168, 50, 63, .3); border: 1px solid rgba(214, 92, 106, .5); font-size: 13px; list-style: none; }
+#PJView td hr { height: 0; margin: 7px 0; border: 0; border-top: 1px solid var(--filet); }
+
+/* Les nombres : repérés depuis la fin du tableau, qui est la même pour tous */
+#PJView tr:nth-last-child(n+3):nth-last-child(-n+11) > td.mh_tdtitre::before {
+  content: ""; display: inline-block; width: 28px; height: 28px; margin: -4px 10px -4px 0; vertical-align: middle; background: var(--i) center / contain no-repeat;
+}
+#PJView tr:nth-last-child(11) { --i: url(https://www.sciz.fr/static/troll-map-icon.svg); }
+#PJView tr:nth-last-child(10) { --i: url(https://www.sciz.fr/static/dla.svg); }
+#PJView tr:nth-last-child(9) { --i: url(https://www.sciz.fr/static/medal.svg); }
+#PJView tr:nth-last-child(8) { --i: url(https://www.sciz.fr/static/shield.svg); }
+#PJView tr:nth-last-child(7) { --i: url(https://www.sciz.fr/static/104126/icons/mouche.svg); }
+#PJView tr:nth-last-child(6) { --i: url(https://www.sciz.fr/static/fight-icon.svg); }
+#PJView tr:nth-last-child(5) { --i: url(https://www.sciz.fr/static/tombe.svg); }
+#PJView tr:nth-last-child(4) { --i: url(https://www.sciz.fr/static/armor.svg); }
+#PJView tr:nth-last-child(3) { --i: url(https://www.sciz.fr/static/treasure-map-icon.svg); }
+#PJView tr:is(:nth-last-child(9), :nth-last-child(7), :nth-last-child(6), :nth-last-child(5)) > td.mh_tdtitre + td { font-size: 23px; line-height: 1.1; font-weight: 700; color: #fff6e2; font-variant-numeric: lining-nums; }
+
+/* Équipement : une carte par objet */
+#PJView ul.bullet-green { display: inline-block; margin: 4px 6px 4px 0; padding: 0; list-style: none; vertical-align: top; }
+#PJView ul.bullet-green li { list-style: none; }
+#PJView ul.bullet-green a { display: block; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--filet); border-left: 3px solid var(--sang); background: rgba(18, 10, 13, .5); color: var(--os); font-weight: 600; }
+#PJView ul.bullet-green a:hover { background: var(--sang); color: #fff; text-decoration: none; }
+#PJView ul.bullet-green .magie { color: var(--or); font-weight: 600; }
+#PJView ul.bullet-green a:hover .magie { color: #ffe7b5; }
+
+/* La bulle de Mountyzilla (caractéristiques d'un équipement au survol), posée directement dans la page */
+:is(#PJView, body) #infosVue {
+  background: #fff8e6 !important; color: #2a1814 !important; font: 600 14px/1.5 var(--titres) !important; border: 2px solid #a8323f !important; border-radius: 8px !important; padding: 8px 12px !important; box-shadow: 0 8px 24px rgba(0, 0, 0, .55) !important;
+}
+
+/* Description : une page de parchemin, claire pour respecter les couleurs choisies par chacun */
+#PJView h3 + .mh_tdborder td.mh_tdtitre[colspan="3"] { padding: 18px 16px 14px; border: 0; font-size: 12px; font-style: italic; color: #cdb98f; }
+#PJView td.mh_tdtitre[colspan="3"] b { font: 700 22px var(--titres); color: var(--or); }
+#PJView h3 + .mh_tdborder tr:last-child > td[colspan="3"] {
+  margin: 0 18px 20px; padding: 34px clamp(16px, 5vw, 56px); border: 1px solid #b89a63; border-radius: 6px; color: var(--encre); font-size: 15px; line-height: 1.6; overflow-wrap: anywhere;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(120, 72, 30, .28)), #e9e2cf url('data:image/webp;base64,UklGRmIDAABXRUJQVlA4IFYDAADwFgCdASqAAIAAPlEokkcjoqGjIIgAcAoJaWeYJTkhjtyuJsPCuBa/8ujs/4sK0FuDndrfjsA1u/t/wFpXnVgNMMXu0Rrc1vJO0yOujZ6ElA1zrpC13MZZQ665Xi7ZDQCUfH/hnuoC8buhvvOZKf7kSceiULp1Wmob7EgBoSY3Fu2D83q0dsVZXD3CWPshAfOxoEUSRUgQ6JWxY413j+BHT6Fzpbe8niW9bKYgAEqd77u+HGMvRADRd/5U+Dn5zwAA/vneEj76M6ak3v6qp6/WkI6SoPvwJMnLx9Cm29cDvS0kvIwCc4G6/XPPt7AaFLgd7j0ks9KTFoievkzpn/Fl06Z7cva2I4geGwFycOK+fC5AiycD2bhJt2aaI6QPu8P4+z53Yuc66wWeHXJxIb/GiuDA9642PSWFwoEUt+UfQUu+zK2bwKDEzyfIYzWbhiZ+fPoWA9JfOHIwXXnOapuUPjvzePi82OnazdoXkMW+ecNDF0TKdNM/gMRY+ioYh8TYorxvgttaAcKOVInPUK33McP50QCT+WjO0X4zKuILde14xFbPh3pGL0ZfQ4oPKgFD3sA/0nv8WpM4zSXjq4QksV1TsktTTWHOyK2TYMs7wg24MZ8Z5nRRxi1RRQa7FnJslkbRn8kcCz8cPjgQeO7XIrqkPfDFoFJJ2Yayjsu6P0lQK4s/kiHQnggXKFkxkmYePiYaVMXgXQchOmlVIMIc6AMq2Nl+A6Tdh4LUhuw4EdpTmrYyLKzp6RKz+qKzzVyJ2FKOYU6vREkf3T+rY6zPh1fRNInqVmWe6P433TreNdvvlWnRhnGcxktFCYad2zfn1QYje/CR3z3kqYHlwaE85tFYIunoYTdTpfZb0TgMVBPeXOD2vo9raGrVuDGMg64IgRhk+GbsOgDCQiQR+eq59nAMScdFdYodVFSgmM2fDcyWEypKyHl/0e943xfZJ/AJSdrHHYnC2y8RUh7Lp9Jg/LyEORCjwsUsyfgQ6JOiD/d4i00KpMQKzprgtju4IZA/thFrBWXa494gxFT/QETSvwRFQ/fjZlO+T0sONOKBwCiDBA8uVFIxIy1kM42bg8iKtqEJuHDiNL1FiMJmC0S5w2i1Jxp1YzEvRAUTdGhy5CmhFFAAAA=='); box-shadow: 0 8px 26px rgba(0, 0, 0, .5);
+}
+#PJView tr:last-child > td[colspan="3"] a { color: #8c1f2c; font-weight: 700; }
+#PJView tr:last-child > td[colspan="3"] a:hover { color: #c22a3b; }
+#PJView tr:last-child > td[colspan="3"] img { max-width: 100%; height: auto; vertical-align: middle; }
+#PJView tr:last-child > td[colspan="3"] hr { border-top: 2px solid #a8323f; opacity: .55; }
+#PJView blockquote img[src*="/104126/icons/"] { width: 28px; margin: 0 8px 2px 0; }
+#PJView blockquote { margin: 14px 0; padding: 4px 0 4px 20px; border-left: 3px solid var(--sang); }
+
+
+/* Les autres pages du profil : Événements, Tableau de chasse, Hauts-faits, Trõlligion, Classements, Maisonnée */
+body:not(#PJView) h2, body:not(#PJView) h3 { text-align: center; }
+body:not(#PJView) .view .mh_tdborder:not(form *) { background: linear-gradient(160deg, var(--cuir-clair), var(--cuir) 40%); border: 1px solid var(--filet); border-radius: 14px; border-collapse: separate; border-spacing: 0; padding: 0; overflow: hidden; box-shadow: 0 14px 40px rgba(0, 0, 0, .4); }
+body:not(#PJView) .mh_tdborder:not(form *) :is(tr, thead) { background: none; }
+body:not(#PJView) .mh_tdborder:not(form *) :is(td, th) { padding: 8px 14px; background: none; border: 0; border-bottom: 1px solid var(--filet); color: var(--os); text-align: left; vertical-align: middle; }
+body:not(#PJView) .mh_tdborder:not(form *) tbody > tr:last-child > :is(td, th) { border-bottom: 0; }
+body:not(#PJView) .mh_tdborder:not(form *) tbody > tr:hover > td { background: rgba(227, 183, 101, .07); }
+body:not(#PJView) .mh_tdborder:not(form *) :is(th, .mh_tdtitre) { color: var(--or); font-weight: 700; }
+body:not(#PJView) form :is(h1, h2, h3) { margin: 0; color: inherit; font-size: 17px; }
+body:not(#PJView) form select { padding: 4px 8px; border: 1px solid var(--filet); border-radius: 7px; background: #120a0d; color: #efe4cd; font: inherit; }
+#PJView_Events #events { margin-top: 12px; }
+#PJView_Events #events .controls:empty { display: none; }
+#PJView_Events #events .mh_tdborder td:first-child { white-space: nowrap; font-variant-numeric: tabular-nums; opacity: .8; }
+#PJView_Events #events .mh_tdborder td:nth-child(2) { font-size: 12px; font-weight: 700; color: var(--or); }
+#PJView_Events #events .mh_tdborder tr.MORT td:nth-child(2) { color: #ff8b8f; }
+#PJView_Classements .mh_tdborder:not(form *) { max-width: 620px; margin: 0 auto; }
+#PJView_Classements .mh_tdborder:not(form *) td.mh_tdpage { font-size: 20px; line-height: 1.1; font-weight: 700; text-align: right; font-variant-numeric: lining-nums; }
+#maisonnee .view > br { display: none; }
+#maisonnee .mh_tdborder:not(form *) td img { display: block; width: 92px; height: 92px; padding: 10px; object-fit: contain; border-radius: 50%; border: 2px solid var(--or); background: #f5ecd7; }
+#maisonnee .mh_tdborder:not(form *) td:first-child { width: 124px !important; }
+#trolligion .mh_tdborder:not(form *) th { width: 170px; vertical-align: top; }
+#trolligion .mh_tdborder .trolligion-troll { display: inline-block; box-sizing: border-box; width: 150px; margin: 4px; padding: 10px 6px; border-radius: 10px; border: 1px solid var(--filet); background: var(--carte); color: var(--os); text-align: center; vertical-align: top; }
+#trolligion .trolligion-troll .blason-small { display: block; width: 84px; height: 84px; margin: 0 auto 8px; padding: 6px; box-sizing: border-box; object-fit: contain; border-radius: 10px; background: #f5ecd7; }
+#trolligion .mh_tdborder .trolligion-info { font-size: 12.5px; line-height: 1.35; text-align: center; overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  body:not(#PJView) .mh_tdborder:not(form *) :is(td, th) { padding: 6px 10px; }
+  #trolligion .mh_tdborder:not(form *) th { width: 116px; } #trolligion .mh_tdborder .trolligion-troll { width: 126px; }
+}
+
+/* La fenêtre que le jeu ouvre fait 750 x 550 : tout plus serré, le profil visible d'emblée */
+@media (min-width: 561px) and (max-width: 900px) {
+  :is(#PJView, body) .view { padding: 6px 12px 24px; font-size: 13px; line-height: 1.4; }
+  :is(#PJView, body) h1.entete { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; gap: 4px 20px; min-height: 0; margin: 0 0 10px; padding: 10px 0 6px; font-size: 34px; text-align: left; }
+  :is(#PJView, body) h1.entete::before { position: static; grid-area: 1 / 1; justify-self: center; width: 142px; height: 78px; margin: 0; background-size: 154px auto; }
+  :is(#PJView, body) h1.entete::after { position: static; grid-area: 1 / 1; justify-self: center; width: 130px; height: 130px; margin: -28px 0; }
+  :is(#PJView, body) form tr { flex-wrap: nowrap; padding: 4px 6px; gap: 3px 6px; }
+  :is(#PJView, body) form th { white-space: nowrap; }
+  :is(#PJView, body) form th:first-child { flex: 1 1 auto; }
+  :is(#PJView, body) form th a { padding: 5px 6px; font-size: 12px; }
+  :is(#PJView, body) form th { font-size: 12px; } :is(#PJView, body) input[type=text] { width: 54px; padding: 3px 5px; } :is(#PJView, body) button { padding: 4px 9px; font-size: 12px; }
+  :is(#PJView, body) h3 { margin: 10px 0 8px; font-size: 17px; }
+  #PJView h3 + .mh_tdborder > tbody { grid-template-columns: 178px minmax(0, 1fr) 200px; }
+  #PJView td.mh_tdtitre { letter-spacing: 0; white-space: nowrap; }
+  #PJView td.mh_tdtitre[colspan] { white-space: normal; }
+  #PJView h3 + .mh_tdborder td { padding: 5px 11px; }
+  #PJView h3 + .mh_tdborder td[rowspan] { padding: 14px 10px; }
+  #PJView td[rowspan] img { width: 172px !important; height: 172px; padding: 14px; }
+  #PJView tr:nth-last-child(n+3):nth-last-child(-n+11) > td.mh_tdtitre::before { width: 22px; height: 22px; margin-right: 7px; }
+  #PJView tr:is(:nth-last-child(9), :nth-last-child(7), :nth-last-child(6), :nth-last-child(5)) > td.mh_tdtitre + td { font-size: 18px; }
+  #PJView td > li { padding: 1px 9px; font-size: 12px; }
+  #PJView ul.bullet-green { margin: 2px 4px 2px 0; } #PJView ul.bullet-green a { padding: 3px 9px; }
+  #PJView h3 + .mh_tdborder td.mh_tdtitre[colspan="3"] { padding: 12px 12px 8px; }
+  #PJView h3 + .mh_tdborder tr:last-child > td[colspan="3"] { margin: 0 10px 12px; padding: 20px 26px; font-size: 14px; }
+}
+@media (max-width: 560px) {
+  :is(#PJView, body) h1.entete { padding-top: 150px; font-size: 32px; }
+  :is(#PJView, body) h1.entete::before { top: 32px; }
+  :is(#PJView, body) h1.entete::after { width: 190px; height: 190px; margin-left: -95px; }
+  #PJView h3 + .mh_tdborder > tbody { grid-template-columns: 138px minmax(0, 1fr); }
+  #PJView tr:nth-last-child(n+3):nth-last-child(-n+11) > td.mh_tdtitre::before { display: block; margin: 0 0 3px; }
+  #PJView h3 + .mh_tdborder td[rowspan] { grid-column: 1 / -1; grid-row: 1; }
+  #PJView h3 + .mh_tdborder td[colspan="2"]:only-child { grid-column: 1 / -1; }
+  #PJView h3 + .mh_tdborder td { padding: 8px 11px; overflow-wrap: anywhere; }
+  #PJView h3 + .mh_tdborder tr:last-child > td[colspan="3"] { margin: 0 8px 12px; padding: 20px 14px; }
+}
+@media (prefers-reduced-motion: reduce) { :is(#PJView, body) h1.entete::before, :is(#PJView, body) h1.entete::after { animation: none; } :is(#PJView, body) h1.entete::after { opacity: .6; } }
