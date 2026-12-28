@@ -14,6 +14,7 @@ import modules.troll_lookup as troll_lookup
 import modules.mob_lookup as mob_lookup
 import modules.calendrier as calendrier
 import modules.recap as recap
+import modules.sante as sante
 import modules.alertes as alertes
 import modules.couleurs as couleurs
 from classes.coterie import Coterie
@@ -361,6 +362,45 @@ def last_events_embed(lines, titre='Derniers événements', vide=None):
         size += len(line) + 1
     return discord.Embed(title=titre, description='\n'.join(out) or vide or 'Aucun sur les %d derniers jours.' % LAST_EVENTS_DAYS, colour=COLOR_AUTRE)
 
+class Partage(discord.ui.View):
+    """Bouton « Partager au salon » sous une réponse privée : la republie pour tout le salon, une seule fois."""
+    def __init__(self, messages):
+        super().__init__(timeout=14 * 60)   # Discord ne laisse plus modifier la réponse après 15 min : le bouton est retiré avant
+        self.messages, self.reponse, self.partage = messages, None, False
+
+    @discord.ui.button(label='Partager au salon', style=discord.ButtonStyle.secondary)
+    async def partager(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.partage:   # double clic
+            await interaction.response.defer()
+            return
+        self.partage, button.disabled, button.label = True, True, 'Partagé au salon'
+        await interaction.response.edit_message(view=self)
+        self.stop()
+        auteur = '-# Partagé par ' + discord.utils.escape_markdown(interaction.user.display_name)
+        for i, m in enumerate(self.messages()):
+            await interaction.followup.send(content=auteur if i == 0 else None, allowed_mentions=discord.AllowedMentions.none(), **m)
+
+    async def on_timeout(self):
+        try:
+            await self.reponse.edit(view=None)
+        except discord.HTTPException:   # réponse déjà fermée par l'utilisateur
+            pass
+
+    async def on_error(self, interaction, error, item):
+        log('erreur au partage : ' + repr(error), err=True)
+        try:
+            await interaction.followup.send('Erreur au partage dans le salon.', ephemeral=True)
+        except discord.HTTPException:
+            pass
+
+async def repond(interaction, messages):
+    """Répond en privé à une commande déjà différée ; messages() rend les arguments de chaque message (rappelé au partage :
+    un fichier joint ne s'envoie qu'une fois). Le bouton est sous le dernier et partage le tout."""
+    envois, vue = messages(), Partage(messages)
+    for m in envois[:-1]:
+        await interaction.followup.send(ephemeral=True, **m)
+    vue.reponse = await interaction.followup.send(ephemeral=True, wait=True, view=vue, **envois[-1])
+
 async def send_fiche(interaction, embed, being_id, n):
     """Envoie la fiche, suivie des n derniers événements. Leur échec n'empêche pas la fiche."""
     embeds = [embed]
@@ -370,7 +410,7 @@ async def send_fiche(interaction, embed, being_id, n):
         except Exception:
             log('exception dans les derniers événements de ' + str(being_id), err=True)
             traceback.print_exc()
-    await interaction.followup.send(embeds=embeds)
+    await repond(interaction, lambda: [{'embeds': embeds}])
 
 def db_event_choices(channel_id, text):
     """Propositions pour /sciz event : trõlls et monstres des derniers événements de la coterie, du plus récent au
@@ -437,6 +477,12 @@ def db_coterie_status(channel_id):
     if not coteries:
         return False
     return [(c.nom,) + troll_lookup.coterie_status(c) for c in coteries]
+
+def db_coterie_sante(channel_id):
+    coteries = db_channel_coteries(channel_id)
+    if not coteries:
+        return False
+    return [(c.nom, [dict(m, nom=discord.utils.escape_markdown(m['nom'])) for m in sante.membres(c)], []) for c in coteries]
 
 # DISCORD
 async def resolve_channel(channel_id):
@@ -750,12 +796,13 @@ async def slash_mundidey(interaction: discord.Interaction):
     jour = calendrier.prochain_mundidey(datetime.date.today())[1]
     icone = EMOJIS.get(emoji_name('jour-' + ('cycle' if jour == 0 else 'mundidey') + '.png'), '')
     texte = (icone + ' ' + calendrier.texte_prochain_mundidey(datetime.date.today())).strip()
-    await interaction.response.send_message(embed=discord.Embed(description=texte, colour=COLOR_FICHE))
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    await repond(interaction, lambda: [{'embed': discord.Embed(description=texte, colour=COLOR_FICHE)}])
 
 @sciz_group.command(name='unregister', description='Ne plus recevoir les notifications SCIZ dans ce salon')
 @app_commands.checks.has_permissions(manage_channels=True)
 async def slash_unregister(interaction: discord.Interaction):
-    await interaction.response.defer(thinking=True)
+    await interaction.response.defer(thinking=True)   # réponse publique : le salon doit savoir qu'il ne reçoit plus rien
     await interaction.followup.send(await do_unregister(interaction.channel_id))
 
 def parse_mob(value):
@@ -835,7 +882,7 @@ async def autocomplete_monstre(interaction: discord.Interaction, current: str):
 @app_commands.describe(monstre='Commencez à taper le nom, puis choisissez dans la liste')
 @app_commands.autocomplete(monstre=autocomplete_monstre)
 async def slash_bestiaire(interaction: discord.Interaction, monstre: str):
-    await interaction.response.defer(thinking=True)
+    await interaction.response.defer(ephemeral=True, thinking=True)
     mob = parse_mob(monstre)
     if mob is None:
         # Texte tapé sans choisir dans la liste : on accepte s'il ne désigne qu'un monstre
@@ -857,7 +904,7 @@ async def slash_bestiaire(interaction: discord.Interaction, monstre: str):
     if 'Basé sur 0 CDM' in text:
         await interaction.followup.send('Aucune CdM connue pour ' + monstre + '.', ephemeral=True)
         return
-    await interaction.followup.send(embed=bestiaire_embed(text))
+    await repond(interaction, lambda: [{'embed': bestiaire_embed(text)}])
 
 # Fiche trõll : lignes de la fiche texte SCIZ (gabarit TrollPrivate) rangées par rubrique,
 # compétences et sortilèges lus directement dans les données (troll_lookup)
@@ -1010,7 +1057,7 @@ async def autocomplete_troll(interaction: discord.Interaction, current: str):
                        evenements='Nombre de derniers événements affichés (5 par défaut, 0 pour aucun, 25 au plus)')
 @app_commands.autocomplete(troll=autocomplete_troll)
 async def slash_troll(interaction: discord.Interaction, troll: str, evenements: app_commands.Range[int, 0, 25] = 5):
-    await interaction.response.defer(thinking=True)
+    await interaction.response.defer(ephemeral=True, thinking=True)
     troll = troll.strip()
     if not troll.isdigit():
         # Nom tapé sans choisir dans la liste : accepté s'il ne désigne qu'un trõll
@@ -1057,6 +1104,8 @@ def mob_embed(f):
         embed.set_thumbnail(url=f['blason'])
     if m.race:
         embed.description = m.race
+    if f['proprietaire']:
+        embed.add_field(name='Propriétaire', value=discord.utils.escape_markdown(f['proprietaire']), inline=True)
     if f['blessure'] is not None:
         vie = _range(f['vie']) if f['vie'] else None
         embed.add_field(name='Blessure', value=str(f['blessure']) + '%' + (', vie ' + vie if vie else ''), inline=True)
@@ -1098,7 +1147,7 @@ async def autocomplete_mob(interaction: discord.Interaction, current: str):
                        evenements='Nombre de derniers événements affichés (5 par défaut, 0 pour aucun, 25 au plus)')
 @app_commands.autocomplete(monstre=autocomplete_mob)
 async def slash_monstre(interaction: discord.Interaction, monstre: str, evenements: app_commands.Range[int, 0, 25] = 5):
-    await interaction.response.defer(thinking=True)
+    await interaction.response.defer(ephemeral=True, thinking=True)
     monstre = monstre.strip()
     if not monstre.isdigit():
         rows = await run_db(db_mob_choices, interaction.channel_id, monstre)
@@ -1250,10 +1299,10 @@ def group_embeds(embeds, limit=5800):
         msgs.append(cur)
     return msgs
 
-async def send_etat(interaction, commande, build):
-    await interaction.response.defer(thinking=True)
+async def send_etat(interaction, commande, build, lit=db_coterie_status):
+    await interaction.response.defer(ephemeral=True, thinking=True)
     try:
-        res = await run_db(db_coterie_status, interaction.channel_id)
+        res = await run_db(lit, interaction.channel_id)
     except Exception:
         log('exception dans /sciz ' + commande, err=True)
         traceback.print_exc()
@@ -1264,8 +1313,8 @@ async def send_etat(interaction, commande, build):
         return
     embeds = [e for nom, rows, hidden in res for e in etat_embeds(nom, rows, hidden, build)]
     log('command PROCESSED from discord /sciz ' + commande)
-    for group in group_embeds(embeds):
-        await interaction.followup.send(embeds=group)
+    groupes = group_embeds(embeds)
+    await repond(interaction, lambda: [{'embeds': g} for g in groupes])
 
 @sciz_group.command(name='dla', description='Qui peut jouer : PA jouables et DLA des membres de la coterie')
 async def slash_dla(interaction: discord.Interaction):
@@ -1278,6 +1327,10 @@ async def slash_pv(interaction: discord.Interaction):
 @sciz_group.command(name='status', description='État, concentration, fatigue et malus des membres de la coterie')
 async def slash_status(interaction: discord.Interaction):
     await send_etat(interaction, 'status', status_lines)
+
+@sciz_group.command(name='debug', description='Membres dont les mails, les appels MountyHall ou les partages posent problème')
+async def slash_debug(interaction: discord.Interaction):
+    await send_etat(interaction, 'debug', lambda rows, now: (sante.lignes(rows, now), []) if rows else ([], []), db_coterie_sante)
 
 async def autocomplete_event(interaction: discord.Interaction, current: str):
     try:
@@ -1294,7 +1347,7 @@ async def autocomplete_event(interaction: discord.Interaction, current: str):
                        nombre='Nombre d\'événements (5 par défaut, 15 au plus)')
 @app_commands.autocomplete(qui=autocomplete_event)
 async def slash_event(interaction: discord.Interaction, qui: str, filtre: str = None, nombre: app_commands.Range[int, 1, 15] = 5):
-    await interaction.response.defer(thinking=True)
+    await interaction.response.defer(ephemeral=True, thinking=True)
     qui = qui.strip()
     if not qui.isdigit():
         rows = await run_db(db_event_choices, interaction.channel_id, qui)
@@ -1317,7 +1370,7 @@ async def slash_event(interaction: discord.Interaction, qui: str, filtre: str = 
     titre = 'Derniers événements de %s (%s)' % (nom, qui) + (' : « %s »' % filtre.strip() if filtre and filtre.strip() else '')
     log('command PROCESSED from discord /sciz event ' + qui)
     vide = 'Aucun événement contenant « %s » parmi les derniers de la coterie.' % filtre.strip() if filtre and filtre.strip() else None
-    await interaction.followup.send(embed=last_events_embed(lines, titre[:256], vide))
+    await repond(interaction, lambda: [{'embed': last_events_embed(lines, titre[:256], vide)}])
 
 def _h(t, now=None):
     now = now or datetime.datetime.now()
@@ -1340,7 +1393,7 @@ def recap_embed(r):
             out.append('Bestiaire : ~%s/%s PV (%d monstre%s)' % (rng(lo, hi), rng(m0, m1), n, 's' if n > 1 else ''))
         if e.get('prochaine'):
             p0, p1 = e['prochaine']
-            out.append('DLA %s | Prochaine %s-%s (%s)' % (_h(e['derniere'], now), _h(p0, now), _h(p1, now), rng(*r['tour']) + 'h'))
+            out.append('DLA %s | Prochaine %s-%s (%s)' % ('supposée %s-%s' % tuple(_h(t, now) for t in e['supposee']) if e.get('supposee') else _h(e['derniere'], now), _h(p0, now), _h(p1, now), rng(*r['tour']) + 'h'))
             if e.get('gain') and r['reg']:
                 a, b = e['gain']
                 apres = (e['lo'] + a, min(e['hi'] + b, m[1]) if m else e['hi'] + b)
@@ -1362,7 +1415,7 @@ def recap_embed(r):
 @app_commands.describe(qui='Trõlls et monstres des derniers événements de la coterie, ou tapez un nom ou un numéro')
 @app_commands.autocomplete(qui=autocomplete_event)
 async def slash_recap(interaction: discord.Interaction, qui: str):
-    await interaction.response.defer(thinking=True)
+    await interaction.response.defer(ephemeral=True, thinking=True)
     qui = qui.strip()
     if not qui.isdigit():
         rows = await run_db(db_event_choices, interaction.channel_id, qui)
@@ -1385,7 +1438,8 @@ async def slash_recap(interaction: discord.Interaction, qui: str):
         await interaction.followup.send('Rien de connu par la coterie sur %s ces %d derniers jours.' % (qui, recap.JOURS), ephemeral=True)
         return
     log('command PROCESSED from discord /sciz recap ' + qui)
-    await interaction.followup.send(embed=recap_embed(r))
+    carte = recap_embed(r)
+    await repond(interaction, lambda: [{'embed': carte}])
 
 # Réponse de /sciz ping : en image, car un dessin en texte se replie sur téléphone
 PING_IMAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ping.png')
@@ -1393,7 +1447,8 @@ PING_IMAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ping.png'
 @sciz_group.command(name='ping', description='Vérifier que SCIZ répond')
 async def slash_ping(interaction: discord.Interaction):
     log('command PROCESSED from discord /sciz ping')
-    await interaction.response.send_message(file=discord.File(PING_IMAGE, description='La chauve-souris SCIZ dit pong'), ephemeral=True)
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    await repond(interaction, lambda: [{'file': discord.File(PING_IMAGE, description='La chauve-souris SCIZ dit pong')}])
 
 @sciz_group.error
 async def sciz_group_error(interaction: discord.Interaction, error: app_commands.AppCommandError):

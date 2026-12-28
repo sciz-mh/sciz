@@ -12,7 +12,7 @@ from classes.being_mob import Mob
 from classes.being_mob_private import MobPrivate, aggro_retenue
 from modules.troll_lookup import coterie_sharers
 from sqlalchemy import text as sql_text
-import math, re
+import datetime, math, re
 import modules.globals as sg
 
 RANGES = ('niv', 'pdv', 'att', 'esq', 'deg', 'reg', 'arm', 'arm_phy', 'arm_mag', 'vue', 'mm', 'rm', 'tour')
@@ -116,5 +116,8 @@ def mob_fiche(coterie, mob_id):
     seen = sorted((r for r in rows if r.pos_x is not None and r.last_seen_at and r.last_seen_by in members),
                   key=lambda r: r.last_seen_at, reverse=True)
     f['pos'] = (seen[0].pos_x, seen[0].pos_y, seen[0].pos_n, seen[0].last_seen_at, seen[0].last_seen_by, seen[0].last_seen_with) if seen else None
+    # Propriétaire d'un suivant : le plus récemment connu d'un membre
+    suivi = max((r for r in rows if r.owner is not None), key=lambda r: r.last_seen_at or datetime.datetime.min, default=None)
+    f['proprietaire'] = '%s (%d)' % (suivi.owner.nom, suivi.owner_id) if suivi else None
     f['aggro'] = None if mob.mort else aggro_retenue([r.aggro for r in cdm if r.aggro])
     return f

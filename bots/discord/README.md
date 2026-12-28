@@ -29,11 +29,13 @@ PYTHONPATH=/sciz python3 sciz_bot_discord.py
 Commandes `/` (synchronisées avec Discord au démarrage du bot ; la première fois,
 elles peuvent mettre jusqu'à une heure à apparaître sur tous les serveurs) :
 
+Les réponses ne sont visibles que par l'auteur de la commande. Un bouton « Partager au salon » (14 minutes) les republie pour tous.
+
 - `/sciz register jeton:` : associe au salon le hook Discord dont c'est le jeton
-  (sciz.fr > Coteries > Intégrations). Réponse visible seulement par l'auteur.
+  (sciz.fr > Coteries > Intégrations). Sans bouton de partage ; le salon reçoit une annonce.
   Si la coterie avait déjà un salon, l'ancien est prévenu du changement et de son auteur.
 - `/sciz unregister` : dissocie tous les hooks associés au salon. Réservé aux membres
-  qui ont la permission « Gérer les salons ».
+  qui ont la permission « Gérer les salons ». Réponse visible par tout le salon.
 - `/sciz bestiaire monstre:` : fiche consolidée d'un monstre à partir des CdM partagées, avec
   auto-complétion du nom (« Nom [Âge] »). Fonctionne dans tout salon, sans coterie associée.
 - `/sciz troll troll:` : fiche d'un trõll connu de la coterie du salon (profil, caractéristiques,
@@ -71,12 +73,16 @@ elles peuvent mettre jusqu'à une heure à apparaître sur tous les serveurs) :
     de l'équipement et des BM compensés, caractéristique par caractéristique (RM et MM : BM seuls),
     malus en dés compris ; « → » ceux du prochain tour, s'il en reste et qu'ils changent.
 - `/sciz mob monstre: [evenements:]` : fiche d'un monstre d'après ce que sait la coterie du salon.
+- `/sciz debug` : seulement les soucis des membres (`modules/sante.py`) : pas de mail depuis 2 jours, pas de mot de passe
+  d'application, appels MountyHall refusés, à 0 ou en échec, partage (événements, profil, vue) ou diffusion coupés.
 - `/sciz recap qui:` : PV restants estimés d'un trõll ou d'un monstre (`modules/recap.py`), sur 7 jours d'événements
   de la coterie : frappes et soins des membres, CdM et AA pour recaler (blessure ±5 %), régénération (D3 de la CdM ou
   de l'AA, moins les malus de REG des mails, jamais négative) à chaque activation. Activation : un déplacement vu ou une
   action de la cible sur un membre, au moins une durée de tour minimale après la précédente (12 h pour un trõll hors
   coterie). Seules ces réactivations sont listées, pas les actions de la cible. Trõll membre qui partage son profil :
   sa ligne de `/sciz pv`. Frappes hors coterie inconnues.
+  Si un coup non mortel mène à 0 PV et que le temps écoulé permet une réactivation non vue, elle est ajoutée
+  (« Réactivation supposée »), le moins de fois possible.
 - `/sciz event qui: [filtre:] [nombre:]` : derniers événements d'un trõll ou d'un monstre, vus par
   la coterie du salon (mêmes règles que les notifications, 90 derniers jours). Auto-complétion par
   nom ou numéro, en commençant par les trõlls et monstres des derniers événements de la coterie.
