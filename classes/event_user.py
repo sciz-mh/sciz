@@ -88,6 +88,8 @@ class userEvent(Event):
         elif 'relever' in self.type.lower():
             # « Se Relever » : le trõll n'est plus à terre, et a dépensé des PA
             self.type = 'Relevé'
+            cout = lire(self.mail_body).get('pa_cout')
+            if cout: self.pa = -int(cout)
         elif 'depassée' in self.type.lower():
             self.type = 'DLA dépassée'
         elif 'mortelle' in self.type.lower():

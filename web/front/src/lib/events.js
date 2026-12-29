@@ -187,7 +187,7 @@ const SPECS = {
     facts: [
       ['Départ', pos(e.src_x, e.src_y, e.src_n)],
       ['Arrivée', pos(e.pos_x, e.pos_y, e.pos_n)],
-      ['Désorientation', e.capa_effet ? e.capa_effet + (isNum(e.capa_tour) ? ` (${e.capa_tour} tour${e.capa_tour > 1 ? 's' : ''})` : '') : null],
+      ['Désorientation', e.capa_effet ? e.capa_effet.split('.')[0] + (isNum(e.capa_tour) ? ` (${e.capa_tour} tour${e.capa_tour > 1 ? 's' : ''})` : '') : null],
     ],
   }),
   cp: (e) => ({

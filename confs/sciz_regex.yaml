@@ -174,7 +174,7 @@ moveEvent:
   re_pos: '(nouvelle\s+position\s+a\s+été\s+calculée|avez\s+.t.\s+t.l.port.\s+en)\s*:?\s*X\s*=\s*(?P<pos_x>-?\d+)\s*\|\s*Y\s*=\s*(?P<pos_y>-?\d+)\s*\|\s*N\s*=\s*(?P<pos_n>-?\d+)'
   re_pa: 'Cette\s+action\s+vous\s+a\s+co.t.\s+(?P<pa>\d+)\s+PA'
   re_pa_zero: 'Cette\s+action\s+ne\s+vous\s+a\s+co.t.\s+(?P<pa_zero>aucun)\s+PA'
-  re_desorientation: 'malus\s+suivants\s+pendant\s+(?P<capa_tour>\d+)\s+tours?\s*:\s*(?P<capa_effet>[^\n]+)'
+  re_desorientation: 'malus\s+suivants\s+pendant\s+(?P<capa_tour>\d+)\s+tours?\s*:\s*(?P<capa_effet>[^.\n]+)'
 
 # Regexps for followerEvent
 followerEvent:

@@ -39,6 +39,9 @@ Réécritures:
   - ['[ \t]+,', ',']
   - ['(?m)( : [^()\n]*\b(?:mais vise|ce sera) [^()\n]+?) (\d+)(?=,|\s*\(|$)', '\1 (\2)']   # insulte : numéro du trõll visé, entre parenthèses pour le lien
   - ['(\d)\s+%', '\1%']   # « CONC +4 % » → « CONC +4% »
+  - ['\bCamouflage toujours effectif\b', 'camouflage conservé']
+  - ['\bCamouflage annulé\b', 'camouflage annulé']
+  - ['\s*\bMM [-+]0%(?![\\\w])', '']   # painthure de guerre : effet nul
   # Bonus en % de dés, avec le dé de la caractéristique : « DEG +0\+2 Dé DEG +20% » → « DEG +0\+2 +20%D3 »
   - ['\bDé (ATT|ESQ) ([-+]\d+(?:\\[-+]\d+)?%)', '\1 \2D6']
   - ['\bDé (DEG) ([-+]\d+(?:\\[-+]\d+)?%)', '\1 \2D3']
@@ -46,6 +49,8 @@ Réécritures:
   - [' : VIE (\d+(?:/\d+)?) \(([^()]+)\)', ' : \2 (VIE \1)']   # l''effet d''abord, la vie restante ensuite
   - ['(?m)(\((?!\d+\)|\d+ ;|e\)|projeté\b|suivant de )[^()\n]*)\)\s*\((?!\d+\)|e\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # « (1 PA) (PX +0) » en fin de ligne → « (1 PA PX +0) » (pas les numéros)
   - ['(?m)(\((?!\d+\)|\d+ ;|e\)|projeté\b|suivant de )[^()\n]*)\)\s*\((?!\d+\)|e\))(?=[^()\n]*\)(?:\s*\([^()\n]*\))*\s*$)', '\1 ']   # 2e passe, pour 3 parenthèses ou plus
+  - ['\bPV (\d+) ; (camouflage (?:conservé|annulé))(/\d+T)', 'PV -\1\3 ; \2']   # griffe du sorcier : la durée est celle du venin
+  - ['(\bcamouflage (?:conservé|annulé))\s+(?=[A-Z]{2,}\b)', '\1 ; ']   # « (Camouflage toujours effectif ATT 194 » → « (camouflage conservé ; ATT 194 »
   - ['(?m)^(\S+ \S+ AM .* : PV -\d+) \((VIE \S+ )?(DLA -\d+ min) ?', '\1 \3 (\2']   # Accélération du métabolisme : les deux effets avant les parenthèses
   - ['[ \t]{2,}', ' ']
   - ['\(\s+', '(']
@@ -1320,7 +1325,7 @@ moveEvent:
   Attributs construits:
     Départ: 'depuis {Départ X} {Départ Y} {Départ N}'
     Arrivée: 'vers {Position X} {Position Y} {Position N}'
-    Désorientation: '(désorienté : {Effet} {Durée})'
+    Désorientation: '({Effet} {Durée})'
   Attributs:
     Type de déplacement:
       Préfixe: ''
@@ -1360,7 +1365,7 @@ moveEvent:
       Suffixe: ')'
     Effet:
       Préfixe: ''
-      Attribut: '{o.capa_effet}'
+      Attribut: '{o.effet_texte}'
       Suffixe: ''
     Durée:
       Préfixe: 'pour '
@@ -1374,14 +1379,14 @@ userEvent:
     Caractéristiques: '({PA} {Points de vie} {Fatigue} {Concentration} {Position})'
   Attributs:
     Préposition:
-      Attribut: "{'de' if o.type == 'Concentration' else 'pour'}"
+      Attribut: "{'de' if o.type in ('Concentration', 'Relevé') else 'pour'}"
     Description:
       Préfixe: ': '
       Attribut: '{o.desc_texte}'
       Suffixe: ''
     Type d'événement:
       Préfixe: ''
-      Attribut: '{o.type}'
+      Attribut: "{'Se relever' if o.type == 'Relevé' else o.type}"
       Suffixe: ''
     PA:
       Préfixe: 'PA '

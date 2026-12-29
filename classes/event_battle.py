@@ -9,7 +9,7 @@ from classes.being_troll import Troll
 from classes.being_troll_private import TrollPrivate
 from classes.tresor import Tresor
 from classes.tresor_private import TresorPrivate
-from classes.event import PIEGE, Event, evenements, sortilege_texte, subir_evenements, suivre_course
+from classes.event import camouflage_perdu, evenements, Event, PIEGE, sortilege_texte, subir_evenements, suivre_course
 from classes.lieu_piege import Piege
 from classes.capa_meta import MetaCapa
 from sqlalchemy import event, inspect, and_, Column, Integer, String, Boolean, ForeignKey
@@ -302,8 +302,7 @@ class battleEvent(Event):
             return None
         b = self.mail_body or ''
         dit = next((d % re.sub(r'un\s+autre\s+Tr.ll', 'un autre Trõll', m.group(1)) if '%s' in d else d for rx, d in self.INSULTES for m in [re.search(rx, b)] if m), None)
-        perdu = re.search(r'vous\s+avez\s+perdu\s+votre\s+(camouflage|invisibilit.)', b)
-        return ', '.join(filter(None, (dit, ('camouflage perdu' if perdu.group(1) == 'camouflage' else 'invisibilité perdue') if perdu else None))) or None
+        return ', '.join(filter(None, (dit, camouflage_perdu(b)))) or None
 
     @property
     def aggro(self):
@@ -450,8 +449,10 @@ class battleEvent(Event):
     @property
     def en_tete_caracs(self):
         """Pouvoir déclenché par le monstre en mourant, montré sur la ligne de l'attaque : le nom, et l'effet s'il est chiffré.
-        Événement aléatoire, venu d'un tel pouvoir ou non : son nom."""
-        res = ['%s : %s' % (pouvoir or 'Évènement aléatoire', texte.replace(' : ', ', ', 1)) for pouvoir, _, _, texte in evenements(self.mail_body)]
+        Événement aléatoire, venu d'un tel pouvoir ou non : son nom. Balayage : cible mise à terre, ou qui l'était déjà."""
+        terre = re.search(r'MIS . TERRE|(d.j. . terre)', self.mail_body or '') if 'balayage' in (self.type or '').lower() else None
+        res = [] if terre is None else ['déjà à terre' if terre.group(1) else 'mis à terre']
+        res += ['%s : %s' % (pouvoir or 'Évènement aléatoire', texte.replace(' : ', ', ', 1)) for pouvoir, _, _, texte in evenements(self.mail_body)]
         for e in self.freres[1:]:
             if self._a_la_mort(e):
                 t = e._pouvoir_seul()

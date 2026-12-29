@@ -41,6 +41,12 @@ def evenements(body):
 PIEGE = re.compile(r'avez\s+déclenché\s+un\s+(Piège\s+à\s+[^.\n]+)')
 
 
+def camouflage_perdu(body):
+    """« De plus, vous avez perdu votre camouflage » → « camouflage perdu »"""
+    m = re.search(r'vous\s+avez\s+perdu\s+votre\s+(camouflage|invisibilit.)', body or '')
+    return ('camouflage perdu' if m.group(1) == 'camouflage' else 'invisibilité perdue') if m else None
+
+
 def piege_texte(body):
     """Piège déclenché en entrant dans une Zone Piégée (déplacement, portail) : « Piège à Feu : PV -30 RM +1 »"""
     m = PIEGE.search(body or '')
