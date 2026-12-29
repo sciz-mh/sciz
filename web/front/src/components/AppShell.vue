@@ -18,13 +18,16 @@
         :to="item.to"
         :prepend-icon="item.icon"
         :title="prefs.menuReplie ? undefined : item.title"
-        :aria-label="item.title"
+        :aria-label="item.detail ? item.title + '\n' + item.detail : item.title"
         rounded="lg"
       >
-        <v-tooltip v-if="prefs.menuReplie" activator="parent" location="end">{{ item.title }}<template v-if="item.badge"> ({{ item.badge }})</template></v-tooltip>
+        <v-tooltip v-if="prefs.menuReplie" activator="parent" location="end">{{ item.title }}<template v-if="item.badge && !item.detail"> ({{ item.badge }})</template><div v-if="item.detail" class="detail">{{ item.detail }}</div></v-tooltip>
+        <v-tooltip v-else-if="item.detail" activator="parent" location="end"><div class="detail">{{ item.detail }}</div></v-tooltip>
         <span v-if="prefs.menuReplie && item.badge" class="point" />
-        <template v-if="item.badge && !prefs.menuReplie" #append>
-          <v-badge :content="item.badge" color="primary" inline />
+        <span v-if="prefs.menuReplie && item.ailleurs" class="point ailleurs" />
+        <template v-if="(item.badge || item.ailleurs) && !prefs.menuReplie" #append>
+          <v-badge v-if="item.badge" :content="item.badge" color="primary" inline />
+          <v-badge v-if="item.ailleurs" :content="item.ailleurs" color="info" inline />
         </template>
       </v-list-item>
     </v-list>
@@ -90,11 +93,12 @@
   </v-footer>
 
   <v-bottom-navigation v-if="!desktop" grow color="primary" class="shell-bottom" :elevation="0">
-    <v-btn v-for="item in nav" :key="item.to" :to="item.to" :aria-label="item.title">
-      <v-badge v-if="item.badge" :content="item.badge" color="primary" floating>
-        <v-icon :icon="item.icon" />
+    <v-btn v-for="item in nav" :key="item.to" :to="item.to" :aria-label="item.detail ? item.title + '\n' + item.detail : item.title" :title="item.detail">
+      <v-badge :model-value="!!item.ailleurs" :content="item.ailleurs" color="info" floating location="top start">
+        <v-badge :model-value="!!item.badge" :content="item.badge" color="primary" floating>
+          <v-icon :icon="item.icon" />
+        </v-badge>
       </v-badge>
-      <v-icon v-else :icon="item.icon" />
       <span>{{ item.short || item.title }}</span>
     </v-btn>
   </v-bottom-navigation>
@@ -113,7 +117,7 @@ import InvitationsDialog from './InvitationsDialog.vue'
 import { session } from '../lib/session'
 import { stopImpersonation } from '../lib/api'
 import { notify } from '../lib/notify'
-import { chargeNonLus, groups, loadGroups, nonLus } from '../lib/coteries'
+import { chargeNonLus, coterieEchos, groups, loadGroups, resumeEchos } from '../lib/coteries'
 import { image } from '../lib/images'
 import { prefs } from '../lib/prefs'
 import { iconeDuJour, nomDuJour, texteDateMh, texteProchainMundidey } from '../lib/calendrier'
@@ -129,12 +133,14 @@ const dateMh = texteDateMh()
 const nomJour = nomDuJour()
 const bulleMh = texteProchainMundidey()
 
+// Rouge : dans la coterie choisie sur la page Échos ; bleu : dans une autre
+const echos = computed(() => resumeEchos(coterieEchos.value))
 const nav = computed(() => [
   { to: '/voliere', title: 'Volière', icon: mdiBat },
   { to: '/carte', title: 'Carte', icon: mdiMapOutline },
   { to: '/bestiaire', title: 'Bestiaire', icon: mdiBookOpenPageVariantOutline },
   { to: '/trollarium', title: 'Trollarium', icon: mdiCardAccountDetailsStarOutline },
-  { to: '/echos', title: 'Échos', icon: mdiBullhornOutline, badge: Object.values(nonLus).reduce((a, b) => a + b, 0) || null },
+  { to: '/echos', title: 'Échos', icon: mdiBullhornOutline, badge: echos.value.ici || null, ailleurs: echos.value.ailleurs || null, detail: echos.value.detail || undefined },
   { to: '/coteries', title: 'Coteries', icon: mdiAccountGroupOutline, badge: groups.invitations.length || null },
   { to: '/stats', title: 'Stats', icon: mdiChartBar },
   { to: '/profil', title: 'Profil', icon: mdiAccountCircleOutline },
@@ -171,6 +177,8 @@ async function leave () {
 .bascule { opacity: 0.75; }
 .bascule, .shell-drawer :deep(.v-list--nav .v-list-item) { padding-inline: 12px; }
 .point { position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 99px; background: rgb(var(--v-theme-primary)); }
+.point.ailleurs { right: auto; left: 8px; background: rgb(var(--v-theme-info)); }
+.detail { white-space: pre-line; }
 .replie .brand-logo { width: 40px; margin-inline: -4px; }
 .replie .brand-logo.jour { margin-block: -5px -4.3px; }
 .replie .user-chip { padding-inline: 6px !important; }

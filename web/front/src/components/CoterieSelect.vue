@@ -18,6 +18,7 @@
         <TrollAvatar :src="item.blason_uri" :name="item.nom" :seed="item.id" :size="24" rounded="md" />
         <span class="text-truncate font-weight-medium">{{ item.nom }}</span>
         <span class="coterie-num">{{ item.id > 0 ? 'n° ' + item.id : item.id ? 'Pour tous' : 'Admin' }}</span>
+        <v-badge v-if="echos && resume.ailleurs" :content="resume.ailleurs" color="info" inline :title="'Dans une autre coterie\n' + resume.detail" />
       </div>
     </template>
     <template #item="{ props: itemProps, item }">
@@ -26,7 +27,10 @@
         <template #prepend>
           <TrollAvatar :src="item.blason_uri" :name="item.nom" :seed="item.id" :size="32" rounded="md" class="mr-3" />
         </template>
-        <template v-if="item.id > 0" #append><span class="coterie-num ml-3">n° {{ item.id }}</span></template>
+        <template v-if="item.id > 0" #append>
+          <v-badge v-if="echos && nonLus[item.id]" :content="nonLus[item.id]" :color="item.id === modelValue ? 'primary' : 'info'" inline :title="nbEchos(nonLus[item.id])" />
+          <span class="coterie-num ml-3">n° {{ item.id }}</span>
+        </template>
       </v-list-item>
     </template>
   </v-select>
@@ -35,10 +39,11 @@
 <script setup>
 import { computed } from 'vue'
 import TrollAvatar from './TrollAvatar.vue'
-import { COMMUNE, TOUTES, groups } from '../lib/coteries'
+import { COMMUNE, TOUTES, groups, nbEchos, nonLus, resumeEchos } from '../lib/coteries'
 
-const props = defineProps({ modelValue: { type: Number, default: null }, commune: Boolean, sansAdmin: Boolean, sansPerso: Boolean })
+const props = defineProps({ modelValue: { type: Number, default: null }, commune: Boolean, sansAdmin: Boolean, sansPerso: Boolean, echos: Boolean })
 defineEmits(['update:modelValue'])
+const resume = computed(() => resumeEchos(props.modelValue))
 
 const items = computed(() => {
   const list = []

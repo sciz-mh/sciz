@@ -198,6 +198,24 @@ def non_lus(user_id, coteries):
     return out
 
 
+def titres(user_id, coteries):
+    """{coterie : [{id, titre, neuf}]} des échos que ce trõll reçoit ou peut lire, par priorité, sans charger les textes.
+    neuf : adressé à lui et pas encore lu"""
+    ids = [c.id for c in coteries]
+    if not ids:
+        return {}
+    now = datetime.datetime.now()
+    rows = sg.db.session.query(Echo.id, Echo.coterie_id, Echo.titre, Echo.general, Echo.public, Echo.trolls, Echo.groupes, Echo.expiration, EchoLu.user_id.label('lu')).outerjoin(
+        EchoLu, (EchoLu.echo_id == Echo.id) & (EchoLu.user_id == user_id)).filter(Echo.coterie_id.in_(ids)).order_by(Echo.rang, Echo.id).all()
+    groupes = _groupes(ids) if any(e.groupes for e in rows) else {}
+    out = {i: [] for i in ids}
+    for e in rows:
+        moi = user_id in _destinataires(e, groupes, [user_id])
+        if not _expire(e, now) and (moi or e.public):
+            out[e.coterie_id].append({'id': e.id, 'titre': e.titre, 'neuf': moi and e.lu is None})
+    return out
+
+
 def visibles(coterie, user_ids, admin=False):
     """[(écho, destinataires)] que ces trõlls peuvent lire, par priorité. Un admin voit tout, expirés compris."""
     now = datetime.datetime.now()

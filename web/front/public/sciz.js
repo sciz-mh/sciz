@@ -9,6 +9,12 @@
 // @match       https://games.mountyhall.com/mountyhall/View/MonsterView.php*
 // @match       https://games.mountyhall.com/mountyhall/View/PJView_Events.php*
 // @match       https://games.mountyhall.com/mountyhall/View/TresorHistory.php*
+// @match       https://smartphone.mountyhall.com/mountyhall/MH_Play/Play_vue*
+// @match       https://smartphone.mountyhall.com/mountyhall/MH_Play/Play_evenement.php*
+// @match       https://smartphone.mountyhall.com/mountyhall/MH_Play/Play_news.php*
+// @match       https://smartphone.mountyhall.com/mountyhall/View/MonsterView.php*
+// @match       https://smartphone.mountyhall.com/mountyhall/View/PJView_Events.php*
+// @match       https://smartphone.mountyhall.com/mountyhall/View/TresorHistory.php*
 // @match       https://mhp.mh.raistlin.fr/mountyhall/MH_Play/Play_vue*
 // @match       https://mhp.mh.raistlin.fr/mountyhall/MH_Play/Play_evenement.php*
 // @match       https://mhp.mh.raistlin.fr/mountyhall/MH_Play/Play_news.php*
@@ -147,6 +153,8 @@
   let choix = false            // cases à cocher affichées dans la vue
   const coches = new Set()     // trõlls cochés
 
+  // replaceChildren n'existe pas avant Chrome 86 et iOS 14
+  const metDans = (e, ...enfants) => { if (e) { e.textContent = ''; e.append(...enfants) } }
   function el (balise, props = {}, ...enfants) {
     const e = document.createElement(balise)
     for (const [k, v] of Object.entries(props)) k in e ? (e[k] = v) : e.setAttribute(k, v)
@@ -292,9 +300,10 @@
     panneau()
     if (arrive) relisEchos()
   }
+  const estAffiche = (e) => e.checkVisibility ? e.checkVisibility() : e.getClientRects().length > 0   // absent avant iOS 17.4
   // Une page fermée ou réduite ne se relit pas : ses échos passeraient en « lu » sans avoir été vus
   function relisEchos () {
-    for (const i of [cadres.get('echos')?.querySelector('iframe'), cadreAccueil]) if (i?.checkVisibility()) i.contentWindow.postMessage({ sciz_maj: true }, SCIZ)
+    for (const i of [cadres.get('echos')?.querySelector('iframe'), cadreAccueil]) if (i && estAffiche(i)) i.contentWindow.postMessage({ sciz_maj: true }, SCIZ)
   }
   setInterval(veille, VEILLE)
   setInterval(() => { if (!document.hidden) relisEchos() }, 10000)   // modifiés ailleurs
@@ -306,7 +315,12 @@
     if (typeof e.data.sciz_zones === 'string') ecrit('carte.zones', e.data.sciz_zones)
     if (e.data.sciz_echos) {
       const c = moi?.coteries.find((x) => x.id === e.data.sciz_echos.coterie)
-      if (c) { c.echos = Number(e.data.sciz_echos.n) || 0; memorise('moi.' + troll, moi); panneau() }
+      if (c) {
+        c.echos = Number(e.data.sciz_echos.n) || 0
+        for (const t of c.titres || []) if (e.data.sciz_echos.lus?.includes(t.id)) t.neuf = false
+        memorise('moi.' + troll, moi)
+        panneau()
+      }
     }
     if (e.data.sciz_hauteur && cadreAccueil && e.source === cadreAccueil.contentWindow) {
       const { total, h } = e.data.sciz_hauteur
@@ -375,7 +389,7 @@
     const ajout = contenu()
     // Une chauve-souris seule n'a pas besoin d'étiquette
     hote.toggleAttribute('data-etiquette', genre !== 'evenement' && ajout.some((x) => x.textContent.trim()))
-    hote.shadowRoot.replaceChildren(el('style', { textContent: STYLE_CASE }), ...ajout)
+    metDans(hote.shadowRoot, el('style', { textContent: STYLE_CASE }), ...ajout)
   }
 
   const retire = (parent, genre) => [...parent.children].find((c) => c.dataset.sciz === genre)?.remove()
@@ -467,7 +481,7 @@
     bulle.setAttribute('role', f ? 'dialog' : 'tooltip')
     const remplit = (...x) => {
       bulle.ariaLabel = titre
-      bulle.replaceChildren(
+      metDans(bulle,
         el('div', { className: 'entete' }, el('span', { textContent: titre }), el('span', { className: 'outils' }, texteCarte ? boutonCopier(texteCarte) : null, page ? lienSciz(page) : null, boutonReduire(() => range(true)), f ? boutonPlein(f, bulle) : null, boutonFermer(() => range(false)))),
         ...x,
         el('div', { className: 'clic' }, el('b', { textContent: 'Clic' }), f ? ' : fermer' : ' : garder ouvert'))
@@ -515,7 +529,7 @@
     }
     e.addEventListener('pointerenter', (v) => { if (v.pointerType !== 'touch') bientot() })
     e.addEventListener('pointerleave', quitte)
-    e.addEventListener('focus', () => { if (e.matches(':focus-visible')) bientot() })
+    e.addEventListener('focus', () => { try { if (e.matches(':focus-visible')) bientot() } catch { /* sélecteur inconnu avant iOS 15.4 : le clic suffit */ } })
     e.addEventListener('blur', quitte)
     e.addEventListener('click', async (v) => {
       if (fixee?.cle !== cle) {
@@ -680,7 +694,9 @@
   }
 
   // Dernières positions connues dans la zone que le jeu affiche (limite choisie par le joueur), absentes du tableau
-  const zone = (ici) => ici ? { zone: { x: ici.x, y: ici.y, n: ici.n, h: ici.porteeH ?? ici.vueH, v: ici.porteeV ?? ici.vueV } } : {}
+  // Sur téléphone, « Tous les trõlls », « Tous les monstres »... montrent toute la vue, mais la page y donne encore la portée réduite
+  const toute = /^\?(monstres|trolls|tresors|champignons|lieux|cenotaphes)\b/.test(location.search)
+  const zone = (ici) => ici ? { zone: { x: ici.x, y: ici.y, n: ici.n, h: (toute ? null : ici.porteeH) ?? ici.vueH, v: (toute ? null : ici.porteeV) ?? ici.vueV } } : {}
   const sansGowap = () => /n'affiche pas[^]*Gowap/.test(document.getElementById('infoTab')?.textContent || '')
   const parDistance = (ici, liste) => liste.map((t) => ({ ...t, dist: distance(ici, { x: t.pos_x, y: t.pos_y, n: t.pos_n }) })).sort((a, b) => a.dist - b.dist)
   const cleRang = (t) => [t.id, t.dist, t.vu_le]
@@ -785,7 +801,7 @@
       const cible = document.getElementById('monstres')
       const ici = position()
       if (!cible || !ici) return
-      return () => avant(cible, 'carte', String(coterie), STYLE_CASE + STYLE_BLOC + '.cadre { height: 780px; overflow: hidden; } iframe { display: block; width: 125%; height: 125%; border: 0; transform: scale(.8); transform-origin: 0 0; } details { margin-bottom: 14px; }', () => {
+      return () => avant(cible, 'carte', String(coterie), STYLE_CASE + STYLE_BLOC + '.cadre { height: 780px; overflow: hidden; } @media (pointer: coarse) { .cadre { height: min(780px, 70vh); } } iframe { display: block; width: 125%; height: 125%; border: 0; transform: scale(.8); transform-origin: 0 0; } details { margin-bottom: 14px; }', () => {
         const d = el('details', {}, el('summary', {}, logo(), 'Carte'))
         const montre = () => {
           if (d.open && !d.querySelector('iframe')) d.append(el('div', { className: 'cadre' }, el('iframe', { allow: 'clipboard-write', src: SCIZ + '/carte/' + coterie + '?' + new URLSearchParams({ x: ici.x, y: ici.y }) + '#' + new URLSearchParams({ j: jetons()[troll], r: lit('carte.filtres', ''), z: lit('carte.zones', '') }), title: 'Carte SCIZ' })))
@@ -951,6 +967,18 @@
     rafraichit()
   }
 
+  function changeCoterie (id) {
+    coterie = id
+    message = ''
+    change()
+    panneau()   // les pastilles changent de couleur
+  }
+  // Choisie dans une autre fenêtre ou un autre cadre du jeu : celle-ci suit
+  window.addEventListener('storage', (e) => {
+    const id = e.key === 'sciz.coteries' ? lit('coteries', {})[troll] : coterie
+    if (id !== coterie && moi?.coteries.some((c) => c.id === id)) changeCoterie(id)
+  })
+
   // ---------- La carte SCIZ : intégrée dans « Ma Vue », et dans le menu des vues 2D de Mountyzilla s'il est là
 
   const CARTE = 'Carte SCIZ'
@@ -967,7 +995,7 @@
   function boutonCarte () {
     const b = el('input', { type: 'button', className: 'mh_form_submit', value: 'Voir' })
     b.addEventListener('click', carte)
-    document.getElementById('viewForm')?.replaceChildren(b)
+    metDans(document.getElementById('viewForm'), b)
   }
   function vue2D () {
     const s = document.getElementById('selectVue2D')
@@ -997,7 +1025,8 @@
   const boite = el('div', { id: 'panneau', role: 'dialog', ariaLabel: 'Réglages SCIZ', hidden: true })
   const bulle = el('div', { id: 'bulle', role: 'tooltip', hidden: true })
   const pastille = el('span', { id: 'pastille', hidden: true })
-  chauve.append(pastille)
+  const ailleurs = el('span', { id: 'ailleurs', hidden: true })   // échos non lus d'une autre coterie que celle choisie
+  chauve.append(pastille, ailleurs)
   const onglets = el('div', { id: 'onglets', role: 'region', ariaLabel: 'Fenêtres SCIZ réduites', hidden: true })
   const barre = el('div', { id: 'barre', hidden: true, role: 'region', ariaLabel: 'Trõlls choisis pour un écho' })
   ombre.append(el('style', { textContent: `
@@ -1011,19 +1040,20 @@
     #chauve .mh { display: none; }
     /* Échos non lus : clignote jusqu'à leur lecture, s'arrête sous la souris */
     #chauve.nonlus { border-color: #b00000; box-shadow: 0 0 0 4px rgba(208,0,0,.75), 0 0 14px 6px rgba(208,0,0,.6); animation: halo 1.2s ease-in-out infinite; }
-    #chauve.nonlus #pastille { animation: bat 1.2s ease-in-out infinite; }
-    #chauve.nonlus:hover, #chauve.nonlus:hover #pastille { animation: none; }
-    @keyframes halo { 50% { background-color: #ff5a4a; background-blend-mode: multiply; box-shadow: 0 0 0 0 rgba(208,0,0,0); } }
+    #chauve.nonlus.loin { --halo: #6fa8dc; border-color: #17507a; box-shadow: 0 0 0 4px rgba(30,96,145,.75), 0 0 14px 6px rgba(30,96,145,.6); }
+    #chauve.nonlus #pastille, #chauve.nonlus #ailleurs { animation: bat 1.2s ease-in-out infinite; }
+    #chauve.nonlus:hover, #chauve.nonlus:hover #pastille, #chauve.nonlus:hover #ailleurs { animation: none; }
+    @keyframes halo { 50% { background-color: var(--halo, #ff5a4a); background-blend-mode: multiply; box-shadow: 0 0 0 0 rgba(208,0,0,0); } }
     @keyframes bat { 50% { transform: scale(1.45); } }
-    @media (prefers-reduced-motion: reduce) { #chauve.nonlus, #chauve.nonlus #pastille { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { #chauve.nonlus, #chauve.nonlus #pastille, #chauve.nonlus #ailleurs { animation: none; } }
     #chauve.deux img { position: absolute; width: 54%; right: 5%; bottom: 17%; }
     #chauve.deux .mh { display: block; width: 44%; left: 11%; top: 11%; right: auto; bottom: auto; }
-    #chauve.deux::after { content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; background: linear-gradient(to bottom right, transparent calc(50% - 1px), #33261c calc(50% - 1px), #33261c calc(50% + 1px), transparent calc(50% + 1px)); }
+    #chauve.deux::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: 50%; pointer-events: none; background: linear-gradient(to bottom right, transparent calc(50% - 1px), #33261c calc(50% - 1px), #33261c calc(50% + 1px), transparent calc(50% + 1px)); }
     #chauve:focus-visible, #panneau :focus-visible { outline: 3px solid #1c62b8; outline-offset: 1px; }
     #panneau { position: fixed; z-index: 2147483001; background: ${PARCHEMIN}; color: #221a15; border: 2px solid #33261c; border-radius: 6px; box-shadow: 0 3px 12px rgba(0,0,0,.45); font-size: 12px; line-height: 1.3; }
     #panneau { width: 240px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto; padding: 9px; }
     #bulle { position: fixed; z-index: 2147483002; pointer-events: none; background: ${PARCHEMIN}; color: #221a15; border: 2px solid #33261c; border-radius: 6px; box-shadow: 0 3px 12px rgba(0,0,0,.45);
-      width: 410px; max-width: calc(100vw - 16px); max-height: calc(100vh - 8px); overflow: hidden; padding: 8px 10px; font-size: 11px; line-height: 1.25; }
+      width: 410px; max-width: calc(100vw - 16px); max-height: calc(100vh - 8px - var(--pied, 0px)); overflow: hidden; padding: 8px 10px; font-size: 11px; line-height: 1.25; }
     .entete, .clic { margin: -8px -10px 8px; padding: 3px 10px; background: ${ENTETE}; font-size: 11px; font-weight: bold; border-bottom: 1px solid #33261c; }
     .clic { margin: 8px -10px -8px; font-weight: normal; border-bottom: 0; border-top: 1px solid #33261c; } .clic b { color: #8a0000; }
     #bulle.fixee { pointer-events: auto; overflow: auto; } .outils { display: none; } .fixee .outils { display: flex; gap: 5px; align-items: center; }
@@ -1042,10 +1072,11 @@
     .site { float: right; margin: -4px -4px 4px 8px; padding: 4px; line-height: 0; } .site img { width: 36px; height: auto; }
     .pied { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; padding-top: 8px; border-top: 1px solid #33261c; }
     .pied a { color: #8a0000; font-size: 13px; text-decoration: underline; cursor: pointer; }
-    #pastille { position: absolute; top: -7px; right: -7px; min-width: 21px; height: 21px; padding: 0 5px; border-radius: 99px; background: #b00000; color: #fff; border: 1px solid #fff; font: bold 12px/19px sans-serif; text-align: center; cursor: pointer; }
-    .fenetre { position: fixed; inset: 6px 6px 34px; display: flex; flex-direction: column; border: 2px solid #33261c; border-radius: 6px; background: ${PARCHEMIN}; color: #221a15; box-shadow: 0 3px 16px rgba(0,0,0,.5); overflow: hidden; outline: 0; }
+    #ailleurs { right: auto !important; left: -7px; background: #17507a !important; }
+    #pastille, #ailleurs { position: absolute; top: -7px; right: -7px; min-width: 21px; height: 21px; padding: 0 5px; border-radius: 99px; background: #b00000; color: #fff; border: 1px solid #fff; font: bold 12px/19px sans-serif; text-align: center; cursor: pointer; }
+    .fenetre { position: fixed; top: 6px; right: 6px; bottom: 34px; left: 6px; display: flex; flex-direction: column; border: 2px solid #33261c; border-radius: 6px; background: ${PARCHEMIN}; color: #221a15; box-shadow: 0 3px 16px rgba(0,0,0,.5); overflow: hidden; outline: 0; }
     .cadre { flex: 1; overflow: hidden; } .cadre iframe { display: block; width: 100%; height: 100%; border: 0; }
-    #bulle.plein { inset: 6px 6px 34px !important; width: auto; max-width: none; max-height: none; } .plein .entete { cursor: default !important; }
+    #bulle.plein { top: 6px !important; right: 6px !important; bottom: 34px !important; left: 6px !important; width: auto; max-width: none; max-height: none; } .plein .entete { cursor: default !important; }
     #onglets { position: fixed; z-index: 2147482900; left: 8px; bottom: 0; max-width: calc(100vw - 16px); display: flex; flex-wrap: wrap-reverse; gap: 4px; pointer-events: none; }
     #onglets > span { display: flex; pointer-events: auto; background: ${ENTETE}; border: 2px solid #33261c; border-bottom: 0; border-radius: 6px 6px 0 0; box-shadow: 0 -1px 6px rgba(0,0,0,.35); }
     #onglets button { height: 24px; border: 0; background: none; color: #221a15; font-size: 12px; font-weight: bold; cursor: pointer; } #onglets button:hover { color: #8a0000; }
@@ -1054,6 +1085,11 @@
     .tete { flex: none; cursor: move; touch-action: none; user-select: none; display: flex; justify-content: space-between; align-items: center; height: 26px; padding: 0 5px 0 9px; background: ${ENTETE}; border-bottom: 1px solid #33261c; font-size: 12px; font-weight: bold; } .tete .outils { display: flex; gap: 5px; }
     .icone { float: right; position: relative; margin: -4px 0 4px 8px; padding: 4px; border: 0; border-radius: 4px; background: none; color: #8a0000; cursor: pointer; } .icone:hover { background: rgba(138,0,0,.14); }
     .icone span { position: absolute; top: -4px; right: -5px; min-width: 16px; padding: 0 3px; border-radius: 99px; background: #b00000; color: #fff; border: 1px solid #fff; font: bold 11px/16px sans-serif; text-align: center; box-sizing: border-box; }
+    .titres { list-style: none; margin: 0 0 8px; padding: 0; max-height: 40vh; overflow: auto; border: 1px solid #b09a78; border-radius: 4px; }
+    .titres li + li { border-top: 1px solid #d3c4a5; }
+    .titres button { display: block; width: 100%; padding: 6px 8px; border: 0; background: none; color: inherit; font: 12px/1.3 sans-serif; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+    .titres button:hover, .titres button:focus-visible { background: rgba(138,0,0,.12); } .titres .neuf { font-weight: bold; } .titres .neuf::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 99px; background: #b00000; }
+    .grand.ailleurs { background: #17507a; }
     .grand + .grand { margin-top: 6px; } .second { background: #6b5a45 !important; }
     #barre { position: fixed; z-index: 2147483001; left: 50%; bottom: 44px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; align-items: center; max-width: calc(100vw - 16px); padding: 6px 9px; background: ${PARCHEMIN}; color: #221a15; border: 2px solid #33261c; border-radius: 6px; box-shadow: 0 3px 12px rgba(0,0,0,.45); font-size: 12px; }
     #barre button { padding: 4px 9px; border: 0; border-radius: 4px; background: #8a0000; color: #fff; font-size: 12px; cursor: pointer; } #barre button:disabled { opacity: .5; cursor: default; }
@@ -1065,17 +1101,22 @@
   function dansEcran (e, x, y) {
     // Sans la barre de défilement ; la pastille de la chauve-souris dépasse de son bord
     e.style.left = Math.max(4, Math.min(x, document.documentElement.clientWidth - e.offsetWidth - (e === chauve ? 10 : 4))) + 'px'
-    e.style.top = Math.max(4, Math.min(y, innerHeight - e.offsetHeight - 4)) + 'px'
+    e.style.top = Math.max(4, Math.min(y, innerHeight - hautFixe('#footer') - e.offsetHeight - 4)) + 'px'
   }
+
+  // Design Mobile du jeu : menu fixe en haut, « Activer » et « Logout » fixes en bas ; ne jamais les couvrir
+  const hautFixe = (quoi) => { const e = document.querySelector(quoi); return e && /fixed|sticky/.test(getComputedStyle(e).position) ? e.offsetHeight : 0 }
 
   // La position est gardée depuis le bord droit : elle reste bonne si la fenêtre change de largeur
   function place () {
+    onglets.style.bottom = hautFixe('#footer') + 'px'
+    hote.style.setProperty('--pied', onglets.style.bottom)
     const p = lit('position.' + page)   // déplacée sur cette page seulement : ailleurs, elle reste en haut à droite
     if (p) return dansEcran(chauve, innerWidth - p.droite, p.haut)
     // Par défaut : en haut à droite, au-dessus de [Refresh] [Logout] ; à leur gauche s'il n'y a pas la place
     const r = document.querySelector('a[href$="TurnStart.php"]')?.getBoundingClientRect()
     const dessus = !r || r.top + scrollY >= TAILLE + 8
-    dansEcran(chauve, dessus ? innerWidth : r.left - TAILLE - 10, r && dessus ? r.top + scrollY - TAILLE - 4 : 4)
+    dansEcran(chauve, dessus ? innerWidth : r.left - TAILLE - 10, r ? (dessus ? r.top + scrollY - TAILLE - 4 : 4) : hautFixe('body > nav > .level1') + 4)
   }
 
   function ouvre (oui) {
@@ -1108,12 +1149,12 @@
   const PAGES = {
     echos: { titre: 'Échos', chemin: () => '/echos?c=' + coterie, secret: () => { try { return { e: sessionStorage.getItem('sciz.brouillon.' + troll + '.' + coterie) || '' } } catch { return {} } } },
   }
-  function creeCadre (f, trolls) {
+  function creeCadre (f, trolls, echo) {
     const { titre, chemin, secret } = PAGES[f.cle]
     const e = el('div', { className: 'fenetre ' + f.cle, role: 'dialog', ariaLabel: titre + ' SCIZ', tabIndex: -1 })
     const tete = el('div', { className: 'tete' }, el('span', { textContent: titre }), el('span', { className: 'outils' }, lienSciz(chemin()), boutonReduire(() => reduit(f)), boutonFermer(() => ferme(f))))
     // Sans « clipboard-write », le navigateur interdit à la page intégrée de copier (image de la carte, noms)
-    e.append(tete, el('div', { className: 'cadre' }, el('iframe', { title: titre, allow: 'clipboard-write', src: SCIZ + chemin() + (trolls ? '&t=' + trolls.join() : '') + '#' + new URLSearchParams({ j: jetons()[troll], ...secret() }) })))
+    e.append(tete, el('div', { className: 'cadre' }, el('iframe', { title: titre, allow: 'clipboard-write', src: SCIZ + chemin() + (trolls ? '&t=' + trolls.join() : '') + (echo ? '&e=' + echo : '') + '#' + new URLSearchParams({ j: jetons()[troll], ...secret() }) })))
     e.style.zIndex = ++dessus
     cadres.set(f.cle, e)
     ombre.append(e)
@@ -1162,11 +1203,12 @@
     if (nombre) b.append(el('span', { textContent: nombre }))
     return b
   }
-  function ouvrePage (cle, trolls) {
+  function ouvrePage (cle, trolls, echo) {   // echo : celui à montrer, sinon tous
     ouvre(false)
     let f = fenetres.liste.find((x) => x.cle === cle)
     if (!f) fenetres.liste.push(f = { cle, reduite: true })
-    if (trolls) { oteCadre(cle); creeCadre(f, trolls) }
+    if (trolls) { oteCadre(cle); creeCadre(f, trolls) } else if (cadres.has(cle)) cadres.get(cle).querySelector('iframe').contentWindow.postMessage({ sciz_vise: echo || 0 }, SCIZ)
+    else creeCadre(f, null, echo)
     rouvre(f)
   }
   function afficheFenetres () {
@@ -1192,7 +1234,7 @@
     const cle = JSON.stringify(bas.map((f) => [f.cle, f.titre]))
     if (onglets.dataset.cle !== cle) {
       onglets.dataset.cle = cle
-      onglets.replaceChildren(...bas.map((f) => {
+      metDans(onglets, ...bas.map((f) => {
         const nom = f.titre || PAGES[f.cle].titre
         const b = el('button', { type: 'button', className: 'nom', title: 'Rouvrir : ' + nom, onclick: () => rouvre(f) }, logo(), el('span', { textContent: nom }))
         b.dataset.cle = f.cle
@@ -1206,7 +1248,7 @@
   function montreChoix () {
     const n = coches.size
     barre.hidden = !choix
-    barre.replaceChildren(el('span', { ariaLive: 'polite', textContent: n ? n + ' trõll' + (n > 1 ? 's' : '') + ' coché' + (n > 1 ? 's' : '') : 'Cochez des trõlls de votre coterie' }),
+    metDans(barre, el('span', { ariaLive: 'polite', textContent: n ? n + ' trõll' + (n > 1 ? 's' : '') + ' coché' + (n > 1 ? 's' : '') : 'Cochez des trõlls de votre coterie' }),
       el('button', { type: 'button', textContent: 'Laisser un écho', disabled: !n, onclick: () => { ouvrePage('echos', [...coches]); choisit(false) } }),
       el('button', { type: 'button', className: 'second', textContent: 'Annuler', onclick: () => choisit(false) }))
   }
@@ -1224,10 +1266,16 @@
     chauve.classList.toggle('deux', estEvenements && mode === 0)
     chauve.title = (estEvenements ? MODES[mode] + '\n' : '') + "Double clic pour changer l'affichage"
     const ici = moi?.coteries.find((c) => c.id === coterie)
+    const nb = (n) => n + (n > 1 ? ' échos non lus' : ' écho non lu')
+    const enAttente = (moi?.coteries || []).filter((c) => c.echos)
+    const autres = enAttente.filter((c) => c !== ici)
     pastille.hidden = !ici?.echos
-    chauve.classList.toggle('nonlus', !!ici?.echos)
+    ailleurs.hidden = !autres.length
+    chauve.classList.toggle('nonlus', !!enAttente.length)
+    chauve.classList.toggle('loin', !ici?.echos)   // bleu aussi autour
     pastille.textContent = ici?.echos || ''
-    pastille.title = ici?.echos > 1 ? ici.echos + ' échos non lus' : 'Un écho non lu'
+    ailleurs.textContent = autres.reduce((n, c) => n + c.echos, 0) || ''
+    pastille.title = ailleurs.title = enAttente.map((c) => c.nom + ' : ' + nb(c.echos)).join('\n')
     if (choix && !ici?.admin) choisit(false)
     afficheFenetres()
     const connexion = el('button', { type: 'button', className: 'grand', textContent: 'Se connecter à SCIZ' })
@@ -1235,27 +1283,27 @@
       if (!window.open(SCIZ + '/api/login?ext=1', 'sciz_connexion', 'width=560,height=720')) { message = 'Votre navigateur a bloqué la fenêtre de connexion.'; panneau() }
     })
     const voliere = etre && moi && coterie !== null ? el('a', { target: '_blank', rel: 'noopener', textContent: 'Voir dans la Volière' }) : null
-    const viseVoliere = () => { if (voliere) voliere.href = SCIZ + '/voliere?' + new URLSearchParams({ c: coterie, numero: etre }) }
-    viseVoliere()
+    if (voliere) voliere.href = SCIZ + '/voliere?' + new URLSearchParams({ c: coterie, numero: etre })
     const contenu = [el('a', { className: 'site', href: SCIZ, target: '_blank', rel: 'noopener', title: 'Ouvrir SCIZ', ariaLabel: 'Ouvrir SCIZ' }, logo()), message ? el('p', { className: 'erreur', role: 'alert', textContent: message }) : null]
     if (!moi) {
       contenu.push(el('p', { textContent: 'SCIZ affiche dans le jeu ce que votre coterie sait. Connectez-vous une fois avec votre compte MountyHall.' }), connexion)
     } else {
-      const liste = el('select', {}, ...moi.coteries.map((c) => el('option', { value: c.id, textContent: c.nom, selected: c.id === coterie })))
-      liste.addEventListener('change', () => {
-        coterie = Number(liste.value)
-        ecrit('coteries', { ...lit('coteries', {}), [troll]: coterie })
-        message = ''
-        viseVoliere()
-        change()
-      })
+      const liste = el('select', {}, ...moi.coteries.map((c) => el('option', { value: c.id, textContent: c.nom + (c.echos ? ' (' + nb(c.echos) + ')' : ''), selected: c.id === coterie })))
+      const passe = (id) => {
+        ecrit('coteries', { ...lit('coteries', {}), [troll]: id })
+        changeCoterie(id)
+      }
+      liste.addEventListener('change', () => { passe(Number(liste.value)); boite.querySelector('select')?.focus() })
       const qui = el('p', {}, el('b', { textContent: moi.nom + ' (' + troll + ')' }))
       if (ici && Number.isInteger(ici.echos)) {   // une vraie coterie : la personnelle n'a pas d'échos
         contenu.push(boutonIcone('Échos' + (ici.echos ? ' (' + ici.echos + ' non lu' + (ici.echos > 1 ? 's' : '') + ')' : ''), ICONE_ECHOS, ici.echos, () => ouvrePage('echos')))
       }
-      contenu.push(qui, el('label', { className: 'champ' }, 'Coterie', liste))
+      contenu.push(qui, el('label', { className: 'champ' }, 'Coterie', liste),
+        ici?.titres?.length ? el('ul', { className: 'titres', ariaLabel: 'Échos de ' + ici.nom }, ...ici.titres.map((t) => el('li', {},
+          el('button', { type: 'button', className: t.neuf ? 'neuf' : '', textContent: t.titre, title: t.neuf ? 'Non lu' : 'Lire', onclick: () => ouvrePage('echos', null, t.id) })))) : null,
+        ...autres.map((c) => el('button', { type: 'button', className: 'grand ailleurs', textContent: nb(c.echos) + ' : passer à ' + c.nom, onclick: () => { passe(c.id); ouvrePage('echos') } })))
     }
-    boite.replaceChildren(...contenu.filter(Boolean), ...(voliere ? [el('div', { className: 'pied' }, voliere)] : []))
+    metDans(boite, ...contenu.filter(Boolean), ...(voliere ? [el('div', { className: 'pied' }, voliere)] : []))
     if (!boite.hidden) ouvre(true)
   }
 
@@ -1282,10 +1330,13 @@
   let clic = 0
   chauve.addEventListener('click', (e) => {
     clearTimeout(clic)
-    if (!glisse && e.detail < 2) clic = setTimeout(() => pastille.hidden ? ouvre(boite.hidden) : ouvrePage('echos'), e.detail ? 280 : 0)   // des échos non lus : droit à la liste
+    // Au doigt, Safari n'annonce pas les doubles appuis : un second clic pendant l'attente du premier en est un
+    if (!glisse && (e.detail === 2 || clic)) { clic = 0; bascule() }
+    else if (!glisse && e.detail < 2) clic = setTimeout(() => { clic = 0; ouvre(boite.hidden) }, e.detail ? 280 : 0)
+    else clic = 0
     glisse = false
   })
-  chauve.addEventListener('dblclick', () => {
+  function bascule () {
     if (estEvenements) {
       mode = (mode + 1) % 3
       ecrit('evenements', mode)
@@ -1298,7 +1349,7 @@
     if (masque) fenetres.liste.filter((f) => !f.reduite).forEach(reduit)
     panneau()
     change()
-  })
+  }
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return
     if (!boite.hidden) { ouvre(false); chauve.focus() } else if (fixee) range(false)

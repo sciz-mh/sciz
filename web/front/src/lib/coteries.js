@@ -1,6 +1,7 @@
 // Coteries de l'utilisateur, partagées entre la navigation, la Volière et la page Coteries.
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
 import { getGroups, getNonLus } from './api'
+import { read } from './prefs'
 
 // Carte ouverte à tous : lieux et monstres, sans aucune donnée de coterie
 export const COMMUNE = { id: -1, nom: 'Communautaire' }
@@ -21,6 +22,19 @@ export const TOUTES = { id: 0, nom: 'Toutes les coteries' }
 // Échos non lus, par coterie
 export const nonLus = reactive({})
 export const chargeNonLus = () => getNonLus().then((n) => Object.assign(nonLus, n))
+// Coterie choisie sur la page Échos : la pastille distingue ses échos de ceux des autres
+export const CLE_ECHOS = 'sciz.echosCoterie'
+export const coterieEchos = ref(read(CLE_ECHOS, null))
+export const nbEchos = (n) => n + (n > 1 ? ' échos non lus' : ' écho non lu')
+/** Échos non lus de la coterie c, des autres, et le détail par coterie */
+export function resumeEchos (c) {
+  const l = groups.coteries.filter((x) => nonLus[x.id])
+  return {
+    ici: nonLus[c] || 0,
+    ailleurs: l.reduce((n, x) => n + (x.id === c ? 0 : nonLus[x.id]), 0),
+    detail: l.map((x) => x.nom + ' : ' + nbEchos(nonLus[x.id])).join('\n'),
+  }
+}
 
 let pending = null
 

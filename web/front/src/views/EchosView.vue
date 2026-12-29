@@ -2,8 +2,8 @@
   <div ref="racine" class="page echos" :class="{ 'pa-3': apercu && !lecture, lecture }">
     <div v-if="!lecture" class="barre">
       <h1 v-if="!apercu" class="page-title d-none d-md-block mr-2">Échos</h1>
-      <CoterieSelect v-if="!apercu" :model-value="coterieId" sans-admin sans-perso class="flex-0-0" @update:model-value="(c) => router.push({ query: { c } })" />
-      <v-tabs v-model="vue" density="compact" color="primary" class="flex-0-0">
+      <CoterieSelect v-if="!apercu" :model-value="coterieId" sans-admin sans-perso echos class="flex-0-0" @update:model-value="(c) => router.push({ query: { c } })" />
+      <v-tabs v-model="vue" @click="vise = null" density="compact" color="primary" class="flex-0-0">
         <v-tab value="moi">Mes échos<span v-if="nonLusMoi" class="marque ml-2">{{ nonLusMoi }}</span></v-tab>
         <v-tab value="coterie">Échos de la coterie</v-tab>
       </v-tabs>
@@ -30,7 +30,7 @@
     </div>
 
     <ol v-else class="liste" @click="agrandit" @keydown.enter="agrandit">
-      <li v-for="(e, i) in liste" :key="e.id" class="echo" :class="{ expire: e.expire, neuf: neufs.has(e.id) }">
+      <li v-for="(e, i) in liste" :key="e.id" :id="'echo-' + e.id" class="echo" :class="{ expire: e.expire, neuf: neufs.has(e.id), vise: e.id === vise }">
         <div class="rang" :title="'Priorité ' + (i + 1)">{{ i + 1 }}</div>
         <div class="corps">
           <h2 class="titre">{{ e.titre }}</h2>
@@ -158,14 +158,12 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import CoterieSelect from '../components/CoterieSelect.vue'
 import Destinataires from '../components/Destinataires.vue'
 import { deleteEcho, deleteEchoGroupe, getEchos, luEchos, ordreEchos, saveEcho, saveEchoGroupe } from '../lib/api'
-import { groups, loadGroups, nonLus } from '../lib/coteries'
+import { CLE_ECHOS, chargeNonLus, coterieEchos, groups, loadGroups, nonLus } from '../lib/coteries'
 import { notify } from '../lib/notify'
-import { read } from '../lib/prefs'
 import { apercu, brouillonApercu, session } from '../lib/session'
 
 const route = useRoute()
 const router = useRouter()
-const CLE = 'sciz.echosCoterie'
 const MISE = [[mdiFormatBold, 'Gras', 'bold'], [mdiFormatItalic, 'Italique', 'italic'], [mdiFormatUnderline, 'Souligné', 'underline'], [mdiFormatStrikethrough, 'Barré', 'strikeThrough'], [mdiFormatListBulleted, 'Liste', 'insertUnorderedList'], [mdiFormatListNumbered, 'Liste numérotée', 'insertOrderedList']]
 const COULEURS = [['#d32f2f', 'Rouge'], ['#c86400', 'Orange'], ['#2e8b3d', 'Vert'], ['#1f78c8', 'Bleu'], ['#8e44ad', 'Violet']] // celles de modules/echos.py
 const TAILLE_MAX = 900000 // celle de modules/echos.py
@@ -183,12 +181,21 @@ const occupe = ref(false)
 // Trõlls cochés dans la vue du jeu
 const choisis = String(route.query.t || '').split(',').map(Number).filter(Boolean)
 
-if (!apercu) loadGroups().catch((e) => { erreur.value = e.message })
+// Sans coterie dans l'adresse : la dernière consultée, sauf si un écho attend seulement ailleurs. Décidé à l'arrivée, pour
+// qu'un écho laissé entre-temps ne change pas la page sous les yeux du lecteur
+const choix = ref(null)
+let pret = false
+function choisit () {
+  const derniere = groups.coteries.find((x) => x.id === coterieEchos.value)
+  choix.value = (derniere && nonLus[derniere.id] ? derniere : groups.coteries.find((x) => nonLus[x.id]) || derniere || groups.coteries[0])?.id ?? null
+}
+if (!apercu) {
+  Promise.all([loadGroups(), chargeNonLus().catch(() => {})]).then(() => { pret = true; choisit() }).catch((e) => { erreur.value = e.message })
+  watch(() => route.query.c, (c) => { if (c === undefined && pret) choisit() })
+}
 const coterieId = computed(() => {
   if (apercu) return Number(route.query.c)
-  const c = route.query.c !== undefined ? Number(route.query.c) : read(CLE, null)
-  // À défaut : une coterie où un écho attend, sinon la première
-  return (groups.coteries.find((x) => x.id === c) || groups.coteries.find((x) => nonLus[x.id]) || groups.coteries[0])?.id ?? null
+  return groups.coteries.find((x) => x.id === Number(route.query.c))?.id ?? choix.value
 })
 
 const nomme = (t) => t.groupe ? 'Groupe ' + t.nom : `${t.nom} (${t.id})`
@@ -205,7 +212,8 @@ watch(coterieId, async (c) => {
     const d = await getEchos(c)
     if (ce !== tour) return
     r.value = d
-    if (!apercu) localStorage.setItem(CLE, JSON.stringify(c))
+    if (vise.value) montre(vise.value)
+    if (!apercu) { coterieEchos.value = c; localStorage.setItem(CLE_ECHOS, JSON.stringify(c)) }
     const repris = d.admin ? brouillonApercu : null
     if (choisis.length && d.admin) ouvre(repris && !repris.id ? { ...repris, general: false, trolls: d.membres.map((t) => t.id).filter((id) => choisis.includes(id)) } : null)
     else if (repris) ouvre(repris)
@@ -213,12 +221,22 @@ watch(coterieId, async (c) => {
   } catch (e) { if (ce === tour && !r.value) erreur.value = e.message }
 }, { immediate: true })
 
+// Écho choisi dans le menu de l'extension : la page va dessus, et lui seul devient lu, jusqu'au prochain changement d'onglet
+const vise = ref(Number(route.query.e) || null)
+function montre (id) {
+  const e = r.value?.echos.find((x) => x.id === id)
+  vise.value = e ? id : null
+  if (!e) return
+  vue.value = e.moi ? 'moi' : 'coterie'
+  nextTick(() => document.getElementById('echo-' + id)?.scrollIntoView())
+}
+
 // Lus quand « Mes échos » les affiche
 async function marque (c) {
   if (vue.value !== 'moi' || lecture) return // sur l'accueil : quand on ouvre le titre
-  const lus = r.value.echos.filter((e) => e.moi && !e.lu && !e.expire).map((e) => e.id)
+  const lus = r.value.echos.filter((e) => (!vise.value || e.id === vise.value) && e.moi && !e.lu && !e.expire).map((e) => e.id)
   lus.forEach((id) => neufs.add(id))
-  if (lus.length) signale(c, (await luEchos(c, lus)).non_lus)
+  if (lus.length) signale(c, (await luEchos(c, lus)).non_lus, lus)
 }
 
 async function ouvreTitre (e) {
@@ -227,7 +245,7 @@ async function ouvreTitre (e) {
   try {
     const { non_lus: n } = await luEchos(c, [e.id])
     e.lu = true
-    signale(c, n)
+    signale(c, n, [e.id])
   } catch { /* reste « nouveau » : à la prochaine ouverture */ }
 }
 
@@ -237,6 +255,7 @@ watch(vue, () => { if (r.value) marque(coterieId.value).catch(() => {}) }) // au
 async function relit () {
   enAttente = edition.value || listeGroupes.value || !!aSupprimer.value || occupe.value // après l'écriture en cours
   const c = coterieId.value
+  if (!apercu) chargeNonLus().catch(() => {}) // les autres coteries
   if (enAttente || !r.value) return
   const avant = r.value
   try {
@@ -246,7 +265,11 @@ async function relit () {
     await marque(c)
   } catch { /* les échos déjà affichés restent */ }
 }
-const ecoute = (e) => { if (e.source === window.parent && e.data?.sciz_maj) relit() }
+const ecoute = (e) => {
+  if (e.source !== window.parent) return
+  if (e.data?.sciz_vise !== undefined) { vise.value = null; if (e.data.sciz_vise) montre(e.data.sciz_vise) }
+  if (e.data?.sciz_maj) relit()
+}
 // Modifié ailleurs (autre onglet, jeu, autre admin) : relu toutes les 10 s et au retour sur l'onglet. Dans le jeu, c'est
 // l'extension qui le demande : une page dans une fenêtre réduite se croit visible et passerait des échos en « lu »
 const RELECTURE = 10000
@@ -264,9 +287,9 @@ onMounted(() => {
 })
 onBeforeUnmount(() => { clearInterval(horloge); document.removeEventListener('visibilitychange', suit); window.removeEventListener('message', ecoute); mesure?.disconnect() })
 
-function signale (c, n) {
+function signale (c, n, lus = []) {
   nonLus[c] = n
-  if (apercu) window.parent.postMessage({ sciz_echos: { coterie: c, n } }, '*') // un nombre, rien de privé
+  if (apercu) window.parent.postMessage({ sciz_echos: { coterie: c, n, lus } }, '*') // des nombres, rien de privé
 }
 
 // Chaque écriture rend la page à jour
@@ -481,6 +504,8 @@ watch(() => edition.value || listeGroupes.value || !!aSupprimer.value || occupe.
 .texte :deep(ul), .texte :deep(ol) { padding-left: 24px; }
 .texte :deep(a) { color: rgb(var(--v-theme-primary)); }
 .infos { display: flex; flex-wrap: wrap; gap: 3px 12px; align-items: baseline; margin-top: 8px; font-size: 0.8rem; color: rgba(var(--v-theme-on-surface), 0.7); }
+.echo { scroll-margin-top: 76px; }
+.echo.vise { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 2px; }
 .marque { padding: 0 7px; border-radius: 99px; font-weight: 600; background: rgb(var(--v-theme-primary)); color: rgb(var(--v-theme-on-primary)); }
 .marque.gris { background: rgba(var(--v-theme-on-surface), 0.14); color: inherit; }
 .lus summary { cursor: pointer; }

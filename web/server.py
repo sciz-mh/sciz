@@ -130,7 +130,7 @@ def user_jwt_check(view_function):
 # il n'ouvre donc que les routes /api/extension, le bestiaire, la carte et la fiche du trollarium, en lecture seule,
 # et les échos, que les admins écrivent aussi depuis le jeu
 # Le jeu et ses relais : seules ces adresses reçoivent le jeton (les mêmes que les @match du script)
-EXTENSION_ORIGINES = ('https://games.mountyhall.com', 'https://mhp.mh.raistlin.fr', 'https://mh2.mh.raistlin.fr')
+EXTENSION_ORIGINES = ('https://games.mountyhall.com', 'https://smartphone.mountyhall.com', 'https://mhp.mh.raistlin.fr', 'https://mh2.mh.raistlin.fr')
 EXTENSION_JOURS = 90
 
 def jeton_extension(user, duree):
@@ -814,9 +814,9 @@ def extension_moi():
     if user is None:
         return jsonify(message='Autorisation requise'), 401
     coteries = sorted((p.coterie for p in user.partages_actifs), key=lambda c: (c.nom or '').lower()) + [p.coterie for p in user.partages if not p.coterie.grouped]
-    nb = echos.non_lus(user.id, [c for c in coteries if c.grouped])
+    titres = echos.titres(user.id, [c for c in coteries if c.grouped])
     admin = {p.coterie_id for p in user.partages_actifs if p.admin}
-    return jsonify(id=user.id, nom=user.troll.nom, coteries=[{'id': c.id, 'nom': c.nom, 'echos': nb.get(c.id), 'admin': c.id in admin} for c in coteries]), 200
+    return jsonify(id=user.id, nom=user.troll.nom, coteries=[{'id': c.id, 'nom': c.nom, 'echos': sum(t['neuf'] for t in titres[c.id]) if c.id in titres else None, 'titres': titres.get(c.id), 'admin': c.id in admin} for c in coteries]), 200
 
 @webapp.route('/api/extension/troll/<int:troll_id>', endpoint='extension_troll', methods=('POST',))
 @extension_check

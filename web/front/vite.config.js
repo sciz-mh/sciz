@@ -1,8 +1,21 @@
 import { fileURLToPath, URL } from 'node:url'
-import { defineConfig } from 'vite'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { defineConfig, transformWithOxc } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vuetify from 'vite-plugin-vuetify'
 import mockApi from './mock/plugin.js'
+
+// L'extension du jeu tourne aussi sur de vieux téléphones : un seul « ||= » ou « ?. » inconnu y bloque tout le script.
+const extension = {
+  name: 'sciz-extension',
+  apply: 'build',
+  async closeBundle () {
+    const source = readFileSync(new URL('./public/sciz.js', import.meta.url), 'utf8')
+    const { code } = await transformWithOxc(source, 'sciz.js', { target: 'es2019', sourcemap: false })
+    const entete = source.slice(0, source.indexOf('==/UserScript==') + 16)   // lu par Tampermonkey, doit rester en tête
+    writeFileSync(new URL('../dist-public/static/sciz.js', import.meta.url), entete + code.replace(entete, ''))
+  },
+}
 
 // Production : la sortie va dans web/dist-public, que nginx sert sous /static
 // et dont Flask rend index.html comme template (voir scripts/post-build.mjs).
@@ -15,6 +28,7 @@ export default defineConfig(({ command }) => ({
     vue(),
     vuetify({ autoImport: true }),
     process.env.SCIZ_MOCK ? mockApi() : null,
+    extension,
   ],
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
