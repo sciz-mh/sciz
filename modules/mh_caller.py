@@ -22,6 +22,11 @@ import requests, datetime, json, re, time, html
 import modules.globals as sg
 
 
+def changes(maj, en_base):
+    """Les lignes de maj ({'id': …, colonne: valeur}) dont une valeur diffère de en_base ({id en texte : ligne})"""
+    return [d for d in maj if any(str(v) != str(en_base.get(str(d['id']), {}).get(k)) for k, v in d.items())]
+
+
 # CLASS DEFINITION
 class MhCaller:
 
@@ -295,7 +300,7 @@ class MhCaller:
         # Troll
         troll = Troll()
         troll.id = data['troll']['id']
-        troll.nom = html.unescape(data['troll']['nom'])
+        troll.nom = html.unescape(str(data['troll']['nom']))   # MountyHall envoie un nom fait de chiffres (« 100 ») comme un nombre
         troll.niv = data['troll']['niveau']
         troll.race = data['troll']['race']
         troll.guilde_id = data['troll']['guilde']
@@ -482,9 +487,14 @@ class MhCaller:
                         with sg.db.engine.begin() as conn2:
                             conn2.execute(insert(cls.__table__).on_conflict_do_nothing(), [sg.row2dict(obj) for obj in to_insert])
                     # Bulk update old objects
-                    if len(to_update) > 0:
+                    maj = [sg.row2dictWithoutNone(obj) for obj in to_update]
+                    if cls in (Mob, Tresor) and maj:   # presque toujours déjà à jour : ne réécrit que ce qui change
+                        cols = sorted({k for d in maj for k in d})
+                        rows = sg.db.session.query(*(getattr(cls, k) for k in cols)).filter(cls.id.in_([d['id'] for d in maj]))
+                        maj = changes(maj, {str(r.id): r._asdict() for r in rows})
+                    if maj:
                         session = sg.db.new_session()
-                        session.bulk_update_mappings(cls, [sg.row2dictWithoutNone(obj) for obj in to_update])
+                        session.bulk_update_mappings(cls, maj)
                         session.commit()
                         session.close()
                 objs_set = None
@@ -517,7 +527,7 @@ class MhCaller:
                     l = len(t)
                     mob_id = t[0]
                     # avoid conflict between Abishai Rose and troll Jàïmérÿ
-                    if mob_id != 1:
+                    if mob_id != '1':
                         mob_pos_x = t[l-3]
                         mob_pos_y = t[l-2]
                         mob_pos_n = t[l-1]
@@ -658,3 +668,10 @@ class MhCaller:
             session.bulk_update_mappings(Guilde, [sg.row2dictWithoutNone(guilde) for guilde in to_update])
             session.commit()
             session.close()
+
+
+if __name__ == '__main__':   # python3 -m modules.mh_caller
+    base = {'1': {'id': 1, 'age': 'Bébé', 'mort': False}, '2': {'id': 2, 'age': None, 'mort': True}}
+    assert changes([{'id': '1', 'age': 'Bébé', 'mort': False}], base) == []
+    assert [d['id'] for d in changes([{'id': '1', 'age': 'Jeune'}, {'id': '2', 'age': 'Bébé'}, {'id': '2', 'mort': False}, {'id': '3', 'age': 'Bébé'}], base)] == ['1', '2', '2', '3']
+    print('mh_caller : ok')
