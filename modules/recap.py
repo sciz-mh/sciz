@@ -11,6 +11,11 @@ import math, re, datetime
 JOURS = 7                 # fenêtre d'événements
 TOUR_TROLL = (12, 12)     # shortcut: durée de tour d'un trõll hors coterie inconnue, 12 h supposées ; la lire dans ses AA si un jour elles la donnent
 MALUS_REG = re.compile(r"malus\s+de\s+-(\d+)\s+points?\s+pour\s+(?:sa|ses)\s+(?:(\w+)\s+)?prochaines?\s+régénérations?", re.I)
+PV_EFFET = re.compile(r'(immédiat\s*:[^|]*?)?\bPV\s*:\s*([-+])\s*(\d+)(?:\s*D\s*(\d+))?', re.I)   # « Effet immédiat : PV : -16 D3 », « PV : -18 »
+REG_EFFET = re.compile(r'\b(?:REG|Régénération)\s*:?\s*([-+])\s*(\d+)(?!\d|\s*D)', re.I)
+DUREE = re.compile(r'Durée\s*:\s*(\d+)\s+tour', re.I)
+PV_MOI = re.compile(r'(?:reste\s+actuellement|avez\s+maintenant)\s+(\d+)\s+points?\s+de\s+vie', re.I)
+SACRIFIE = re.compile(r'avez\s+sacrifié\s+(\d+)\s+PV', re.I)
 NOMBRES = {'deux': 2, 'trois': 3, 'quatre': 4, 'cinq': 5, 'six': 6}
 ARTICLE = re.compile(r"^(?:(?:une?|l[ea])\s+|l')", re.I)
 
@@ -45,13 +50,39 @@ def malus_reg(body):
     return [(int(v), int(n) if n and n.isdigit() else NOMBRES.get((n or '').lower(), 1)) for v, n in MALUS_REG.findall(body or '')]
 
 
+def effets(effet, tours=None):
+    """Ce qu'un effet (potion, rune, pouvoir) change aux PV : {'pdv', 'max', 'des', 'genre'} pour un gain ou une perte immédiate,
+    'malus' [(valeur, tours)] pour la régénération (négatif : bonus), 'note' pour une perte à chaque tour"""
+    effet, out = effet or '', {}
+    m = DUREE.search(effet)
+    tours = int(m.group(1)) if m else int(tours or 0)
+    m = PV_EFFET.search(effet)
+    if m:
+        n, d = int(m.group(3)), int(m.group(4) or 1)
+        des = '%d%s' % (n, 'D%d' % d if d > 1 else '')
+        if m.group(1) or not tours:
+            out = {'pdv': n, 'max': n * d, 'des': des if d > 1 else None, 'genre': 'coup' if m.group(2) == '-' else 'soin'}
+        else:
+            out = {'note': 'PV %s%s par tour ×%d' % (m.group(2), des, tours)}
+    reg = sum(int(v) * (1 if signe == '-' else -1) for signe, v in REG_EFFET.findall(effet))
+    if reg:
+        out['malus'] = [(reg, tours or 1)]
+    return out
+
+
+def texte_pv(signe, f):
+    return ' : %s%s' % (signe, '%s (%d-%d)' % (f['des'], f['pdv'], f['max']) if f.get('des') else f['pdv'])
+
+
 def sans_article(nom):
     return ARTICLE.sub('', (nom or '').strip())
 
 
 def estime(faits, pv_max, reg, tour, now, hypotheses=True):
     """faits : [{'t', 'texte', 'genre', ...}] dans l'ordre, genre parmi
-         blessure (b, pdv : PV max de la CdM ou de l'AA), vie (v : PV exacts), coup (pdv, malus, mort), soin (pdv), activite, mort.
+         blessure (b, pdv : PV max de la CdM ou de l'AA), vie (v : PV exacts), coup (pdv, malus, mort), soin (pdv), activite, mort ;
+         pdv et max : au moins et au plus, si le mail ne donne que des dés (des) ;
+         possible (n, seule, fenetre) : réactivation que personne n'a vue, ajoutée par si_reactive.
        pv_max : (min, max) ou None ; reg : (D3 min, D3 max) ou None ; tour : (h min, h max) ou None.
        hypotheses : un coup non mortel qui mène à 0 PV fait supposer une réactivation non vue, si le temps écoulé la permet.
        Renvoie (lignes [(t, texte)], état)."""
@@ -85,7 +116,7 @@ def estime(faits, pv_max, reg, tour, now, hypotheses=True):
         return a, b, m
 
     def texte_gain(a, b, m):
-        return ' : +%d' % a + ('-%d' % b if b != a else '') + (' (REG -%d)' % m if m else '')
+        return ' : +%d' % a + ('-%d' % b if b != a else '') + (' (REG %+d)' % -m if m else '')
 
     def suppose_reactivation(f):
         """Le moins de réactivations possibles qui laissent la cible en vie après ce coup ; ne change rien si aucune ne suffit"""
@@ -124,22 +155,25 @@ def estime(faits, pv_max, reg, tour, now, hypotheses=True):
             suppose = False
         elif g == 'coup':
             if f.get('pdv'):
-                texte += ' : -%d' % f['pdv']
+                texte += texte_pv('-', f)
                 if lo is not None:
-                    lo, hi = lo - f['pdv'], hi - f['pdv']
-            for v, n in f.get('malus') or []:
-                texte += ' (REG -%d' % v + (' ×%d)' % n if n > 1 else ')')
-                malus.append([v, n])
-            if f.get('v') is not None:
-                lo = hi = f['v']
-                suppose = False
+                    lo, hi = lo - f.get('max', f['pdv']), hi - f['pdv']
             if f.get('mort'):
                 mort = f
         elif g == 'soin':
-            texte += ' : +%d' % f['pdv']
+            texte += texte_pv('+', f)
             if lo is not None:
-                lo, hi = lo + f['pdv'], hi + f['pdv']
-        elif g == 'activite':
+                lo, hi = lo + f['pdv'], hi + f.get('max', f['pdv'])
+        if g in ('coup', 'soin'):
+            for v, n in f.get('malus') or []:
+                texte += ' (REG %+d' % -v + (' ×%d)' % n if n > 1 else ')')
+                malus.append([v, n])
+            if f.get('note'):
+                texte += ' (%s)' % f['note']
+            if f.get('v') is not None:
+                lo = hi = f['v']
+                suppose = False
+        if g == 'activite':
             if tour is None:
                 continue   # trõll membre : ses PV viennent de ses mails, ses actions n'apprennent rien
             if last is not None and f['t'] - last < datetime.timedelta(hours=tour[0]):
@@ -149,22 +183,65 @@ def estime(faits, pv_max, reg, tour, now, hypotheses=True):
             gains = reactive()
             if reg:
                 texte += texte_gain(*gains)
+        elif g == 'possible':
+            gains = [0, 0, 0]
+            for k in range(f['n']):
+                a, b, m = reactive()
+                if k or not f['seule']:   # au moins une réactivation, toutes au plus
+                    lo, a = lo - a if lo is not None else None, 0
+                gains = [gains[0] + a, gains[1] + b, gains[2] + m]
+            if reg:
+                texte += texte_gain(*gains)
         elif g == 'mort':
             mort = f
         borne()
         if i < debut:
             continue
-        if g == 'coup' and not (f.get('pdv') or f.get('malus') or f.get('mort') or f.get('v') is not None) or g == 'soin' and not f['pdv']:
+        if g in ('coup', 'soin') and not (f.get('pdv') or f.get('malus') or f.get('note') or f.get('mort') or f.get('v') is not None):
             continue   # coup sans effet connu (esquivé, effet sans perte de PV) : rien sur les PV
         if lo is not None and ((lo, hi) != avant or g in ('blessure', 'vie') or (g in ('coup', 'soin') and f.get('pdv'))):
             texte += ' => ' + fourchette(lo, hi)
-        lignes.append((f['t'], texte))
+        lignes.append((f.get('fenetre', f['t']), texte))
     etat = {'lo': lo, 'hi': hi, 'suppose': suppose, 'mort': mort, 'derniere': last, 'supposee': supposee, 'malus': sum(v for v, _ in malus)}
     if last is not None and tour is not None and not mort:
         etat['prochaine'] = (last + datetime.timedelta(hours=tour[0]), (supposee[1] if supposee else last) + datetime.timedelta(hours=tour[1]))
         if reg:
             etat['gain'], _ = gain()
     return lignes, etat
+
+
+def si_reactive(faits, etat, pv_max, reg, tour, now):
+    """Même calcul si la cible a réactivé dès que possible depuis sa dernière réactivation connue, sans que personne ne le voie :
+    (lignes, état), None si elle n'en a pas eu le temps"""
+    if etat['mort'] or not etat.get('prochaine') or etat['prochaine'][0] > now or not tour[0]:
+        return None
+    (p0, p1), t = etat['prochaine'], etat['prochaine'][0]
+    ajouts, k = [], 0
+    while t <= now:
+        t_vrai = max(t, etat['supposee'][1]) if etat['supposee'] else t   # jamais avant la réactivation déjà supposée
+        if ajouts and not any(ajouts[-1]['t'] < f['t'] <= t_vrai for f in faits):
+            ajouts[-1]['n'] += 1
+        else:
+            ajouts.append({'t': t_vrai, 'genre': 'possible', 'n': 1, 'seule': not ajouts, 'fenetre': (t, p1 + k * datetime.timedelta(hours=tour[1]))})
+        t, k = t + datetime.timedelta(hours=tour[0]), k + 1
+    for a in ajouts:
+        a['texte'] = 'Réactivation%s, non confirmée%s' % (('s possibles ×%d' % a['n'], 's') if a['n'] > 1 else (' possible', ''))
+    return estime(sorted(faits + ajouts, key=lambda f: f['t']), pv_max, reg, tour, now)
+
+
+def ajoute_possible(affichees, lignes, lignes_p):
+    """Réactivations possibles à leur place, puis les deux estimations : « => 9-51 (si réactivé 15-69) »"""
+    communes = [x for x in lignes_p if not isinstance(x[0], tuple)]
+    if [t for t, _ in communes] != [t for t, _ in lignes]:
+        return affichees   # les deux calculs ne se suivent plus ligne à ligne
+    out, suite = [], zip(affichees, lignes)
+    for t, texte in lignes_p:
+        if isinstance(t, tuple):
+            out.append((t, texte))
+            continue
+        (_, vue), (_, base) = next(suite)
+        out.append((t, vue + (' (si réactivé %s)' % texte.rsplit(' => ', 1)[1] if texte != base and ' => ' in texte else '')))
+    return out
 
 
 def ajoute_bestiaire(lignes, lignes_b):
@@ -202,16 +279,30 @@ def faits(being_id, events, vus, debut):
             cible = next((c for c in e.cibles if c['id'] == being_id), None)
             if e.att_id == being_id:
                 f = {'genre': 'activite', 'action': e.type.strip(), 'cibles': [sans_article(e.def_nom)] if e.def_nom else []}
+                moi = PV_MOI.search(e.mail_body or '') if e.owner_id == being_id else None
+                if moi:   # membre dont l'action change ses propres PV : Vampirisme, Régénération accrue, AM, Sacrifice, potion bue
+                    perdu = SACRIFIE.search(e.mail_body)
+                    f = {'genre': 'soin' if e.soin and not perdu else 'coup', 'pdv': int(perdu.group(1)) if perdu else e.soin and int(e.soin), 'v': int(moi.group(1)), 'texte': e.type.strip()}
+                    if e.def_id == being_id:
+                        f['malus'] = effets(e.capa_effet, e.capa_tour).get('malus')
             elif cible is not None:
                 pv = int(cible['pv']) if cible['pv'] and re.fullmatch(r'[-+]?\d+', cible['pv']) else 0
                 f = {'genre': 'soin' if pv > 0 else 'coup', 'pdv': abs(pv), 'mort': cible['mort'],
                      'texte': e.type.strip() + ' de ' + sans_article(e.att_nom)}
+                if not cible['pv'] and not cible['resiste']:
+                    f.update(effets(e.capa_effet, e.capa_tour))
             elif e.def_id == being_id:
                 texte = e.type.strip() + (' de ' + sans_article(e.att_nom) if e.att_nom else '')
                 if e.soin and not e.pv:
                     f = {'genre': 'soin', 'pdv': e.soin, 'texte': texte}
                 else:   # pv : la perte de PV du mail, sinon les dégâts (rien d'arrêté par l'armure), comme la notification
                     f = {'genre': 'coup', 'pdv': e.pv, 'v': None if e.vie_estimee else e.vie, 'mort': e.mort, 'malus': malus_reg(e.mail_body), 'texte': texte}
+                    x = effets(e.capa_effet, e.capa_tour)
+                    if f['malus']:   # même malus, déjà lu dans la phrase du mail
+                        x.pop('malus', None)
+                    if e.pv or f['v'] is not None and x.get('genre') == 'soin':   # perte chiffrée, ou soin suivi des PV exacts : ils suffisent
+                        x = {k: x[k] for k in ('malus', 'note') if k in x}
+                    f.update(x)
         if f:
             f['t'] = e.time
             # Pouvoir de zone : un mail par membre touché, une seule action « sur X et N autres »
@@ -316,17 +407,23 @@ def bilan_pv(hook, being_id, jusqua=None, ligne_membre=None, bestiaire=True):
         return None
     r['lignes'], r['etat'] = estime(fs, r['pv_max'], r['reg'], r['tour'], now)
     r['mort'] = getattr(being, 'mort', False)
+    base = r['lignes']
+    possible = si_reactive(fs, r['etat'], r['pv_max'], r['reg'], r['tour'], now) if jusqua is None and not r['mort'] else None
     # CdM trop vague (« supérieurs à 200 ») : seconde estimation avec les PV des mêmes monstres dans le bestiaire
     best = pv_bestiaire(being.nom, being.age, r['pv_max'][0]) if mob and bestiaire and jusqua is None and r['pv_max'] and r['pv_max'][1] == math.inf else None
     if best:
         lignes_b, etat_b = estime(fs, best[:2], r['reg'], r['tour'], now, hypotheses=False)   # mêmes lignes que l'estimation principale
         r['lignes'] = ajoute_bestiaire(r['lignes'], lignes_b)
         r['estimation'] = (etat_b['lo'], etat_b['hi']) + best
+    if possible:
+        r['lignes'], r['possible'] = ajoute_possible(r['lignes'], base, possible[0]), possible[1]
     return r
 
 
 def heure(t, now=None):
     now = now or datetime.datetime.now()
+    if isinstance(t, tuple):   # de telle heure à telle heure
+        return '-'.join(heure(x, now) for x in t)
     return t.strftime('%Hh%M' if t.date() == now.date() else '%d/%m %Hh%M')
 
 
@@ -342,17 +439,21 @@ def resume(r, now):
         out.append(r['membre'])
     elif e['lo'] is not None:
         rng = fourchette
-        out.append('**%s**%s PV' % (rng(e['lo'], e['hi']), '/' + rng(*m) if m else '') + (' (%s%%)' % rng(100 * e['lo'] // m[1], min(100, -(-100 * e['hi'] // m[0])) if m[0] else 100) if m and m[1] != math.inf else ''))
+        pct = lambda x: ' (%s%%)' % rng(100 * x['lo'] // m[1], min(100, -(-100 * x['hi'] // m[0])) if m[0] else 100) if m and m[1] != math.inf else ''
+        out.append('**%s**%s PV' % (rng(e['lo'], e['hi']), '/' + rng(*m) if m else '') + pct(e))
+        x = r.get('possible')
+        if x and (x['lo'], x['hi']) != (e['lo'], e['hi']):
+            out.append('Si réactivé : **%s** PV' % rng(x['lo'], x['hi']) + pct(x))
         if r.get('estimation'):
             lo, hi, m0, m1, n = r['estimation']
             out.append('Bestiaire : ~%s/%s PV (%d monstre%s)' % (rng(lo, hi), rng(m0, m1), n, 's' if n > 1 else ''))
         if e.get('prochaine'):
             p0, p1 = e['prochaine']
-            out.append('DLA %s | Prochaine %s-%s (%s)' % ('supposée %s-%s' % tuple(heure(t, now) for t in e['supposee']) if e.get('supposee') else heure(e['derniere'], now), heure(p0, now), heure(p1, now), rng(*r['tour']) + 'h'))
-            if e.get('gain') and r['reg']:
+            out.append(('DLA %s | Réactivation possible depuis %s-%s (%s), non confirmée' if x else 'DLA %s | Prochaine %s-%s (%s)') % ('supposée %s-%s' % tuple(heure(t, now) for t in e['supposee']) if e.get('supposee') else heure(e['derniere'], now), heure(p0, now), heure(p1, now), rng(*r['tour']) + 'h'))
+            if e.get('gain') and r['reg'] and not x:
                 a, b = e['gain']
                 apres = tuple(min(v, m[1]) if m else v for v in (e['lo'] + a, e['hi'] + b))
-                out.append('Réactivation : %s PV (+%s PV%s)' % (rng(*apres), rng(a, b), ', REG -%d' % e['malus'] if e['malus'] else ''))
+                out.append('Réactivation : %s PV (+%s PV%s)' % (rng(*apres), rng(a, b), ', REG %+d' % -e['malus'] if e['malus'] else ''))
     else:
         out.append('PV restants inconnus : ni PV max, ni CdM ou AA.')
     return out
@@ -425,6 +526,18 @@ if __name__ == '__main__':
     assert len(estime([coup(2, 90), vue, coup(11, 41, mort=True)], (100, 100), (10, 10), (7, 9), T(12))[0]) == 3   # morte : rien à supposer
     assert len(estime([coup(2, 90), vue, coup(11, 99)], (100, 100), (10, 10), (7, 9), T(12))[0]) == 3   # ne suffirait pas
     assert 'supposée ×2' in estime([coup(2, 99), coup(20, 35)], (100, 100), (10, 10), (7, 9), T(21))[0][1][1]
+    # Réactivation possible, non vue : le Zombi 8151048 (tour de 8 à 9 h, réactivé à 06h23, frappé à 16h34 et 17h20)
+    zombi = [{'t': T(6, 23), 'texte': 'y', 'genre': 'activite'}, {**coup(7, 85), 't': T(7, 45)}, {**coup(16, 48), 't': T(16, 34)}, {'t': T(17, 20), 'texte': 'LdP', **effets('Effet immédiat : PV : -16 D3')}]
+    regl = ((190, 200), (6, 6), (8, 9))
+    base, e = estime(zombi, *regl, T(17, 30))
+    lp, x = si_reactive(zombi, e, *regl, T(17, 30))
+    assert ajoute_possible(base, base, lp) == [
+        (T(7, 45), 'x : -85 => 105-115'), ((T(14, 23), T(15, 23)), 'Réactivation possible, non confirmée : +6-18 => 111-133'),
+        (T(16, 34), 'x : -48 => 57-67 (si réactivé 63-85)'), (T(17, 20), 'LdP : -16D3 (16-48) => 9-51 (si réactivé 15-69)')], ajoute_possible(base, base, lp)
+    assert heure((T(14, 23), T(15, 23)), T(17)) == '14h23-15h23' and (x['lo'], x['hi']) == (15, 69)
+    assert si_reactive(zombi[:2], estime(zombi[:2], *regl, T(12))[1], *regl, T(12)) is None   # trop tôt
+    lp, x = si_reactive(zombi[:2], e, *regl, T(23))   # deux tours possibles sans rien entre eux : une seule ligne
+    assert lp[-1][1] == 'Réactivations possibles ×2, non confirmées : +6-36 => 111-151', lp
     # Valeur exacte (trõll membre) et soin plafonné au maximum
     lignes, e = estime([{'t': T(1), 'texte': 'x', 'genre': 'coup', 'pdv': 11, 'v': 188}, {'t': T(2), 'texte': 's', 'genre': 'soin', 'pdv': 80}], (235, 235), None, None, T(3))
     assert (e['lo'], e['hi']) == (235, 235) and lignes[0][1] == 'x : -11 => 188', lignes
@@ -441,6 +554,16 @@ if __name__ == '__main__':
     # Sans PV max ni CdM : seulement les dégâts
     lignes, e = estime([{'t': T(1), 'texte': 'x', 'genre': 'coup', 'pdv': 5}], None, None, None, T(2))
     assert e['lo'] is None and lignes[0][1] == 'x : -5'
+    # Potion lancée : le mail ne donne que les dés (Zombi 8151048, 16D3 après 57-67 PV)
+    assert effets('Effet immédiat : PV : -16 D3') == {'pdv': 16, 'max': 48, 'des': '16D3', 'genre': 'coup'} and effets('PV : -22')['max'] == 22 and effets(None) == {}
+    assert effets('DEG : +5 | REG : +6 | Durée : 4 tours | Effet immédiat : PV : +10 D3') == {'pdv': 10, 'max': 30, 'des': '10D3', 'genre': 'soin', 'malus': [(-6, 4)]}
+    assert effets('Régénération : -1 | PV : -7', 1) == {'note': 'PV -7 par tour ×1', 'malus': [(1, 1)]} and effets('PV : -1D3', 2) == {'note': 'PV -1D3 par tour ×2'}
+    # Potion lancée puis runes : malus et bonus de régénération pris à la réactivation
+    lignes, e = estime([coup(1, 60), {'t': T(2), 'texte': 'Rune', 'genre': 'coup', **effets('REG : -6 | Durée : 2 tours')}, {'t': T(3), 'texte': 'LdP', 'genre': 'coup', **effets('REG : +2 | Durée : 1 tours')},
+                        {'t': T(4), 'texte': 'y', 'genre': 'activite'}], (100, 100), (10, 10), (7, 9), T(5))
+    assert [l for _, l in lignes][1:] == ['Rune (REG -6 ×2)', 'LdP (REG +2)', 'Réactivé (y) : +6-26 (REG -4) => 46-66'] and e['malus'] == 6, lignes
+    lignes, e = estime([coup(1, 133), {'t': T(2), 'texte': 'LdP', **effets('Effet immédiat : PV : -16 D3')}, {'t': T(3), 'texte': 'LdP', **effets('Effet immédiat : PV : +10 D3')}], (190, 200), None, None, T(4))
+    assert [l for _, l in lignes][1:] == ['LdP : -16D3 (16-48) => 9-51', 'LdP : +10D3 (10-30) => 19-81'], lignes
     # Membre (sans durée de tour) : ses actions et les coups sans effet ne sont pas listés
     lignes, e = estime([{'t': T(1), 'texte': 'Charge', 'genre': 'activite'}, {'t': T(2), 'texte': 'Baroufle', 'genre': 'coup'}], (235, 235), None, None, T(3))
     assert lignes == [] and e['derniere'] is None, lignes

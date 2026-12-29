@@ -21,12 +21,17 @@ import re, datetime, dateutil.relativedelta
 import modules.globals as sg
 
 
-def etendue(fourchettes):
-    """[(min, max)] de plusieurs monstres -> (min, max) qui les couvre tous. Les fourchettes incomplètes (« supérieurs à 200 »)
-    ne comptent que si aucune n'est complète ; celles qui se contredisent (min > max) qu'en dernier recours."""
+PAS = {'pdv': 10, 'mm': 100, 'rm': 100}   # les CdM donnent ces caracs par tranches
+
+
+def moyennes(fourchettes, pas=1):
+    """[(min, max)] de plusieurs monstres -> (moyenne des min, moyenne des max) : la fourchette du monstre typique, sans qu'un
+    monstre hors norme l'élargisse. Les fourchettes incomplètes (« supérieurs à 200 ») ne comptent que si aucune n'est complète ;
+    celles qui se contredisent (min > max) qu'en dernier recours."""
     completes = [(a, b) for a, b in fourchettes if a is not None and b is not None and a <= b]
     gardees = completes or [(a, b) for a, b in fourchettes if (a is None) != (b is None)] or [(b, a) for a, b in fourchettes]
-    return min((a for a, _ in gardees if a is not None), default=None), max((b for _, b in gardees if b is not None), default=None)
+    moyenne = lambda v: round(sum(v) / len(v) / pas) * pas if v else None
+    return moyenne([a for a, _ in gardees if a is not None]), moyenne([b for _, b in gardees if b is not None])
 
 
 # CLASS DEFINITION
@@ -389,20 +394,21 @@ class Requester:
         for attr in ['niv', 'pdv', 'att', 'esq', 'deg', 'reg', 'arm_phy', 'arm_mag', 'vue', 'mm', 'rm', 'tour']:
             attr_min = attr + '_min'
             attr_max = attr + '_max'
-            # Fourchette de chaque monstre (ses CdM se recoupent), puis de tous les monstres ensemble
+            # Fourchette de chaque monstre (ses CdM se recoupent), puis la moyenne de tous les monstres
             fourchettes = []
             for cdms in list_of_cdm_by_mob_id.values():
                 mins = [v for v in (getattr(cdm, attr_min) for cdm in cdms) if v is not None]
                 maxs = [v for v in (getattr(cdm, attr_max) for cdm in cdms) if v is not None]
                 fourchettes.append((max(mins, default=None), min(maxs, default=None)))
-            _min, _max = etendue(fourchettes)
+            _min, _max = moyennes(fourchettes, PAS.get(attr, 1))
             if _min is not None: setattr(pm, attr_min, _min)
             if _max is not None: setattr(pm, attr_max, _max)
         return pm, len(res), len(unique)
 
 
 if __name__ == '__main__':   # python3 -m modules.requester
-    assert etendue([(190, 210), (350, 370), (320, 340), (200, None)]) == (190, 370)
-    assert etendue([(200, None), (400, None)]) == (200, None) and etendue([(None, 50)]) == (None, 50)
-    assert etendue([(300, 250), (200, 220)]) == (200, 220) and etendue([(20, 18), (None, None)]) == (18, 20) and etendue([(None, None)]) == (None, None) == etendue([])
+    assert moyennes([(190, 210), (350, 370), (330, 350), (200, None)]) == (290, 310)   # la vague ne compte pas
+    assert moyennes([(230, 250), (240, 260), (250, 270), (237, 249)], 10) == (240, 260) and moyennes([(1700, 1900), (1800, 2100)], 100) == (1800, 2000)
+    assert moyennes([(200, None), (400, None)]) == (300, None) and moyennes([(None, 50)]) == (None, 50)
+    assert moyennes([(300, 250), (200, 220)]) == (200, 220) and moyennes([(20, 18), (None, None)]) == (18, 20) and moyennes([(None, None)]) == (None, None) == moyennes([])
     print('OK')

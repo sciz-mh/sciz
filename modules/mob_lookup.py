@@ -10,12 +10,12 @@
 # IMPORTS
 from classes.being_mob import Mob
 from classes.being_mob_private import MobPrivate, aggro_retenue
+from classes.event_cdm import FOURCHETTES as RANGES, cdms_du_monstre, recoupe
 from modules.troll_lookup import coterie_sharers
 from sqlalchemy import text as sql_text
 import datetime, math, re
 import modules.globals as sg
 
-RANGES = ('niv', 'pdv', 'att', 'esq', 'deg', 'reg', 'arm', 'arm_phy', 'arm_mag', 'vue', 'mm', 'rm', 'tour')
 TEXTS = ('capa_desc', 'capa_effet', 'capa_tour', 'capa_portee', 'nb_att_tour', 'vit_dep', 'vlc', 'vole', 'att_dist',
          'att_mag', 'dla', 'sang_froid', 'chargement', 'bonus_malus')
 
@@ -106,10 +106,11 @@ def mob_fiche(coterie, mob_id):
         return None
     cdm = [r for r in rows if r.viewer_id in events]
     f = {'mob': mob}
-    for a in RANGES:   # fourchettes les plus serrées des CdM des membres
-        mins = [getattr(r, a + '_min') for r in cdm if getattr(r, a + '_min') is not None]
-        maxs = [getattr(r, a + '_max') for r in cdm if getattr(r, a + '_max') is not None]
-        f[a] = (max(mins) if mins else None, min(maxs) if maxs else None)
+    # Fourchettes les plus serrées des CdM des membres, puis ce que leurs fiches précisent encore (CdM reçues par une autre coterie)
+    lues = sg.db.session.execute(cdms_du_monstre(mob_id, events)).mappings().all() if events else []
+    for a in RANGES:
+        base = recoupe([(c['mob_age'], c[a + '_min'], c[a + '_max']) for c in lues])
+        f[a] = recoupe([(None, *base)] + [(None, getattr(r, a + '_min'), getattr(r, a + '_max')) for r in cdm])
     latest = sorted((r for r in cdm if r.last_event_update_at), key=lambda r: r.last_event_update_at, reverse=True)
     for a in TEXTS + ('blessure',):
         f[a] = next((getattr(r, a) for r in latest if getattr(r, a) is not None), None)

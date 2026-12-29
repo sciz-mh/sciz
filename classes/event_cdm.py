@@ -7,7 +7,7 @@ from classes.being import Being
 from classes.being_mob import Mob
 from classes.being_mob_private import MobPrivate
 from classes.being_troll_private import TrollPrivate
-from sqlalchemy import event, Column, Integer, String, Boolean, ForeignKey, Index, func
+from sqlalchemy import event, Column, Integer, String, Boolean, ForeignKey, Index, func, select
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
 import modules.globals as sg
@@ -185,6 +185,33 @@ class cdmEvent(Event):
         return 'monster-map-icon.svg'
 
 
+FOURCHETTES = ('niv', 'pdv', 'att', 'esq', 'deg', 'reg', 'arm', 'arm_phy', 'arm_mag', 'vue', 'mm', 'rm', 'tour')
+
+
+def recoupe(cdms):
+    """[(âge, min, max)] des CdM d'un même monstre, de la plus ancienne à la plus récente -> (min, max) la plus serrée.
+    Une CdM qui contredit les autres ne compte que si le monstre a changé d'âge depuis (il a grandi) ; au même âge, elle est ignorée."""
+    croise = lambda p, q: tuple(sg.do_unless_none(f, (p[i], q[i])) for i, f in enumerate((max, min)))
+    contredit = lambda p: None not in p and p[0] > p[1]
+    ages = {}
+    for age, lo, hi in cdms:
+        avant = ages.pop(age, (None, None))   # l'âge de la dernière CdM en dernier
+        r = croise(avant, (lo, hi))
+        ages[age] = avant if contredit(r) else r
+    out = (None, None)
+    for p in reversed(list(ages.values())):   # l'âge actuel d'abord, puis ce que les âges d'avant peuvent encore préciser
+        r = croise(out, p)
+        out = out if contredit(r) else r
+    return out
+
+
+def cdms_du_monstre(mob_id, trolls):
+    """Requête des CdM de ces trõlls sur ce monstre, dans l'ordre : âge et fourchettes"""
+    c, e = cdmEvent.__table__, Event.__table__
+    return select(c.c.mob_age, *(c.c[a + b] for a in FOURCHETTES for b in ('_min', '_max'))).select_from(c.join(e, e.c.id == c.c.id)).where(
+        c.c.mob_id == mob_id, e.c.owner_id.in_(list(trolls))).order_by(e.c.time, e.c.id)
+
+
 # SQLALCHEMY LISTENERS (same listener types executed in order)
 @event.listens_for(cdmEvent, 'before_insert')
 def upsert_targetted_mob(mapper, connection, target):
@@ -202,11 +229,13 @@ def upsert_mob_private(mapper, connection, target):
         sg.copy_properties(target, mob_private,
                            ['blessure', 'capa_desc', 'capa_effet', 'capa_tour', 'capa_portee', 'nb_att_tour', 'vit_dep', 'vlc',
                             'vole', 'att_dist', 'att_mag', 'dla', 'sang_froid', 'chargement', 'bonus_malus'], False)
-    for attr in ['niv', 'pdv', 'att', 'esq', 'deg', 'reg', 'arm', 'arm_phy', 'arm_mag', 'vue', 'mm', 'rm', 'tour']:
-        attr_min = attr + '_min'
-        attr_max = attr + '_max'
-        setattr(mob_private, attr_min, sg.do_unless_none(max, (getattr(mob_private, attr_min), getattr(target, attr_min))))
-        setattr(mob_private, attr_max, sg.do_unless_none(min, (getattr(mob_private, attr_max), getattr(target, attr_max))))
+    cdms = connection.execute(cdms_du_monstre(target.mob_id, [target.owner_id])).mappings().all()   # celle-ci comprise
+    for attr in FOURCHETTES:
+        # Puis ce que la fiche savait déjà (CdM d'autres membres), sauf si cela contredit
+        lo, hi = recoupe([(None, *recoupe([(c['mob_age'], c[attr + '_min'], c[attr + '_max']) for c in cdms])),
+                          (None, getattr(mob_private, attr + '_min'), getattr(mob_private, attr + '_max'))])
+        setattr(mob_private, attr + '_min', lo)
+        setattr(mob_private, attr + '_max', hi)
     sg.touch(mob_private, target.time, target.owner_id)
     # Upsert it
     sg.db.upsert(mob_private)
@@ -215,3 +244,11 @@ def upsert_mob_private(mapper, connection, target):
 @event.listens_for(cdmEvent, 'before_insert', propagate=True)
 def play(mapper, connection, target):
     TrollPrivate.spend_pa(target.owner_id, int(target.pa) if target.pa is not None else 1, target.time)   # coût du mail, sinon 1 PA
+
+
+if __name__ == '__main__':   # python3 -m classes.event_cdm
+    assert recoupe([('Adulte', 110, 130), ('Adulte', 120, 140)]) == (120, 130) and recoupe([]) == (None, None)
+    assert recoupe([('Adulte', 110, 130), ('Vétéran', 130, 150), ('Vétéran', 140, 160)]) == (140, 150)   # Gowap 8107568 : il a grandi
+    assert recoupe([('Vénérable', 15, 17), ('Vénérable', 20, None)]) == (15, 17)   # même âge : malus ou bonus du moment
+    assert recoupe([('Novice', 110, 130), ('Suprême', 200, None)]) == (200, None) and recoupe([('Novice', 110, 130), ('Suprême', 100, None)]) == (110, 130)
+    print('OK')
