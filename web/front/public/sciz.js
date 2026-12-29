@@ -832,12 +832,12 @@
           if (!p && !piege) retire(caseNom(tr), 'portail')
           if (piege) pose(caseNom(tr), 'portail', piege.id + '|' + piege.degats, () => [ligne('posé le ' + piege.creation_datetime + (piege.owner_nom ? ' par ' + piege.owner_nom : '') + ' | MM ' + piege.mm + (piege.degats ? ' | DEG ' + piege.degats : ''), logo())])
         }
-        const pieges = (d.pieges || []).filter((p) => !presents.has(p.id))
+        const pieges = [...(d.pieges || []), ...(d.pieges_vus || [])].filter((p) => !presents.has(p.id))
           .map((p) => ({ ...p, dist: distance(ici, { x: p.pos_x, y: p.pos_y, n: p.pos_n }) })).sort((a, b) => a.dist - b.dist)
-        bloc('lieux', 'pieges', 'Pièges de la coterie (' + pieges.length + ')', true, ['Dist.', 'Réf.', 'Type', 'X', 'Y', 'N', 'MM', 'Dégâts', 'Posé par', 'Posé le'],
+        bloc('lieux', 'pieges', 'Pièges connus de la coterie (' + pieges.length + ')', true, ['Dist.', 'Réf.', 'Type', 'X', 'Y', 'N', 'MM', 'Dégâts', 'Posé par', 'Posé le'],
           pieges.map((p) => ({
-            cle: [p.id, p.dist, p.degats],
-            cases: [p.dist, p.id, el('span', { className: 'danger', textContent: 'Piège ' + (p.type || '') }), p.pos_x, p.pos_y, p.pos_n, p.mm, p.degats, p.owner_nom, p.creation_datetime],
+            cle: [p.id, p.dist, p.degats, p.vu_le],
+            cases: [p.dist, p.id, el('span', { className: 'danger', textContent: p.nom || 'Piège à ' + p.type }), p.pos_x, p.pos_y, p.pos_n, p.mm, p.degats, p.vu_par ? 'vu par ' + p.vu_par : p.owner_nom, p.vu_le ? 'vu le ' + p.vu_le : p.creation_datetime],
           })))
       }
     },

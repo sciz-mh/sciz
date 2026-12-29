@@ -1,6 +1,6 @@
 // node src/lib/zones.test.js
 import assert from 'node:assert/strict'
-import { avecContour, boucle, centre, contour, dedans, deplace, depuisLien, enPolygone, enRond, versLien } from './zones.js'
+import { avecCarte, avecChemin, avecContour, boucle, centre, chemin, contour, dedans, deplace, depuisLien, enPolygone, enRond, fusionne, mesure, versLien } from './zones.js'
 
 const rond = Array.from({ length: 60 }, (_, i) => [10 * Math.cos(i / 60 * 6.2), 10 * Math.sin(i / 60 * 6.2)])
 const pts = boucle(rond)
@@ -27,7 +27,27 @@ assert.equal(enRond(libre).pts, undefined)
 assert.deepEqual(deplace(deplace(libre, 3, -2), -3, 2), libre)
 assert.deepEqual(deplace(cercle, 1, 1).rond, [3, 4, 1.5])
 assert.deepEqual(depuisLien(versLien([rect, libre, fleche, cercle])), [rect, libre, fleche, cercle])
+const masques = [{ ...rect, cache: true }, { ...fleche, cache: true }]
+assert.deepEqual(depuisLien(versLien(masques)), masques)
 assert.deepEqual(depuisLien('[[1,2,3,4,"a"]]'), [rect])                       // ancien lien
 assert.deepEqual(depuisLien('[[1,2,3,4,"a","",0,{"p":[1,"x",2,3,4,5],"r":[1,2,-3],"a":7,"t":[1],"c":-1}]]'), [rect])   // valeurs douteuses ignorées
 assert.deepEqual(depuisLien('{'), [])
+// Flèche à nœuds
+const coude = avecChemin(fleche, [[0, 0], [4, 0], [4, 8]])
+assert.deepEqual(coude, { x0: 0, y0: 0, x1: 4, y1: 8, texte: '', fleche: 4, via: [[4, 0]] })
+assert.deepEqual(mesure(chemin(coude)), { long: 12, mi: [4, 2] })
+assert.deepEqual(mesure(chemin(fleche)).mi, [2, 3])
+assert.deepEqual(mesure([[1, 1], [1, 1]]), { long: 0, mi: [1, 1] })
+assert.deepEqual(chemin(deplace(coude, 1, -1)), [[1, -1], [5, -1], [5, 7]])
+assert.deepEqual(avecChemin(coude, [[0, 0], [4, 8]]).via, undefined)
+assert.deepEqual(depuisLien(versLien([coude])), [coude])
+assert.deepEqual(depuisLien('[[0,0,4,8,"","",4,{"v":[4]}],[1,2,3,4,"a","",0,{"v":[4,0]}]]'), [{ x0: 0, y0: 0, x1: 4, y1: 8, texte: '', fleche: 4 }, rect])
+// Calque de la carte
+const carte = { carte: true }
+assert.deepEqual(avecCarte([rect]), [carte, rect])
+assert.equal(versLien([carte, rect]), versLien([rect]))
+assert.deepEqual(depuisLien(versLien([rect, carte, fleche])), [rect, carte, fleche])
+assert.deepEqual(depuisLien(versLien([{ carte: true, cache: true }, rect])), [{ carte: true, cache: true }, rect])
+assert.deepEqual(fusionne([rect, carte, fleche], [cercle, carte, rect, libre]), [rect, cercle, carte, fleche, libre])
+assert.deepEqual(fusionne([carte, { ...rect, cache: true }], [rect]), [carte, { ...rect, cache: true }])
 console.log('zones : ok')

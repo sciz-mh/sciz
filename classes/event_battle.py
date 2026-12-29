@@ -10,7 +10,7 @@ from classes.being_troll_private import TrollPrivate
 from classes.tresor import Tresor
 from classes.tresor_private import TresorPrivate
 from classes.event import camouflage_perdu, evenements, Event, PIEGE, sortilege_texte, subir_evenements, suivre_course
-from classes.lieu_piege import Piege
+from classes.lieu_piege import Piege, retirer_pieges
 from classes.capa_meta import MetaCapa
 from sqlalchemy import event, inspect, and_, Column, Integer, String, Boolean, ForeignKey
 from sqlalchemy.ext.hybrid import hybrid_property
@@ -1143,6 +1143,7 @@ def mark_old_piege_destroyed_and_link(mapper, connection, target):
             target.lieu_id = piege.id
             piege.destroyed = True
             sg.db.upsert(piege)
+        retirer_pieges(target.pos_x, target.pos_y, target.pos_n, target.time)
 
 
 @event.listens_for(battleEvent, 'before_insert')

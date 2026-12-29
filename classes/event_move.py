@@ -3,7 +3,8 @@
 
 # IMPORTS
 from classes.being_troll_private import TrollPrivate
-from classes.event import COURSE_RATEE, COURSE_REUSSIE, Event, camouflage_perdu, evenements, piege_texte, subir_evenements
+from classes.event import COURSE_RATEE, COURSE_REUSSIE, Event, PIEGE, camouflage_perdu, evenements, piege_texte, subir_evenements
+from classes.lieu_piege import retirer_pieges
 from sqlalchemy import Column, Integer, String, ForeignKey, event
 import modules.globals as sg
 
@@ -80,6 +81,13 @@ class moveEvent(Event):
 
 
 # SQLALCHEMY LISTENERS (same listener types executed in order)
+@event.listens_for(moveEvent, 'after_insert')
+def retirer_piege_declenche(mapper, connection, target):
+    # Le piège était sur la case d'arrivée
+    if PIEGE.search(target.mail_body or ''):
+        retirer_pieges(target.pos_x, target.pos_y, target.pos_n, target.time)
+
+
 @event.listens_for(moveEvent, 'after_insert')
 def upsert_troll_private(mapper, connection, target):
     """Position (et PA) du trõll, seulement si ce mail est plus récent que la dernière mise à jour

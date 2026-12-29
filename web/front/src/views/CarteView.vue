@@ -111,10 +111,11 @@
           <v-btn icon size="small" variant="text" aria-label="Actualiser" :loading="chargement" @click="charge"><v-icon :icon="mdiRefresh" /><v-tooltip activator="parent">Actualiser</v-tooltip></v-btn>
           <v-btn icon size="small" variant="text" aria-label="Copier le lien de cette vue" @click="copyText(lien(), commune ? 'Lien copié : tout inscrit à SCIZ peut l\'ouvrir' : 'Lien copié : seuls les membres de la coterie peuvent l\'ouvrir')"><v-icon :icon="mdiLinkVariant" /><v-tooltip activator="parent">Copier le lien de cette vue</v-tooltip></v-btn>
           <v-btn icon size="small" variant="text" aria-label="Copier l'image de la carte" @click="copieImage"><v-icon :icon="mdiImageOutline" /><v-tooltip activator="parent">Copier l'image</v-tooltip></v-btn>
-          <v-btn v-if="zones.length" icon size="small" variant="text" aria-label="Effacer les annotations" @click="effaceOuvert = true"><v-icon :icon="mdiEraser" /><v-tooltip activator="parent">Effacer les annotations</v-tooltip></v-btn>
+          <v-btn icon size="small" :variant="calques ? 'tonal' : 'text'" aria-label="Calques" :aria-pressed="calques" @click="calques = !calques"><v-icon :icon="mdiLayersOutline" /><v-tooltip activator="parent">Calques : ranger ou masquer les annotations et la carte</v-tooltip></v-btn>
         </div>
         <div ref="toile" class="toile">
           <CarteCanvas ref="canvas" v-model:vue="vue" v-model:zones="zones" :cases="cases" :trous="cats.includes('danger') ? trous : VIDE" :moi="donnees?.moi || null" :heure="(!commune && donnees?.heure) || null" :marques="marques" :trajet="trajet" :choix="choix" :liens="liensChoix" class="fill-height" @choisir="choisir" @double="doubleClic" />
+          <CarteCalques v-if="calques" :zones="zones" :choisie="canvas?.choisie" :annulable="canvas?.peutAnnuler" :retablissable="canvas?.peutRetablir" @annuler="canvas.reprend(true)" @retablir="canvas.reprend(false)" @choisir="(i) => canvas.choisitZone(i)" @masquer="masque" @ranger="rangeCalque" @supprimer="(i) => { zones = zones.filter((_, j) => j !== i) }" @effacer="effaceOuvert = true" @fermer="calques = false" :style="placeCalques" @pointerdown="saisitCalques" />
           <v-card v-if="choix && desktop" class="card-outlined detail" :style="place" @pointerdown="saisit"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" @zoom="approche" @aller="allerA" @montrer="va" @resultats="choix = resultats" /></v-card>
         </div>
         <div class="text-body-small text-medium-emphasis mt-2">
@@ -145,7 +146,7 @@
         <v-card-actions><v-spacer /><v-btn variant="text" :prepend-icon="mdiContentCopy" @click="copieListe">Copier la liste</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
-    <ConfirmDialog v-model="effaceOuvert" title="Effacer les annotations ?" :text="zones.length > 1 ? `Les ${zones.length} zones et flèches de la carte seront effacées.` : 'La zone ou la flèche de la carte sera effacée.'" confirm="Effacer" @confirm="zones = []; effaceOuvert = false" />
+    <ConfirmDialog v-model="effaceOuvert" title="Effacer les annotations ?" :text="zones.length > 2 ? `Les ${zones.length - 1} zones et flèches de la carte seront effacées.` : 'La zone ou la flèche de la carte sera effacée.'" confirm="Effacer" @confirm="zones = zones.filter((z) => z.carte); effaceOuvert = false" />
     <DiplomatieDialog v-if="donnees && coterieId > 0" v-model="diploOuverte" :coterie-id="coterieId" :lignes="donnees.diplomatie" :admin="donnees.admin" :depart="diploDepart" @change="(l) => { donnees = { ...donnees, diplomatie: l } }" />
   </div>
 </template>
@@ -160,7 +161,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 import { VBottomSheet } from 'vuetify/components'
-import { mdiContentCopy, mdiCheckboxBlankOutline, mdiCheckboxMarked, mdiClose, mdiCrosshairsGps, mdiEraser, mdiGhost, mdiImageOutline, mdiLinkVariant, mdiLock, mdiMapMarkerOffOutline, mdiRefresh, mdiTune } from '@mdi/js'
+import { mdiContentCopy, mdiCheckboxBlankOutline, mdiCheckboxMarked, mdiClose, mdiCrosshairsGps, mdiGhost, mdiImageOutline, mdiLayersOutline, mdiLinkVariant, mdiLock, mdiMapMarkerOffOutline, mdiRefresh, mdiTune } from '@mdi/js'
+import CarteCalques from '../components/CarteCalques.vue'
 import CarteCanvas from '../components/CarteCanvas.vue'
 import CarteCase from '../components/CarteCase.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -169,7 +171,7 @@ import CoterieSelect from '../components/CoterieSelect.vue'
 import TrajetPanel from '../components/TrajetPanel.vue'
 import { getCarte, getCarteLieux } from '../lib/api'
 import { garde, relit } from '../lib/reserve'
-import { depuisLien, versLien } from '../lib/zones'
+import { avecCarte, depuisLien, fusionne, versLien } from '../lib/zones'
 import { CAT, CATEGORIES, COMMUNES, COULEUR_COTERIE, N_MIN, STATUTS, appliqueStatuts, VUE_DEPART, VUE_MAX, vuParLe, chercheDans, cle, couleurDe, diplomate, elementsCoterie, elementsLieux, filtre, lieuCommun, parCase, plat, trousDe } from '../lib/carte'
 import { COMMUNE, allMemberCoteries, loadGroups } from '../lib/coteries'
 import { copyText, notify } from '../lib/notify'
@@ -427,18 +429,27 @@ function ouvreDiplo (depart) { diploDepart.value = depart; diploOuverte.value = 
 // --- Trajet ---
 const trajetDe = ref(q.de || '')
 // Zones et flèches (clic droit sur la carte) : gardées sur ce navigateur, celles d'un lien partagé s'y ajoutent
-const zones = ref(depuisLien(apercu ? zonesApercu : JSON.stringify(read(CLE + '.zones', []))))
+const zones = ref(avecCarte(depuisLien(apercu ? zonesApercu : JSON.stringify(read(CLE + '.zones', [])))))
 const effaceOuvert = ref(false)
+const calques = ref(false) // la liste des annotations est ouverte
+/** Masque ou affiche un calque, ou toutes les annotations (i null) */
+function masque (i) {
+  if (canvas.value.choisie !== null && (i === null || i === canvas.value.choisie)) canvas.value.valideZone()
+  const cache = zones.value.some((z) => !z.cache && !z.carte)
+  zones.value = zones.value.map((z, j) => (i === null ? (z.carte ? z : { ...z, cache }) : i === j ? { ...z, cache: !z.cache } : z))
+}
+function rangeCalque (de, vers) {
+  const l = [...zones.value]
+  l.splice(vers, 0, ...l.splice(de, 1))
+  zones.value = l
+}
 function gardeZones () {
   const z = versLien(zones.value)
   if (apercu) window.parent.postMessage({ sciz_zones: z }, '*')
   else localStorage.setItem(CLE + '.zones', z)
 }
 watch(zones, gardeZones)
-if (q.zn) {
-  const connues = new Set(zones.value.map((z) => versLien([z])))
-  zones.value = [...zones.value, ...depuisLien(q.zn).filter((z) => !connues.has(versLien([z])))]
-}
+if (q.zn) zones.value = fusionne(zones.value, depuisLien(q.zn))
 const trajetVers = ref(q.vers || '')
 const trajet = shallowRef(null)
 const blocTrajet = ref(null)
@@ -506,11 +517,16 @@ const detail = computed(() => {
 })
 function effaceRecherche () { recherche.value = ''; liste.value = []; nivMin.value = ''; nivMax.value = ''; familles.value = [] }
 
-// Fenêtre de la case : on la tire par son en-tête, elle reste dans la carte et garde sa place d'une case à l'autre
+// Fenêtre de la case, liste des calques : on les tire par leur en-tête, elles restent dans la carte et gardent leur place d'une fois à l'autre
 const toile = ref(null)
 const coin = ref(null)
-const place = computed(() => coin.value && { left: `min(${coin.value.x}px, calc(100% - 292px))`, top: `min(${coin.value.y}px, calc(100% - 140px))`, right: 'auto', maxHeight: `max(132px, calc(100% - ${coin.value.y + 8}px))` })
-function saisit (e) {
+const coinCalques = ref(null)
+const placeDe = (coin) => computed(() => coin.value && { left: `min(${coin.value.x}px, calc(100% - 292px))`, top: `min(${coin.value.y}px, calc(100% - 140px))`, right: 'auto', maxHeight: `max(132px, calc(100% - ${coin.value.y + 8}px))` })
+const place = placeDe(coin)
+const placeCalques = placeDe(coinCalques)
+const saisit = (e) => tireFenetre(e, coin)
+const saisitCalques = (e) => tireFenetre(e, coinCalques)
+function tireFenetre (e, coin) {
   if (e.button || !e.target.closest('.tete') || e.target.closest('button, a, input')) return
   e.preventDefault()
   const carte = e.currentTarget
@@ -620,8 +636,8 @@ function adresse () {
   if (nivMax.value !== '' && nivMax.value !== null) o.niv1 = nivMax.value
   return { path: route.path, query: o }
 }
-// Les zones ne vont pas dans l'adresse affichée, seulement dans le lien copié
-const lien = () => { const a = adresse(); if (zones.value.length) a.query.zn = versLien(zones.value); return location.origin + router.resolve(a).href }
+// Les zones ne vont pas dans l'adresse affichée, seulement dans le lien copié ; les masquées n'y vont pas
+const lien = () => { const a = adresse(); const l = zones.value.filter((z) => !z.cache); if (l.some((z) => !z.carte)) a.query.zn = versLien(l); return location.origin + router.resolve(a).href }
 let attente = null
 watch([vue, n, liste, figees, jours, nivMin, nivMax, familles, cats, trajetOpts, trajetDe, trajetVers], () => {
   clearTimeout(attente)

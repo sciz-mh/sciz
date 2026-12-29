@@ -843,7 +843,7 @@ def extension_vue(hook):
     if 'tresors' in ids: res['tresors'] = hook.get_treasures_for(ids['tresors'], 1000)
     if 'champignons' in ids: res['champignons'] = hook.get_mushrooms_for(ids['champignons'], 1000)
     if 'portails' in ids: res['portails'] = hook.get_portals_for(ids['portails'], 1000)
-    if pieges: res['pieges'] = hook.get_traps_for(*pieges)
+    if pieges: res['pieges'], res['pieges_vus'] = hook.get_traps_for(*pieges), carte.pieges_vus(hook.coterie, *pieges)
     if 'trolls' in ids:
         res['trolls'] = hook.get_trolls_for()
         now = datetime.datetime.now()

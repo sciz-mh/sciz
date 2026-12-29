@@ -107,7 +107,11 @@ def _appels(membres, starts):
 
 
 def _suivants():
-    return _garde('suivants', 600, lambda: {r[0] for r in sg.db.session.execute(text('select distinct mob_id from sciz.being_mob_private where owner_id is not null'))})
+    return _garde('suivants', 600, lambda: {r[0] for r in sg.db.session.execute(text(
+        # Saute d'un monstre au suivant dans l'index being_mob_private_suivants : à froid, tout lire prenait 4 s
+        'with recursive m as (select min(mob_id) i from sciz.being_mob_private where owner_id is not null union all '
+        'select (select min(mob_id) from sciz.being_mob_private where owner_id is not null and mob_id > m.i) from m where m.i is not null) '
+        'select i from m where i is not null'))})
 
 
 def _lignes(genre, membres, jours, dates=None, boite=None):
@@ -354,16 +358,23 @@ def _pieges(coterie, vue):
     if not poseurs and not vue:
         return []
     rows = sg.db.session.execute(text(
-        "select l.id, l.nom, l.pos_x, l.pos_y, l.pos_n, l.owner_id = any(:p), p.piege_type, p.piege_mm, p.creation_datetime, b.nom, l.owner_id from sciz.lieu l "
-        "left join sciz.lieu_piege p on p.id = l.id left join sciz.being b on b.id = l.owner_id "
+        "select l.id, l.nom, l.pos_x, l.pos_y, l.pos_n, l.owner_id = any(:p), p.piege_type, p.piege_mm, p.creation_datetime, b.nom, l.owner_id, v.nom, l.last_seen_by, l.last_seen_at from sciz.lieu l "
+        "left join sciz.lieu_piege p on p.id = l.id left join sciz.being b on b.id = l.owner_id left join sciz.being v on v.id = l.last_seen_by "
         "where (l.type = 'Piège' or l.nom like 'Piège%%') and l.destroyed is not true and l.pos_x is not null and l.pos_n is not null "
         "and (l.owner_id = any(:p) or (l.last_seen_by = any(:v) and l.last_seen_at > now() - interval '30 days'))"), {'p': list(poseurs), 'v': list(vue)})
     out = []
-    for i, nom, x, y, n, sien, t, mm, quand, poseur, pid in rows:
+    for i, nom, x, y, n, sien, t, mm, quand, poseur, pid, vu_par, vu_id, vu_le in rows:
         sien = bool(sien)
         out.append({'id': i, 'nom': ('Piège à ' + t) if t else (nom or 'Piège').strip(), 'x': x, 'y': y, 'n': n, 'coterie': sien,
-                    'mm': mm if sien else None, 'creation': quand if sien else None, 'poseur': '%s (%s)' % (poseur, pid) if sien and pid else None})
+                    'mm': mm if sien else None, 'creation': quand if sien else None, 'poseur': '%s (%s)' % (poseur, pid) if sien and pid else None,
+                    'vu_par': None if sien else '%s (%s)' % (vu_par, vu_id), 'vu_le': None if sien else vu_le})
     return out
+
+
+def pieges_vus(coterie, x, y, n, h, v):
+    """Pour l'extension : pièges de la zone que la coterie a vus sans les avoir posés"""
+    return [{'id': p['id'], 'nom': p['nom'], 'pos_x': p['x'], 'pos_y': p['y'], 'pos_n': p['n'], 'vu_par': p['vu_par'], 'vu_le': sg.format_time(p['vu_le'])}
+            for p in _pieges(coterie, coterie_sharers(coterie)[2]) if not p['coterie'] and abs(p['x'] - x) <= h and abs(p['y'] - y) <= h and abs(p['n'] - n) <= v]
 
 
 # FICHES
