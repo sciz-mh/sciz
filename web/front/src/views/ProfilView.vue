@@ -104,10 +104,10 @@
       <!-- Discord -->
       <v-card class="card-outlined pa-5 calls-card">
         <div class="d-flex align-center ga-2 mb-2">
-          <v-icon :icon="mdiLinkVariant" color="primary" />
+          <v-icon :icon="DISCORD" color="primary" />
           <h2 class="card-title">Discord</h2>
         </div>
-        <p class="text-body-medium text-medium-emphasis mb-3">Liez votre compte Discord à ce trõll pour lire vos échos avec <span class="mono">/sciz echos</span> et choisir quand SCIZ vous mentionne. Copiez la commande, puis collez-la dans un salon où SCIZ est présent.</p>
+        <p class="text-body-medium text-medium-emphasis mb-3">Liez votre compte Discord à ce trõll pour lire vos échos privés avec <code class="cmd">/sciz echos</code> et choisir quand SCIZ vous mentionne. Copiez la commande, puis collez-la dans un salon où SCIZ est présent.</p>
         <div class="d-flex flex-wrap align-center ga-2">
           <v-btn variant="tonal" color="primary" size="small" :prepend-icon="mdiContentCopy" :loading="codant" @click="lieDiscord">Copier la commande /sciz link</v-btn>
           <span class="text-body-small text-medium-emphasis">Valable 10 minutes, personnelle : ne la donnez à personne.</span>
@@ -189,7 +189,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   mdiEmailFastOutline, mdiContentCopy, mdiAccountCogOutline, mdiSword, mdiEye, mdiEyeOff, mdiAlertOutline,
-  mdiAccountSync, mdiEyeRefreshOutline, mdiHistory, mdiAlertOctagonOutline, mdiLinkVariant } from '@mdi/js'
+  mdiAccountSync, mdiEyeRefreshOutline, mdiHistory, mdiAlertOctagonOutline } from '@mdi/js'
 import TrollAvatar from '../components/TrollAvatar.vue'
 import { getProfil, saveProfil, deleteProfil, getMhCalls, doMhCall, codeDiscord, deleteDiscord, getDiscord, pingDiscord } from '../lib/api'
 import { session, clearSession } from '../lib/session'
@@ -247,6 +247,8 @@ watch(form, () => {
   timer = setTimeout(save, 1200)
 })
 // Compte Discord
+// Logo en une couleur : @mdi/js n'a plus les marques
+const DISCORD = 'M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z'
 const comptes = ref([])
 const PINGS = [
   { value: 'rien', title: 'Jamais' },
@@ -352,6 +354,7 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.cmd { font-family: var(--sciz-mono); font-size: 0.86em; padding: 2px 6px; border-radius: 4px; background: rgba(var(--v-theme-on-surface), 0.09); color: rgb(var(--v-theme-on-surface)); white-space: nowrap; }
 .ping { flex: 1 1 260px; max-width: 420px; }
 .commande { overflow-wrap: anywhere; font-size: 0.85rem; }
 .profil { max-width: 980px; }

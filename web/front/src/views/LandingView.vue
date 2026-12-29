@@ -21,7 +21,7 @@
       <v-alert v-else-if="route.query.expired" type="info" variant="tonal" class="hero-alert text-left" text="Votre session a expiré. Reconnectez-vous pour continuer." closable />
 
       <div class="d-flex flex-column flex-sm-row ga-3 justify-center mt-6">
-        <v-btn color="primary" size="x-large" href="/api/login" :prepend-icon="mdiLogin" class="px-8" @click="loggingIn = true" :loading="loggingIn">
+        <v-btn color="primary" size="x-large" href="/api/login" :prepend-icon="mdiLogin" class="connexion px-2 px-sm-8" @click="loggingIn = true" :loading="loggingIn">
           Se connecter avec MountyHall
         </v-btn>
       </div>
@@ -128,6 +128,8 @@ const integrations = [
   text-wrap: balance;
 }
 .hero-text { font-size: 1.08rem; line-height: 1.6; opacity: 0.85; }
+.connexion { max-width: 100%; }
+.connexion :deep(.v-btn__content) { white-space: normal; }
 .hero-alert { max-width: 560px; margin: 24px auto 0; }
 .features {
   display: grid;
