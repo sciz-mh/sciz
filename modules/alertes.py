@@ -47,6 +47,12 @@ def en_pct(perdu, maxi):
     return ' (%d %% de ses PV)' % round(perdu * 100 / maxi) if maxi else ''
 
 
+def reste(lo, hi):
+    if lo is None:
+        return ''
+    return ', risque de mort' if lo <= 0 else ', il lui en restera %s avec sa régénération' % (lo if lo == hi else '%d à %d' % (lo, hi))
+
+
 def est_frappe(e):
     """Attaque, même esquivée, ou pouvoir qui blesse tout de suite. Une aura répond à une attaque : ce n'en est pas une."""
     if (e.type or '').lower().startswith('aura') or e.soin:
@@ -56,7 +62,7 @@ def est_frappe(e):
 
 def combat(e, reglages, membres, est_mob, pv_max, prochaine_perte, bilan, annonce):
     """[(clé, texte)] des alertes d'un combat (battleEvent). membres : numéros de la coterie. Appelés seulement si besoin :
-    pv_max(trõll), prochaine_perte(trõll) -> (PV perdus à la prochaine activation, risque de mort) ou None,
+    pv_max(trõll), prochaine_perte(trõll) -> (PV perdus à la prochaine activation, PV qu'il lui restera avec sa régénération : min, max, ou None) ou None,
     bilan(cible) -> (PV min, PV max, PV max min, PV max max) estimés après ce coup, ou None,
     annonce(clé, être, au-delà du seuil) -> True s'il faut prévenir (voir passage)."""
     res = []
@@ -80,9 +86,9 @@ def combat(e, reglages, membres, est_mob, pv_max, prochaine_perte, bilan, annonc
             p = prochaine_perte(e.def_id)
             if p is None:   # profil non partagé : ce que dit ce mail
                 m = PERTE.search(e.capa_effet)
-                p = (int(m.group(1)), False) if m else None
+                p = (int(m.group(1)), None, None) if m else None
             if p is not None and grosse_perte(p[0], reglages, pv_max(e.def_id)):
-                res.append(('malus_pv', '%s perdra %d PV à sa prochaine activation%s%s' % (qui, p[0], en_pct(p[0], pv_max(e.def_id)), ', risque de mort' if p[1] else '')))
+                res.append(('malus_pv', '%s perdra %d PV à sa prochaine activation%s%s' % (qui, p[0], en_pct(p[0], pv_max(e.def_id)), reste(*p[1:]))))
         if actif('pv_bas') and e.vie is not None:
             m, vie, x = pv_max(e.def_id), int(e.vie), reglages['pv_bas']
             if m and annonce('pv_bas', e.def_id, 0 < vie * 100 < x * m):
@@ -180,14 +186,14 @@ def _dites(event, hook, reglages, membres):
         if r is None:
             return None
         reg, pv = troll_lookup.reg_pv_tours(r, 1)[0][:2]
-        lo, _ = troll_lookup.pv_reactivation(r['pdv'], r['pdv_max'], r['reg_de'], reg, pv)
+        lo, hi = troll_lookup.pv_reactivation(r['pdv'], r['pdv_max'], r['reg_de'], reg, pv)
         cle, activation_, perdra = (hook.id, hook.coterie.id, tid), r.get('activation'), max(0, -pv)
         if grosse_perte(perdra, reglages, r['pdv_max']):
             avant = MALUS_DITS.get(cle)
             if avant is not None and avant[0] == activation_ and avant[1] >= perdra:
-                return 0, False
+                return 0, None, None
             MALUS_DITS[cle] = (activation_, perdra)
-        return perdra, lo is not None and lo <= 0
+        return perdra, lo, hi
 
     def bilan(being_id):
         r = recap.bilan_pv(hook, being_id, event)
@@ -217,7 +223,7 @@ if __name__ == '__main__':   # python3 -m modules.alertes
         d.update(k)
         return N(att_being=a, att_id=a and a.id, def_being=dfd, def_id=dfd.id, owner_id=owner.id, nomme=lambda b: b.nom_complet + ' (suivant de Ana)', **d)
     tout = {'frappe_troll': True, 'frappe_mythique': True, 'attaque_suivant': True, 'malus_pv': 30, 'malus_pct': 25, 'pv_bas': 40, 'blessure': 70}
-    def go(e, r=tout, perte_=(58, True), bil=(20, 40, 100, 100), an=lambda c, b, au_dela: au_dela):
+    def go(e, r=tout, perte_=(58, -2, 4), bil=(20, 40, 100, 100), an=lambda c, b, au_dela: au_dela):
         return [t for _, t in combat(e, r, {1, 2}, lambda i: i > 1000000, lambda i: 100, lambda i: perte_, lambda i: bil, an)]
     assert go(ev(X, A, A, att=50, pv=10, vie=90)) == ['Ana (1) frappé par un trõll hors coterie, Xor (9) : PV -10']
     assert go(ev(X, A, A, att=50)) == ['Ana (1) frappé par un trõll hors coterie, Xor (9)']                   # esquivé
@@ -244,12 +250,13 @@ if __name__ == '__main__':   # python3 -m modules.alertes
     assert un(ev(G, A, A, att=5, pv=60, vie=10))[1] == "Ana (1) perd 60 PV d'un coup (60 % de ses PV), Gowap [Ancêtre] (5000002) | sous 40 % de ses PV : 10/100"
     assert un(ev(B, A, A, att=5, pv=1, vie=90)) == ([], None)
     v = ev(G, A, A, type='Venin', capa_effet='PV : -12', capa_tour=1)
-    assert go(v) == ['Ana (1) perdra 58 PV à sa prochaine activation (58 % de ses PV), risque de mort'] and go(v, perte_=(25, False)) == [] and go(v, perte_=None) == []
+    assert go(v) == ['Ana (1) perdra 58 PV à sa prochaine activation (58 % de ses PV), risque de mort'] and go(v, perte_=(25, 40, 42)) == [] and go(v, perte_=None) == []
+    assert go(v, perte_=(58, 55, 57)) == ['Ana (1) perdra 58 PV à sa prochaine activation (58 % de ses PV), il lui en restera 55 à 57 avec sa régénération']
     assert go(ev(X, G, A, att=5, pv=7, suivant_id=G.id)) == ['Gowap [Ancêtre] (5000002) (suivant de Ana) attaqué par Xor (9) : PV -7']
     assert go(ev(A, M, A, att=5, pv=5)) == ['Effrit [Mythique] (5000001) blessé à environ 70 % : il reste 20 à 40 PV']
     assert go(ev(A, M, A, att=5, pv=5), bil=(40, 50, 100, 100)) == [] and go(ev(A, M, A, att=5, pv=5, mort=True)) == [] and go(ev(A, M, A, att=5, pv=5), bil=None) == []
     assert go(ev(X, A, A, att=50, pv=60, vie=10), {}) == []
-    cles = lambda e: [c for c, _ in combat(e, tout, {1, 2}, lambda i: i > 1000000, lambda i: 100, lambda i: (58, True), lambda i: (20, 40, 100, 100), lambda c, b, au_dela: au_dela)]
+    cles = lambda e: [c for c, _ in combat(e, tout, {1, 2}, lambda i: i > 1000000, lambda i: 100, lambda i: (58, -2, 4), lambda i: (20, 40, 100, 100), lambda c, b, au_dela: au_dela)]
     assert cles(ev(X, A, A, att=50, pv=60, vie=10)) == ['frappe_troll', 'malus_pv', 'pv_bas'] and cles(ev(M, A, A, att=5)) == ['frappe_mythique'] and cles(v) == ['malus_pv']
     assert cles(ev(X, G, A, att=5, suivant_id=G.id)) == ['attaque_suivant'] and cles(ev(A, M, A, att=5, pv=5)) == ['blessure']
     u = N(owner_id=1, owner_nom='Ana', type='DLA activée', pdv=30, pv_max=100)

@@ -23,6 +23,7 @@ from modules.sql_helper import unaccent
 from modules import dla_mail
 from sqlalchemy import cast, String, func
 from sqlalchemy import text as sql_text
+import math
 import datetime, re
 import modules.globals as sg
 
@@ -330,13 +331,13 @@ def decumul(effet, rang, inverse=False):
 
 def actifs_reactivation(en_cours, a_venir, recus, tour=1):
     """BM actifs à la tour-ième activation à venir (1 = la prochaine), décumul recalculé : ceux du mail de DLA qui ont
-    encore au moins `tour` tours (effet d'origine retrouvé depuis leur rang dans ce mail), ceux à venir, puis ceux reçus depuis."""
+    encore au moins `tour` tours (effet d'origine : 'brut', sinon déduit de leur rang dans ce mail), ceux à venir, puis ceux reçus depuis."""
     rangs, actifs = {}, []
     for b in en_cours:
         k = _bm_key(b.get('nom'))
         rangs[k] = rangs.get(k, 0) + 1
         if (b.get('tours') or 0) >= tour:
-            actifs.append((b, decumul(b.get('effets') or '', rangs[k], inverse=True)))
+            actifs.append((b, b.get('brut') or decumul(b.get('effets') or '', rangs[k], inverse=True)))
     actifs += [(b, b.get('effets') or '') for b in a_venir if b.get('tours') is None or b['tours'] >= tour]
     actifs += [(b, b.get('brut') or b.get('effets') or '') for b in recus if (b.get('tours') or 0) >= tour]
     rangs, out = {}, []
@@ -347,10 +348,23 @@ def actifs_reactivation(en_cours, a_venir, recus, tour=1):
     return out
 
 
+def retrouve_bruts(en_cours, recus):
+    """Met dans 'brut' l'effet d'origine des BM du mail de DLA, d'après les mails de réception [(clé du nom, effet)] du plus
+    ancien au plus récent : le mail de DLA donne l'effet réduit et arrondi (55 devient 13, d'où l'on ne déduirait que 52)."""
+    rangs, debut = {}, {}
+    for b in en_cours:
+        k = _bm_key(b.get('nom'))
+        rangs[k] = rangs.get(k, 0) + 1
+        i = next((i for i in range(debut.get(k, 0), len(recus)) if recus[i][0] == k and decumul(recus[i][1], rangs[k]) == b.get('effets')), None)
+        if i is not None:
+            b['brut'], debut[k] = recus[i][1], i + 1
+
+
 def _add_received_bms(session, rows, owners):
     """Ajoute à chaque ligne 'recus' : effets (avec une durée) des combats, sorts et potions dont le
     trõll est la cible, vus par les membres qui partagent leurs événements, depuis sa dernière
-    activation de DLA ; décumul appliqué selon leur rang à la réception ('brut' : l'effet d'origine)."""
+    activation de DLA ; décumul appliqué selon leur rang à la réception ('brut' : l'effet d'origine).
+    Ceux d'avant servent à retrouver l'effet d'origine des BM de son mail de DLA."""
     for r in rows:
         r['recus'] = []
     # Seulement les membres dont la dernière activation est récente (un trõll inactif n'a rien reçu d'utile)
@@ -358,7 +372,7 @@ def _add_received_bms(session, rows, owners):
     targets = {r['id']: r for r in rows if r.get('activation') is not None and r['activation'] > recent and not r.get('stale')}
     if not targets or not owners:
         return
-    since = min(r['activation'] for r in targets.values())
+    since = min(r['activation'] for r in targets.values()) - datetime.timedelta(days=RECUS_DAYS)
     found = session.execute(sql_text(
         "SELECT DISTINCT e.time, b.type, b.capa_effet, b.capa_tour, b.att_id, COALESCE(b.def_id, b.att_id) AS target "
         "FROM unnest(CAST(:owners AS int[])) AS m(o) CROSS JOIN LATERAL ("
@@ -368,21 +382,26 @@ def _add_received_bms(session, rows, owners):
         "WHERE b.capa_effet IS NOT NULL AND b.capa_tour > 0 AND COALESCE(b.def_id, b.att_id) = ANY(:ids) "
         "AND b.type NOT ILIKE 'Prendre un portail%'"),
         {'owners': list(owners), 'since': since, 'ids': list(targets)}).fetchall()
-    seen = set()
+    seen, avant = set(), {}
     for f in sorted(found, key=lambda f: f.time):
         r = targets[f.target]
         key = (f.target, f.time, _bm_key(f.type), f.capa_effet)
-        if f.time <= r['activation'] or key in seen:
+        if key in seen:
             continue
         seen.add(key)
         nom = (f.type or '').strip()
         effet = re.sub(r'\s*\|\s*(Effet de zone|Effet immédiat[^|]*|Durée\s*:[^|]*)', '', f.capa_effet).strip(' |')
         if f.att_id is not None and not Being.is_mob(f.att_id):
             effet = _MAGIQUE.sub(lambda m: m.group(1) + '+0\\' + m.group(2), effet)
+        if f.time <= r['activation']:
+            avant.setdefault(f.target, []).append((_bm_key(nom), effet))
+            continue
         bms = r.get('bms') or {}
         same = [b for b in (bms.get('en_cours') or []) + (bms.get('a_venir') or []) if _bm_key(b.get('nom')) == _bm_key(nom)]
         rang = 1 + len(same) + sum(1 for x in r['recus'] if _bm_key(x['nom']) == _bm_key(nom))
         r['recus'].append({'nom': nom, 'effets': decumul(effet, rang), 'brut': effet, 'tours': f.capa_tour, 'rang': rang, 'time': f.time})
+    for tid, recus in avant.items():
+        retrouve_bruts((targets[tid].get('bms') or {}).get('en_cours') or [], recus)
 
 
 # TOTAUX DES BM ------------------------------------------------------------------------------------
@@ -459,15 +478,23 @@ def bm_totals(row, malus_only=False):
     return now, nxt
 
 
+def bms_du_profil(row):
+    """BM déjà compris dans les totaux du profil (row['reg_bonus'], row['bonus']) : ceux actifs à sa dernière mise à jour,
+    par le mail d'activation de DLA ou le script public"""
+    maj = max([t for t in (row.get('activation'), row.get('sp4')) if t] or [datetime.datetime.now()])
+    return ((row.get('bms') or {}).get('en_cours') or []) + [b for b in row.get('recus') or [] if b['time'] <= maj]
+
+
 def reg_pv_tours(row, n=5):
     """[(bonus de REG, PV, malus de REG, perte de PV)] aux n prochaines activations, décumul recalculé à chacune :
     équipement et BM pour la REG, BM pour les PV ; les malus seuls (BM défavorables) à part"""
     bms = row.get('bms') or {}
+    equip = (row.get('reg_bonus') or 0) - bm_valeur(bm_sum(bms_du_profil(row)), 'REG')
     out = []
     for tour in range(1, n + 1):
         actifs = actifs_reactivation(bms.get('en_cours') or [], bms.get('a_venir') or [], row.get('recus') or [], tour)
         t, m = bm_sum(actifs), bm_sum(actifs, malus_only=True)
-        out.append(((row.get('reg_bonus') or 0) + bm_valeur(t, 'REG'), bm_valeur(t, 'PV'), bm_valeur(m, 'REG'), bm_valeur(m, 'PV')))
+        out.append((equip + bm_valeur(t, 'REG'), bm_valeur(t, 'PV'), bm_valeur(m, 'REG'), bm_valeur(m, 'PV')))
     return out
 
 
@@ -519,9 +546,7 @@ def malus_texte(d, tout=False):
 def malus_status(row):
     """(malus nets actuels, au prochain tour) d'un membre. Équipement = total du profil moins les BM actifs à sa mise à jour
     (mail d'activation de DLA ou script public) ; vérifié : le total retrouve « l'ensemble de vos Bonus-Malus » du mail."""
-    bms = row.get('bms') or {}
-    maj = max([t for t in (row.get('activation'), row.get('sp4')) if t] or [datetime.datetime.now()])
-    actifs = bm_nets(bm_sum((bms.get('en_cours') or []) + [b for b in row.get('recus') or [] if b['time'] <= maj]))
+    actifs = bm_nets(bm_sum(bms_du_profil(row)))
     equip = {l: v - (actifs[l][0] if l in actifs else 0) for l, v in (row.get('bonus') or {}).items()}
 
     def total(totaux):
@@ -618,7 +643,7 @@ def pv_reactivation(pdv, pdv_max, de, reg, pv):
     même au-delà du maximum (soin), puis le résultat est ramené au maximum."""
     if pdv is None or de is None:
         return None, None
-    pv_a = lambda d: pdv + d + reg + pv if pdv_max is None else min(pdv + d + reg + pv, pdv_max)
+    pv_a = lambda d: min(pdv + max(1, d + reg) + pv, pdv_max or math.inf)   # même très malusé, le jeu régénère d'au moins 1
     return pv_a(de), pv_a(3 * de)
 
 
@@ -627,6 +652,7 @@ if __name__ == '__main__':   # python3 -m modules.troll_lookup
     assert pv_reactivation(246, 235, 10, 5, -102) == (159, 179)          # PV au-dessus du maximum : ils amortissent la perte
     assert pv_reactivation(260, 235, 2, 0, -20) == (235, 235)            # puis ramenés au maximum
     assert pv_reactivation(285, 285, 28, 7, -30) == (285, 285)
+    assert pv_reactivation(100, 200, 6, -28, -10) == (91, 91) and pv_reactivation(100, 200, 3, -5, 0) == (101, 104)
     assert pv_reactivation(20, 200, 2, 0, -40) == (-18, -14)              # mort au pire cas
     assert pv_reactivation(None, 200, 2, 0, 0) == (None, None) and pv_reactivation(50, None, 1, 0, 0) == (51, 53)
     d = bm_nets([('ATT', '+0\\-70'), ('DEG', '+0\\+4 -20%D3'), ('ESQ', '+0\\-16 -8'), ('RM', '-16 %'), ('TOUR', '+1h30'), ('Fatigue', '+15')])
@@ -639,6 +665,9 @@ if __name__ == '__main__':   # python3 -m modules.troll_lookup
     r = {'pdv': 200, 'pdv_max': 300, 'reg_de': 10, 'reg_bonus': 5, 'bms': {'en_cours': [{'nom': 'Mortification', 'effets': 'PV : -30', 'tours': 2}]}}
     assert pv_a_venir(r) == '**REG** 10D3 +5 | **PV** -30\nÀ la réactivation : 185 à 205 PV\nT+2 **PV** -30', pv_a_venir(r)
     assert pv_a_venir(dict(r, bms=None)) is None
+    # Le total du profil (42) compte déjà la potion (31) : elle ne s'ajoute pas, et part avec son dernier tour
+    p = dict(r, reg_bonus=42, bms={'en_cours': [{'nom': 'Frimas', 'effets': 'REG : +0\\+31', 'tours': 1}]})
+    assert [t[0] for t in reg_pv_tours(p, 2)] == [42, 11], reg_pv_tours(p, 2)
     d = [menace(dict(r, **x)) for x in ({}, {'bms': None}, {'bms': None, 'pdv': 300}, {'pdv': 300}, {'pdv': 10})]
     assert [(x['bas'], x['mort'], x['plein']) for x in d] == [(185, False, False), (200, False, False), (300, False, True), (285, False, False), (-5, True, False)], d
     # Guldur, 20/12 : six Mortifications de monstres reçues, le jeu en retire 40 PV et non 102
@@ -652,5 +681,10 @@ if __name__ == '__main__':   # python3 -m modules.troll_lookup
     a = actifs_reactivation([m('PV : -15', 0), m('PV : -11', 0), m('PV : -5', 1)], [], [dict(m('PV : -17', 2), brut='PV : -17')], 2)
     assert [x['effets'] for x in a] == ['PV : -17'], a
     assert [x['effets'] for x in actifs_reactivation([m('PV : -30', 2)], [], [], 3)] == []
+    # Pétrìchőre, 29/12 : la 4e Mortification, 13 dans le mail de DLA, valait 55 à la réception et non 52
+    l = [m('PV : -42', 0), m('PV : -13', 0), m('PV : -9', 0), m('PV : -13', 1)]
+    retrouve_bruts(l, [('mortification', 'PV : -%d' % v) for v in (42, 20, 23, 55)])
+    a = actifs_reactivation(l, [], [dict(m('PV : -6', 3), brut='PV : -45'), dict(m('PV : -5', 3), brut='PV : -58')])
+    assert [x['effets'] for x in a] == ['PV : -55', 'PV : -30', 'PV : -23'], a
     assert bm_valeur([('REG', '+0\\-2'), ('PV', '-36'), ('DEG', '+2 +20%D3')], 'REG') == -2 and bm_valeur([('PV', '-4 D3')], 'PV') == 0
     print('OK')
