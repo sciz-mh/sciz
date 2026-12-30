@@ -71,6 +71,8 @@ const ERRORS = {
   2: "Une erreur interne est survenue pendant l'authentification MountyHall.",
   3: "MountyHall n'a pas renvoyé de jeton d'accès.",
   4: "MountyHall n'a pas renvoyé les informations de votre trõll.",
+  5: "Vous n'avez pas autorisé SCIZ sur MountyHall. Recommencez et acceptez la demande pour vous connecter.",
+  6: 'Cette demande de connexion a expiré ou a été ouverte deux fois. Recommencez, dans un seul onglet.',
 }
 const errorMessage = computed(() => {
   const e = route.query.error

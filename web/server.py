@@ -76,7 +76,7 @@ with webapp.app_context():
         webapp.config['JWT_IDENTITY_CLAIM'] = 'identity'
         webapp.config['JWT_VERIFY_SUB'] = False
         webapp.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
-        webapp.config['SESSION_COOKIE_NAME'] = 'session'
+        webapp.config['SESSION_COOKIE_NAME'] = 'sciz_oauth'   # ni « session » (peut être celui d'un autre site du même domaine), ni « sciz_session » (le jeton du site)
         webapp.config['SESSION_COOKIE_SECURE'] = True
         jwt.init_app(webapp)
 
@@ -206,9 +206,15 @@ def login():
     )
     return redirect(url)
 
-def page_extension(jeton):
+# Échecs de connexion que le joueur peut régler lui-même : numéro du message sur la page d'accueil (LandingView) et texte pour l'extension
+ECHECS = {'consent_required': (5, "Vous n'avez pas autorisé SCIZ sur MountyHall. Fermez cette fenêtre, recommencez et acceptez la demande."),
+          'access_denied': (5, "Vous n'avez pas autorisé SCIZ sur MountyHall. Fermez cette fenêtre, recommencez et acceptez la demande."),
+          'mismatching_state': (6, 'Cette demande de connexion a expiré ou a été ouverte deux fois. Fermez cette fenêtre et recommencez.')}
+
+def page_extension(jeton, texte='La connexion à SCIZ a échoué. Fermez cette fenêtre et réessayez.'):
     """Fin de la connexion ouverte par l'extension : le jeton n'est remis qu'à une page du jeu"""
-    texte = 'Connexion réussie, vous pouvez fermer cette fenêtre.' if jeton else 'La connexion à SCIZ a échoué. Fermez cette fenêtre et réessayez.'
+    if jeton:
+        texte = 'Connexion réussie, vous pouvez fermer cette fenêtre.'
     # Le navigateur ne remet le message que si la page qui a ouvert la fenêtre est bien à cette adresse
     envoi = 'if (window.opener) { for (const o of %s) window.opener.postMessage(%s, o); window.close() }' % (json.dumps(EXTENSION_ORIGINES), json.dumps({'sciz_jeton': jeton})) if jeton else ''
     res = make_response('<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><title>SCIZ</title><p>%s</p><script>%s</script></html>' % (texte, envoi))
@@ -245,10 +251,14 @@ def authorize():
         response = requests.get(userinfo_url, headers={**headers, 'Authorization': 'Bearer ' + oResponse['access_token']})
 
     except Exception as e:
-        sg.logger.exception(e)
+        echec = ECHECS.get(getattr(e, 'error', None))
+        if echec: sg.logger.info('Connexion non aboutie : %s', e.error)
+        else: sg.logger.exception(e)
         if auto:
             return jsonify(message='Connexion refusée'), 400
-        return page_extension(None) if ext else redirect('/?error=2')
+        if ext:
+            return page_extension(None, echec[1]) if echec else page_extension(None)
+        return redirect('/?error=%d' % (echec[0] if echec else 2))
     # Create all the user in the maisonnee
     userinfo = response.json()
     # Jamais d'inscription à l'insu du joueur : la première fois, il clique sur « Se connecter »
