@@ -65,6 +65,12 @@ class ChampiPrivate(sg.sqlalchemybase):
     def tooltip(self):
         return '(%s)' % self.champi_id
 
+    @staticmethod
+    def appris():
+        """Fiches remplies par les mails de leur propre trõll (voir TresorPrivate.appris)"""
+        return ChampiPrivate.last_event_update_at.isnot(None)
+
+    # Ni le nom ni la qualité ne sont recopiés (voir TresorPrivate)
     def reconciliate(self, given_session=None):
         from classes.user import User
         user = sg.db.session.get(User, self.viewer_id)
@@ -83,7 +89,5 @@ class ChampiPrivate(sg.sqlalchemybase):
                     for partage in my_partage.coterie.partages_actifs:
                         champi_private = ChampiPrivate(champi_id=self.champi_id, viewer_id=partage.user_id,
                                                        last_reconciliation_at=now, last_reconciliation_by=self.viewer_id)
-                        sg.copy_properties(self, champi_private, ['owner_id', 'picker_id', 'fraicheur', 'nom', 'qualite',
-                                                                    'pos_x', 'pos_y', 'pos_n', 'last_seen_at',
-                                                                  'last_event_at'], False)
+                        sg.copy_properties(self, champi_private, ['owner_id', 'picker_id', 'fraicheur', 'pos_x', 'pos_y', 'pos_n', 'last_seen_at'], False)
                         sg.db.upsert(champi_private, given_session, False)

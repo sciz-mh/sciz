@@ -1174,6 +1174,7 @@ def upsert_privates(mapper, connection, target):
         if tresor_private is None and target.tresor_nom is not None:
             tresor_private = TresorPrivate(tresor_id=target.tresor_id, viewer_id=target.owner_id)
             tresor_private.nom = target.tresor_nom
+            sg.touch(tresor_private, target.time, target.owner_id)   # appris par ce trõll (voir TresorPrivate.appris)
             sg.db.upsert(tresor_private)
 
 

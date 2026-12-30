@@ -21,7 +21,7 @@ from classes.tresor_private import TresorPrivate
 from modules import diplomatie
 from modules.mob_lookup import mob_fiche
 from modules.troll_lookup import coterie_sharers, share_starts, troll_fiche
-from sqlalchemy import text
+from sqlalchemy import func, text
 import datetime, re, time
 import modules.globals as sg
 
@@ -219,9 +219,9 @@ def carte(coterie, user_id, jours=7, pres=None):
 
     mobs = _vus(lignes['monstres'], starts, zones, True)
     d = _details('select b.id, b.nom, m.age, m.tag from sciz.being b join sciz.being_mob m on m.id = b.id where b.id = any(:i) and m.mort is not true', mobs)
-    # Niveau de la CdM d'un membre, sinon celui du bestiaire pour ce nom et cet âge ; propriétaire d'un suivant
-    cdm = _details('select mob_id, max(niv_min), min(niv_max), max(owner_id) filter (where owner_id = any(:e)) from sciz.being_mob_private where mob_id = any(:i) and viewer_id = any(:m) '
-                   'and (niv_min is not null or niv_max is not null or owner_id is not null) group by 1', mobs, m=list(events | vue), e=list(events))
+    # Niveau des CdM faites par les membres, sinon celui du bestiaire pour ce nom et cet âge ; propriétaire d'un suivant
+    cdm = _details('select c.mob_id, max(c.niv_min), min(c.niv_max) from sciz.event_cdm c join sciz.event e on e.id = c.id where c.mob_id = any(:i) and e.owner_id = any(:e) group by 1', mobs, e=list(events))
+    suivis = _details('select distinct mob_id from sciz.being_mob_private where mob_id = any(:i) and viewer_id = any(:m) and owner_id = any(:e)', mobs, m=list(events | vue), e=list(events))
     nivs, vide = niveaux(), (None, None, None)
     out['monstres'] = []
     for i, (t, x, y, n, _, f) in mobs.items():
@@ -235,12 +235,13 @@ def carte(coterie, user_id, jours=7, pres=None):
         if c[0] is not None and c[1] is not None and c[0] <= c[1]:
             lo, hi = c[:2]
         out['monstres'].append({'id': i, 'nom': nom, 'age': age, 'tag': tag or None, 'niv': None if lo is None else [lo, hi],
-                                'famille': famille, 'suivant': c[2] is not None or bool(SUIVANT.search(nom or '')), 'x': x, 'y': y, 'n': n, 'vu': min_(t), 'fantome': f})
+                                'famille': famille, 'suivant': i in suivis or bool(SUIVANT.search(nom or '')), 'x': x, 'y': y, 'n': n, 'vu': min_(t), 'fantome': f})
 
     tresors = _vus(lignes['tresors'], starts, zones)
     d = _details('select id, type from sciz.tresor where id = any(:i) and destroyed is not true', tresors)
-    noms = _details('select tresor_id, max(nom) from sciz.tresor_private where tresor_id = any(:i) and nom is not null and viewer_id = any(:m) group by 1', tresors, m=list(events | vue))
-    out['tresors'] = [{'id': i, 'nom': (noms.get(i) or (None,))[0] or d[i][0] or 'Trésor', 'type': d[i][0], 'x': x, 'y': y, 'n': n, 'vu': min_(t)}
+    noms = dict(sg.db.session.query(TresorPrivate.tresor_id, func.max(TresorPrivate.nom)).filter(TresorPrivate.tresor_id.in_(list(d)), TresorPrivate.nom != None,
+                TresorPrivate.viewer_id.in_(list(events)), TresorPrivate.appris()).group_by(TresorPrivate.tresor_id)) if d and events else {}
+    out['tresors'] = [{'id': i, 'nom': noms.get(i) or d[i][0] or 'Trésor', 'type': d[i][0], 'x': x, 'y': y, 'n': n, 'vu': min_(t)}
                       for i, (t, x, y, n, *_) in tresors.items() if i in d]
 
     champis = _vus(lignes['champignons'], starts, zones)
@@ -439,7 +440,8 @@ def fiche(coterie, genre, id_):
         rows = sg.db.session.query(cls).filter(getattr(cls, cle) == id_, cls.viewer_id.in_(membres)).order_by(cls.last_seen_at.desc().nullslast()).all() if membres else []
         if not rows:
             return None
-        v = lambda a: next((getattr(r, a) for r in rows if getattr(r, a) not in (None, '')), None)
+        siens = [r for r in rows if r.viewer_id in events and any(getattr(r, a, None) for a in ('last_event_update_at', 'stock_vu_at', 'emplacement'))]   # comme appris()
+        v = lambda a: next((getattr(r, a) for r in siens if getattr(r, a) not in (None, '')), None)
         if genre == 'tresors':
             type_ = getattr(sg.db.session.get(base, id_), 'type', None)
             l = [('Type', type_), ('Effet', v('effet')), ('Poids', v('poids')), ('État', v('etat')), ('Mithril', 'oui' if v('mithril') else None)]

@@ -3,7 +3,7 @@
 
 # IMPORTS
 from classes.tresor_meta import MetaTresor
-from sqlalchemy import event, Column, Integer, String, Boolean, DateTime, ForeignKey, Index, PrimaryKeyConstraint
+from sqlalchemy import event, or_, Column, Integer, String, Boolean, DateTime, ForeignKey, Index, PrimaryKeyConstraint
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
 import modules.globals as sg
@@ -100,6 +100,12 @@ class TresorPrivate(sg.sqlalchemybase):
     def nom_complet(self):
         return '%s (%d)' % (self.nom, self.tresor_id)
 
+    @staticmethod
+    def appris():
+        """Fiches remplies par leur propre trõll (ses mails, son inventaire), pas par une ancienne copie venue peut-être d'une autre coterie"""
+        return or_(TresorPrivate.last_event_update_at.isnot(None), TresorPrivate.stock_vu_at.isnot(None), TresorPrivate.emplacement.isnot(None))
+
+    # Ni le nom ni l'effet ne sont recopiés : la fiche d'un membre irait sinon dans ses autres coteries. On les lit chez celui qui les a appris (appris)
     def reconciliate(self, given_session=None):
         from classes.user import User
         user = sg.db.session.get(User, self.viewer_id)
@@ -120,10 +126,7 @@ class TresorPrivate(sg.sqlalchemybase):
                         tresor_private = TresorPrivate(tresor_id=self.tresor_id, viewer_id=partage.user_id,
                                                        last_reconciliation_at=now,
                                                        last_reconciliation_by=self.viewer_id)
-                        sg.copy_properties(self, tresor_private, ['owner_id', 'metatresor_id', 'nom', 'templates',
-                                                                  'mithril', 'effet', 'pos_x', 'pos_y', 'pos_n',
-                                                                  'last_seen_at', 'last_event_at'],
-                                           False)
+                        sg.copy_properties(self, tresor_private, ['owner_id', 'pos_x', 'pos_y', 'pos_n', 'last_seen_at'], False)
                         sg.db.upsert(tresor_private, given_session, False)
 
 

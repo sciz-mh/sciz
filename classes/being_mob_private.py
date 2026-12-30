@@ -197,7 +197,8 @@ class MobPrivate(sg.sqlalchemybase):
     def noter_aggro(self, at, troll_id, nom, source):
         self.aggro_at, self.aggro_id, self.aggro_nom, self.aggro_source, _ = aggro_retenue([f for f in (self.aggro, (at, troll_id, nom, source, self.viewer_id)) if f])
 
-    # L'aggro n'est pas recopiée : chaque ligne garde ce que son trõll a observé, mob_lookup réunit celles de la coterie
+    # Ni l'aggro ni les CdM ne sont recopiées : la fiche d'un membre irait sinon dans ses autres coteries.
+    # mob_lookup réunit l'aggro et les CdM (event_cdm) des membres de la coterie
     def reconciliate(self, given_session=None):
         from classes.user import User
         user = sg.db.session.get(User, self.viewer_id)
@@ -216,20 +217,5 @@ class MobPrivate(sg.sqlalchemybase):
                     for partage in my_partage.coterie.partages_actifs:
                         mob_private = MobPrivate(mob_id=self.mob_id, viewer_id=partage.user_id,
                                                  last_reconciliation_at=now, last_reconciliation_by=self.viewer_id)
-                        sg.copy_properties(self, mob_private,
-                                           ['owner_id', 'blessure', 'capa_desc', 'capa_effet', 'capa_tour',
-                                            'capa_portee',
-                                            'nb_att_tour', 'vit_dep', 'vlc',
-                                            'vole', 'att_dist', 'att_mag', 'dla', 'sang_froid', 'chargement',
-                                            'bonus_malus', 'pos_x', 'pos_y', 'pos_n', 'last_seen_at',
-                                            'last_event_at'], False)
-                        for attr in ['niv', 'pdv', 'att', 'esq', 'deg', 'reg', 'arm', 'arm_phy', 'arm_mag', 'vue', 'mm',
-                                     'rm',
-                                     'tour']:
-                            attr_min = attr + '_min'
-                            attr_max = attr + '_max'
-                            setattr(mob_private, attr_min, sg.do_unless_none(max, (
-                            getattr(mob_private, attr_min), getattr(self, attr_min))))
-                            setattr(mob_private, attr_max, sg.do_unless_none(min, (
-                            getattr(mob_private, attr_max), getattr(self, attr_max))))
+                        sg.copy_properties(self, mob_private, ['owner_id', 'pos_x', 'pos_y', 'pos_n', 'last_seen_at'], False)
                         sg.db.upsert(mob_private, given_session, False)

@@ -4,7 +4,9 @@
 # Monstres connus d'une coterie : derniers rencontrés, recherche (auto-complétion) et fiche ;
 # trõlls et monstres des derniers événements (/sciz event).
 # Comme pour les trõlls (troll_lookup), on lit les lignes des membres qui partagent :
-# - caractéristiques (CdM), blessure, capacité, aggro : membres qui partagent leurs événements ;
+# - caractéristiques, blessure, capacité : seulement les CdM faites par les membres qui partagent leurs événements,
+#   jamais leurs fiches (being_mob_private), où restent d'anciennes copies des CdM de leurs autres coteries ;
+# - aggro : fiches de ces mêmes membres (jamais recopiée) ;
 # - position : membres qui partagent leur vue ou leurs événements, vue par un membre de la coterie.
 
 # IMPORTS
@@ -115,14 +117,12 @@ def mob_fiche(coterie, mob_id):
         return None
     cdm = [r for r in rows if r.viewer_id in events]
     f = {'mob': mob}
-    # Fourchettes les plus serrées des CdM des membres, puis ce que leurs fiches précisent encore (CdM reçues par une autre coterie)
-    lues = sg.db.session.execute(cdms_du_monstre(mob_id, events)).mappings().all() if events else []
-    for a in RANGES:
-        base = recoupe([(c['mob_age'], c[a + '_min'], c[a + '_max']) for c in lues])
-        f[a] = recoupe([(None, *base)] + [(None, getattr(r, a + '_min'), getattr(r, a + '_max')) for r in cdm])
+    lues = sg.db.session.execute(cdms_du_monstre(mob_id, events, TEXTS + ('blessure',))).mappings().all() if events else []
+    for a in RANGES:   # fourchettes les plus serrées
+        f[a] = recoupe([(c['mob_age'], c[a + '_min'], c[a + '_max']) for c in lues])
     latest = sorted((r for r in cdm if r.last_event_update_at), key=lambda r: r.last_event_update_at, reverse=True)
     for a in TEXTS + ('blessure',):
-        f[a] = next((getattr(r, a) for r in latest if getattr(r, a) is not None), None)
+        f[a] = next((c[a] for c in reversed(lues) if c[a] is not None), None)
     f['maj'] = latest[0].last_event_update_at if latest else None
     # PV restants estimés d'après la blessure (même calcul que MobPrivate.vie_min / vie_max)
     b, (pmin, pmax) = f['blessure'], f['pdv']

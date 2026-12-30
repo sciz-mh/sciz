@@ -205,10 +205,10 @@ def recoupe(cdms):
     return out
 
 
-def cdms_du_monstre(mob_id, trolls):
-    """Requête des CdM de ces trõlls sur ce monstre, dans l'ordre : âge et fourchettes"""
+def cdms_du_monstre(mob_id, trolls, autres=()):
+    """Requête des CdM de ces trõlls sur ce monstre, dans l'ordre : âge, fourchettes et ces autres colonnes"""
     c, e = cdmEvent.__table__, Event.__table__
-    return select(c.c.mob_age, *(c.c[a + b] for a in FOURCHETTES for b in ('_min', '_max'))).select_from(c.join(e, e.c.id == c.c.id)).where(
+    return select(c.c.mob_age, *(c.c[a + b] for a in FOURCHETTES for b in ('_min', '_max')), *(c.c[a] for a in autres)).select_from(c.join(e, e.c.id == c.c.id)).where(
         c.c.mob_id == mob_id, e.c.owner_id.in_(list(trolls))).order_by(e.c.time, e.c.id)
 
 
@@ -231,9 +231,7 @@ def upsert_mob_private(mapper, connection, target):
                             'vole', 'att_dist', 'att_mag', 'dla', 'sang_froid', 'chargement', 'bonus_malus'], False)
     cdms = connection.execute(cdms_du_monstre(target.mob_id, [target.owner_id])).mappings().all()   # celle-ci comprise
     for attr in FOURCHETTES:
-        # Puis ce que la fiche savait déjà (CdM d'autres membres), sauf si cela contredit
-        lo, hi = recoupe([(None, *recoupe([(c['mob_age'], c[attr + '_min'], c[attr + '_max']) for c in cdms])),
-                          (None, getattr(mob_private, attr + '_min'), getattr(mob_private, attr + '_max'))])
+        lo, hi = recoupe([(c['mob_age'], c[attr + '_min'], c[attr + '_max']) for c in cdms])
         setattr(mob_private, attr + '_min', lo)
         setattr(mob_private, attr + '_max', hi)
     sg.touch(mob_private, target.time, target.owner_id)

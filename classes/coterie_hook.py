@@ -62,7 +62,7 @@ class Hook(sg.sqlalchemybase):
     # Use the hook to get specific treasures
     def get_treasures_for(self, treasures_id, maximum=100):
         users_id = self.coterie.members_list_sharing(True, None, True)
-        q = sg.db.session.query(TresorPrivate).join(TresorPrivate.tresor_meta).filter(TresorPrivate.viewer_id.in_(users_id))
+        q = sg.db.session.query(TresorPrivate).join(TresorPrivate.tresor_meta).filter(TresorPrivate.viewer_id.in_(users_id), TresorPrivate.appris(), TresorPrivate.nom != None)
         return [{
             'id': t.tresor_id,
             'type': t.type,
@@ -70,7 +70,7 @@ class Hook(sg.sqlalchemybase):
             'templates': t.templates,
             'mithril': t.mithril,
             'effet': t.effet,
-        } for t in self._latest(q, TresorPrivate.tresor_id, treasures_id[:maximum], TresorPrivate.last_reconciliation_at.desc().nullslast())]
+        } for t in self._latest(q, TresorPrivate.tresor_id, treasures_id[:maximum], TresorPrivate.last_event_update_at.desc().nullslast())]
 
     # Use the hook to get specific portals
     def get_portals_for(self, portals_id, maximum=100):
@@ -115,7 +115,7 @@ class Hook(sg.sqlalchemybase):
     # Use the hook to get specific mushrooms
     def get_mushrooms_for(self, mushrooms_id, maximum=100):
         users_id = self.coterie.members_list_sharing(True, None, True)
-        q = sg.db.session.query(ChampiPrivate).filter(ChampiPrivate.viewer_id.in_(users_id), ChampiPrivate.nom != None)
+        q = sg.db.session.query(ChampiPrivate).filter(ChampiPrivate.viewer_id.in_(users_id), ChampiPrivate.appris(), ChampiPrivate.nom != None)
         return [{
             'id': m.champi_id,
             'nom': m.nom,
