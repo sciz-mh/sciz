@@ -105,6 +105,10 @@ class tresorEvent(Event):
         m = re.search(r'avez\s+déplacé[^\n]+?(dans\s+le\s+stock\s+de\s+la\s+tanière)\s+\[(\d+)\]\s*([^\n]+?)\.?\s*\n', self.mail_body or '')
         if m:
             return '%s %s (%s)' % (m.group(1), m.group(3), m.group(2))
+        # Identification de masse : le mail ne dit pas lequel des suivants
+        m = re.search(r'trésors\s+se\s+trouvent\s+(?:(sur\s+un)\s+de\s+vos\s+(suivant)s|dans\s+le\s+lieu\s*:\s*([^\n]+?)\s*\[(\d+)\]\s*([^\n]+?)\s*\n)', self.mail_body or '')
+        if m:
+            return 'sur un suivant' if m.group(2) else 'dans %s %s (%s)' % (m.group(3).rstrip(' :'), m.group(5), m.group(4))
         m = re.search(r'trésor\s+se\s+trouve\s+sur\s+(?:une?\s+)?([^\n]+?\(\d+\))', self.mail_body or '') if (self.type or '').startswith('Identification') else None
         return 'sur ' + m.group(1) if m else None
 
@@ -118,7 +122,7 @@ class tresorEvent(Event):
             return None
         r = tresorEvent(**{c.key: getattr(self, c.key) for c in inspect(tresorEvent).column_attrs if c.key not in self.PAR_CIBLE})
         set_committed_value(r, 'owner', self.owner)   # nom du trõll, sans rattacher r à la session
-        r.nom = '%d trésors' % len(self.cibles)
+        r.nom = ' '.join(filter(None, ('%d trésors' % len(self.cibles), self.lieu_texte)))
         return r
 
     @property
@@ -250,7 +254,7 @@ def upsert_tresor_private(mapper, connection, target):
         sg.copy_properties(target, tresor_private, ['nom', 'templates', 'mithril', 'effet', 'poids'], False)
     if not sg.stale(tresor_private, target.time):
         if target.perte or 'déplacement' in target.type: tresor_private.owner_id = None
-        elif target.pos_x is None: tresor_private.owner_id = target.owner_id
+        elif target.pos_x is None and not (target.lieu_texte or '').startswith('dans '): tresor_private.owner_id = target.owner_id
         sg.copy_properties(target, tresor_private, ['etat', 'pos_x', 'pos_y', 'pos_n'], False)
     sg.touch(tresor_private, target.time, target.owner_id)
     # Upsert it
