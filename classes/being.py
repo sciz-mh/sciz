@@ -7,6 +7,18 @@ import re
 import modules.globals as sg
 
 
+# Un même monstre change de nom : « Créature Floue » vu de trop loin, « Démon Flou » dans une CdM floue, « Poisson Rouge » le 1er avril
+DEGUISEMENT = re.compile(r'\bCréature Floue\b|\bPoisson Rouge\b|\bAbishaii? Rose\b')
+FAMILLE_FLOUE = re.compile(r'^(?:[Uu]ne?\s+)?(?:Animal|Démon|Humano[iï]de|Insecte|Monstre|Mort-Vivant) Floue?\b')
+
+
+def rang_nom(nom):
+    """2 : vrai nom ; 1 : sa famille seulement ; 0 : déguisement ; -1 : aucun. Un nom ne remplace jamais un nom de rang supérieur."""
+    if not nom:
+        return -1
+    return 0 if DEGUISEMENT.search(nom) else 1 if FAMILLE_FLOUE.search(nom) else 2
+
+
 # CLASS DEFINITION
 class Being(sg.sqlalchemybase):
 

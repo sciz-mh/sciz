@@ -3,7 +3,7 @@
 
 # IMPORTS
 from classes.event import Event
-from classes.being import Being
+from classes.being import Being, rang_nom
 from classes.being_mob import Mob
 from classes.being_mob_private import MobPrivate
 from classes.being_troll_private import TrollPrivate
@@ -148,11 +148,7 @@ class cdmEvent(Event):
     # CdM floue : fourchettes larges et nom caché (« Démon Flou ») ; garder le vrai nom s'il est connu
     def build_floue(self):
         self.build()
-        mob = sg.db.session.get(Mob, self.mob_id)
-        if mob is not None and mob.nom:
-            self.mob_nom, self.mob_age, self.mob_tag = mob.nom, mob.age, mob.tag
-        else:
-            self.mob_nom = re.sub(r'^une?\s+', '', self.mob_nom or '')   # « un Démon Flou » → « Démon Flou »
+        self.mob_nom = re.sub(r'^une?\s+', '', self.mob_nom or '')   # « un Démon Flou » → « Démon Flou »
         self.mob_age, self.mob_tag = self.mob_age or '', self.mob_tag or ''   # pas d'âge dans une CdM floue (colonne obligatoire)
 
     # Additional build logics
@@ -160,6 +156,10 @@ class cdmEvent(Event):
         super().build()
         # Name
         self.mob_nom, self.mob_age, self.mob_tag = Being.parse_name(self.mob_id, self.mob_nom)
+        if rang_nom(self.mob_nom) < 2:   # le bestiaire se range par nom : garder celui que l'on connaît déjà
+            mob = sg.db.session.get(Mob, self.mob_id)
+            if mob is not None and rang_nom(mob.nom) >= rang_nom(self.mob_nom):
+                self.mob_nom, self.mob_age, self.mob_tag = mob.nom, mob.age, mob.tag
         if self.mob_race: self.mob_race = self.mob_race.strip()   # tabulation finale dans certains mails
         # cdmEvent Niv 1
         attrs = ['niv', 'pdv', 'att', 'esq', 'deg', 'reg', 'arm', 'arm_phy', 'vue']

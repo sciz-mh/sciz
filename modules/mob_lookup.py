@@ -8,6 +8,7 @@
 # - position : membres qui partagent leur vue ou leurs événements, vue par un membre de la coterie.
 
 # IMPORTS
+from classes.being import rang_nom
 from classes.being_mob import Mob
 from classes.being_mob_private import MobPrivate, aggro_retenue
 from classes.event_cdm import FOURCHETTES as RANGES, cdms_du_monstre, recoupe
@@ -26,9 +27,17 @@ def _members(coterie):
 
 
 def proprietaires(coterie, ids):
-    """[{id, nom}] : le propriétaire de ces suivants, le dernier connu d'un membre (même règle que mob_fiche)"""
-    q = sg.db.session.query(MobPrivate).filter(MobPrivate.viewer_id.in_(_members(coterie)[1]), MobPrivate.mob_id.in_(ids), MobPrivate.owner_id != None)
+    """[{id, nom}] : le propriétaire de ces suivants, s'il partage ses événements avec la coterie (même règle que mob_fiche et carte).
+    La fiche d'un membre ne suffit pas : elle contient aussi ce que lui ont appris ses autres coteries."""
+    events, members = _members(coterie)
+    q = sg.db.session.query(MobPrivate).filter(MobPrivate.viewer_id.in_(members), MobPrivate.mob_id.in_(ids), MobPrivate.owner_id.in_(events))
     return [{'id': m.mob_id, 'nom': '%s (%d)' % (m.owner.nom, m.owner_id)} for m in q.distinct(MobPrivate.mob_id).order_by(MobPrivate.mob_id, MobPrivate.last_seen_at.desc().nullslast())]
+
+
+def vrais_noms(ids):
+    """{id: (nom, âge)} de ceux dont on connaît le vrai nom"""
+    q = sg.db.session.query(Mob.id, Mob.nom, Mob.age).filter(Mob.id.in_(ids)) if ids else []
+    return {i: (nom.split(' [')[0], age) for i, nom, age in q if rang_nom(nom) == 2}   # sans le surnom d'un suivant
 
 
 def recent_mobs(coterie, limit=25, days=10):
@@ -123,8 +132,8 @@ def mob_fiche(coterie, mob_id):
     seen = sorted((r for r in rows if r.pos_x is not None and r.last_seen_at and r.last_seen_by in members),
                   key=lambda r: r.last_seen_at, reverse=True)
     f['pos'] = (seen[0].pos_x, seen[0].pos_y, seen[0].pos_n, seen[0].last_seen_at, seen[0].last_seen_by, seen[0].last_seen_with) if seen else None
-    # Propriétaire d'un suivant : le plus récemment connu d'un membre
-    suivi = max((r for r in rows if r.owner is not None), key=lambda r: r.last_seen_at or datetime.datetime.min, default=None)
+    # Propriétaire d'un suivant : seulement s'il est de la coterie, le plus récemment connu
+    suivi = max((r for r in rows if r.owner_id in events), key=lambda r: r.last_seen_at or datetime.datetime.min, default=None)
     f['proprietaire'] = '%s (%d)' % (suivi.owner.nom, suivi.owner_id) if suivi else None
     f['aggro'] = None if mob.mort else aggro_retenue([r.aggro for r in cdm if r.aggro])
     return f

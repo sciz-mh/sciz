@@ -834,7 +834,7 @@ def extension_vue(hook):
     """Tout ce que la coterie sait de la vue affichée, en un appel. Chaque clé demandée est rendue."""
     data = request.get_json() or {}
     try:
-        ids = {k: [int(i) for i in data[k]][:1000] for k in ('tresors', 'champignons', 'portails', 'trolls', 'suivants') if k in data}
+        ids = {k: [int(i) for i in data[k]][:1000] for k in ('tresors', 'champignons', 'portails', 'trolls', 'suivants', 'flous') if k in data}
         pieges, zone = ([int(data[c][k]) for k in ('x', 'y', 'n', 'h', 'v')] if c in data else None for c in ('pieges', 'zone'))
         monstres = [{'name': str(m[0]), 'age': str(m[1])} for m in data.get('monstres') or []][:2000]
     except (TypeError, ValueError, KeyError, IndexError):
@@ -857,6 +857,9 @@ def extension_vue(hook):
         # Hors coterie : ceux dont le Trollarium a quelque chose à dire
         autres = set(ids['trolls']) - {t['id'] for t in res['trolls']}
         res['connus'] = sorted(troll_lookup.combattus(autres, troll_lookup.coterie_sharers(hook.coterie)[1]))
+    if 'flous' in ids:   # « Créature Floue » dans le jeu : le vrai nom, si quelqu'un a vu ce monstre de plus près
+        res['noms'] = mob_lookup.vrais_noms(ids['flous'])
+        monstres += [{'name': n, 'age': a} for n, a in res['noms'].values() if a]
     if 'suivants' in ids: res['suivants'] = mob_lookup.proprietaires(hook.coterie, ids['suivants'])
     # Ce que la coterie a vu dans la zone affichée : l'extension écarte ce que le jeu montre
     if zone and 'trolls' in ids:
@@ -864,6 +867,8 @@ def extension_vue(hook):
         res['caches'] = [t for t in carte.dans_zone(hook.coterie, 'trolls', *zone) if t['id'] not in connus]
     elif zone and 'suivants' in ids:
         res['caches'] = [m for m in carte.dans_zone(hook.coterie, 'monstres', *zone) if m['id'] not in ids['suivants']]
+        avec_maitre = carte._suivants()
+        for m in res['caches']: m['suivant'] = m['id'] in avec_maitre
         monstres += [{'name': m['nom'], 'age': m['age']} for m in res['caches'] if m['age']]
     if 'monstres' in data: res['monstres'] = sg.req.bestiaire_check(monstres)
     if 'suivants' in ids: res['blesses'] = recap.blesses(hook, ids['suivants'] + [m['id'] for m in res.get('caches', ())])

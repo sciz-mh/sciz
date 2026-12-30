@@ -220,8 +220,8 @@ def carte(coterie, user_id, jours=7, pres=None):
     mobs = _vus(lignes['monstres'], starts, zones, True)
     d = _details('select b.id, b.nom, m.age, m.tag from sciz.being b join sciz.being_mob m on m.id = b.id where b.id = any(:i) and m.mort is not true', mobs)
     # Niveau de la CdM d'un membre, sinon celui du bestiaire pour ce nom et cet âge ; propriétaire d'un suivant
-    cdm = _details('select mob_id, max(niv_min), min(niv_max), max(owner_id) from sciz.being_mob_private where mob_id = any(:i) and viewer_id = any(:m) '
-                   'and (niv_min is not null or niv_max is not null or owner_id is not null) group by 1', mobs, m=list(events | vue))
+    cdm = _details('select mob_id, max(niv_min), min(niv_max), max(owner_id) filter (where owner_id = any(:e)) from sciz.being_mob_private where mob_id = any(:i) and viewer_id = any(:m) '
+                   'and (niv_min is not null or niv_max is not null or owner_id is not null) group by 1', mobs, m=list(events | vue), e=list(events))
     nivs, vide = niveaux(), (None, None, None)
     out['monstres'] = []
     for i, (t, x, y, n, _, f) in mobs.items():

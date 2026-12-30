@@ -2,8 +2,8 @@
 # -*- coding: utf-8 -*-
 
 # IMPORTS
-from classes.being import Being
-from sqlalchemy import event, func, literal, Column, Integer, String, Boolean, ForeignKey
+from classes.being import Being, rang_nom
+from sqlalchemy import event, func, inspect, literal, Column, Integer, String, Boolean, ForeignKey
 from sqlalchemy.orm import relationship
 from sqlalchemy.ext.hybrid import hybrid_property
 from classes.being_mob_meta import MetaMob
@@ -72,6 +72,14 @@ class Mob(Being):
         return mob
 
 # SQLALCHEMY LISTENERS (same listener types executed in order)
+@event.listens_for(Mob, 'before_update')
+def garde_vrai_nom(mapper, connection, target):
+    avant = inspect(target).attrs.nom.history.deleted
+    if avant and rang_nom(target.nom) < rang_nom(avant[0]):
+        for attr in ('nom', 'age', 'tag'):   # l'âge et le surnom vont avec le nom
+            ancien = inspect(target).attrs[attr].history.deleted
+            if ancien: setattr(target, attr, ancien[0])
+
 @event.listens_for(Mob, 'before_insert')
 @event.listens_for(Mob, 'before_update')
 def link_metamob(mapper, connection, target):

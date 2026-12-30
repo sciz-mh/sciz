@@ -5,7 +5,7 @@ from classes.capa_meta import MetaCapa
 from classes.being_troll import Troll
 from classes.being_troll_private import TrollPrivate
 from classes.being_troll_private_capa import TrollPrivateCapa
-from classes.being import Being
+from classes.being import Being, rang_nom
 from classes.being_mob import Mob
 from classes.being_mob_meta import MetaMob
 from classes.being_mob_private import MobPrivate
@@ -25,6 +25,13 @@ import modules.globals as sg
 def changes(maj, en_base):
     """Les lignes de maj ({'id': …, colonne: valeur}) dont une valeur diffère de en_base ({id en texte : ligne})"""
     return [d for d in maj if any(str(v) != str(en_base.get(str(d['id']), {}).get(k)) for k, v in d.items())]
+
+
+def sans_deguisement(d, connu):
+    """La mise à jour d'un monstre, sans son nom si celui que l'on connaît est meilleur (voir rang_nom)"""
+    if not connu or 'nom' not in d or rang_nom(d['nom']) >= rang_nom(connu['nom']):
+        return d
+    return {k: v for k, v in d.items() if k not in ('nom', 'age', 'tag')}
 
 
 # CLASS DEFINITION
@@ -491,7 +498,9 @@ class MhCaller:
                     if cls in (Mob, Tresor) and maj:   # presque toujours déjà à jour : ne réécrit que ce qui change
                         cols = sorted({k for d in maj for k in d})
                         rows = sg.db.session.query(*(getattr(cls, k) for k in cols)).filter(cls.id.in_([d['id'] for d in maj]))
-                        maj = changes(maj, {str(r.id): r._asdict() for r in rows})
+                        connus = {str(r.id): r._asdict() for r in rows}
+                        if cls is Mob: maj = [sans_deguisement(d, connus.get(str(d['id']))) for d in maj]
+                        maj = changes(maj, connus)
                     if maj:
                         session = sg.db.new_session()
                         session.bulk_update_mappings(cls, maj)
@@ -674,4 +683,8 @@ if __name__ == '__main__':   # python3 -m modules.mh_caller
     base = {'1': {'id': 1, 'age': 'Bébé', 'mort': False}, '2': {'id': 2, 'age': None, 'mort': True}}
     assert changes([{'id': '1', 'age': 'Bébé', 'mort': False}], base) == []
     assert [d['id'] for d in changes([{'id': '1', 'age': 'Jeune'}, {'id': '2', 'age': 'Bébé'}, {'id': '2', 'mort': False}, {'id': '3', 'age': 'Bébé'}], base)] == ['1', '2', '2', '3']
+    assert [rang_nom(n) for n in (None, 'une Créature Floue', 'Gros Abishaii Rose', '**** un Poisson Rouge', 'un Démon Flou', 'Gnoll Flou', 'Mohrg')] == [-1, 0, 0, 0, 1, 2, 2]
+    vu = {'id': '5', 'nom': 'Créature Floue', 'mort': False}
+    assert sans_deguisement(vu, {'nom': 'Gnoll Flou'}) == {'id': '5', 'mort': False} and sans_deguisement(vu, {'nom': 'Poisson Rouge'}) == vu == sans_deguisement(vu, None)
+    assert sans_deguisement({'id': '5', 'nom': 'Gnoll Flou', 'age': 'Ancien'}, {'nom': 'Poisson Rouge'})['nom'] == 'Gnoll Flou'
     print('mh_caller : ok')
