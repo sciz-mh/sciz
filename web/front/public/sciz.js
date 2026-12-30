@@ -2,7 +2,7 @@
 // @name        SCIZ
 // @namespace   https://www.sciz.fr
 // @description Ce que votre coterie sait, affiché dans MountyHall
-// @version     1.0
+// @version     1.01
 // @match       https://games.mountyhall.com/mountyhall/MH_Play/Play_vue*
 // @match       https://games.mountyhall.com/mountyhall/MH_Play/Play_evenement.php*
 // @match       https://games.mountyhall.com/mountyhall/MH_Play/Play_news.php*
@@ -51,6 +51,12 @@
     const m = /^\s*(.+?)\s*\[([^\]]+)\]/.exec(texte || '')
     return m ? [m[1], m[2]] : null
   }
+
+  // Un suivant appartient à un trõll. Les golems d'argile, de chair, de fer, de neige et de pierre sont aussi des monstres sauvages : gardés
+  const estSuivant = (nom) => /apprivois|domestique|^familier\b|^nâ-hàniym|^gowap express|^golem de (cuir|m[ée]tal|mithril|papier)\b/i.test(nom || '')
+
+  // Vu de trop loin, ou déguisé le 1er avril : le jeu cache le vrai nom (même règle que rang_nom du serveur)
+  const estDeguise = (nom) => /^(Créature Floue|Poisson Rouge|(.* )?Abishaii? Rose)(?= |$)/.test(nom || '')
 
   // Même calcul que la colonne « Dist. » du jeu
   const distance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.n - b.n))
@@ -124,7 +130,7 @@
   }
 
   if (typeof document === 'undefined') {
-    globalThis.SCIZ_TEST = { heure, nomAge, distance, associe, concernee, couleurPv, etatTroll, compare, largeurs }
+    globalThis.SCIZ_TEST = { heure, nomAge, distance, associe, concernee, couleurPv, etatTroll, compare, largeurs, estSuivant, estDeguise }
     return
   }
 
@@ -598,11 +604,14 @@
   // ---------- Ma Vue
 
   const table = (bloc) => document.querySelector('#VUE_' + bloc + ' tbody')
-  const lignes = (bloc) => [...(table(bloc)?.rows || [])].filter((tr) => tr.querySelector('td.ref'))
+  const lignes = (bloc) => [...(table(bloc)?.rows || [])].filter((tr) => tr.querySelector('td.ref') && caseNom(tr))
   const ref = (tr) => Number(tr.querySelector('td.ref').textContent)
   const refs = (bloc) => lignes(bloc).map(ref).sort((a, b) => a - b)
   // La case Dist. a aussi une valeur de tri quand le joueur affiche les distances en H|V
-  const caseNom = (tr) => tr.querySelector('td[data-sort-value]:not(.dist)')
+  // (celle de Guilde aussi) ; celle du nom n'en a pas toujours : sa colonne la désigne alors
+  const caseNom = (tr) => [...tr.cells].find((td) => 'sortValue' in td.dataset && !td.matches('.dist, .col-auto-mask')) ||
+    tr.cells[[...(tr.closest('table').tHead?.rows[0]?.cells || [])].findIndex((c) => c.textContent.trim() === 'Nom')]
+  const nomDe = (tr) => caseNom(tr).dataset.sortValue || caseNom(tr).textContent.trim()
 
   function position () {
     try { return JSON.parse(document.getElementById('position').dataset.position) } catch { return null }
@@ -730,7 +739,7 @@
           presents.add(ref(tr))
           const t = connus.get(ref(tr))
           if (t) pose(caseNom(tr), 'troll', cleTroll(t), () => infosTroll(t, true))
-          else if (autres.has(ref(tr))) pose(caseNom(tr), 'troll', String(ref(tr)), () => [ligne(lienTroll({ id: ref(tr), nom: caseNom(tr).dataset.sortValue }, true))])
+          else if (autres.has(ref(tr))) pose(caseNom(tr), 'troll', String(ref(tr)), () => [ligne(lienTroll({ id: ref(tr), nom: nomDe(tr) }, true))])
           else retire(caseNom(tr), 'troll')
         }
         ajusteTrolls()
@@ -750,10 +759,11 @@
     },
     async monstres (demande) {
       if (!lignes('monstres').length) return
-      const noms = lignes('monstres').map((tr) => nomAge(caseNom(tr)?.dataset.sortValue)).filter(Boolean)
+      const noms = lignes('monstres').map((tr) => nomAge(nomDe(tr))).filter(Boolean)
       const uniques = [...new Map(noms.map((n) => [n.join(' '), n])).values()].sort((a, b) => a.join() < b.join() ? -1 : 1)
       const ici = position()
-      const d = await demande('vue', { monstres: uniques, suivants: refs('monstres'), ...zone(ici) })
+      const flous = lignes('monstres').filter((tr) => estDeguise(nomDe(tr))).map(ref).sort((a, b) => a - b)
+      const d = await demande('vue', { monstres: uniques, suivants: refs('monstres'), ...(flous.length ? { flous } : {}), ...zone(ici) })
       if (!d) return
       return () => {
         const connus = new Set(d.monstres)
@@ -766,17 +776,19 @@
         const presents = new Set()
         for (const tr of lignes('monstres')) {
           presents.add(ref(tr))
-          const n = nomAge(caseNom(tr)?.dataset.sortValue)
+          const vrai = d.noms?.[ref(tr)]
+          const n = vrai || nomAge(nomDe(tr))
           const fiche = n && connus.has(n.join(' '))
           const maitre = maitres.get(ref(tr))
           const [etat, cleEtat] = blessure(d.blesses?.[ref(tr)])
-          if (!fiche && !maitre && !etat) { retire(caseNom(tr), 'monstre'); continue }
-          pose(caseNom(tr), 'monstre', ref(tr) + '|' + (fiche ? n.join(' ') : '') + '|' + (maitre || '') + '|' + cleEtat, () => [ligne(
+          if (!fiche && !maitre && !etat && !vrai) { retire(caseNom(tr), 'monstre'); continue }
+          pose(caseNom(tr), 'monstre', ref(tr) + '|' + (fiche || vrai ? n.join(' ') : '') + '|' + (maitre || '') + '|' + cleEtat, () => [ligne(
+            vrai && el('b', { textContent: vrai[0] + (vrai[1] ? ' [' + vrai[1] + ']' : '') + (etat || maitre ? ' | ' : '') }),
             etat, maitre ? (etat ? '| ' : '') + 'appartenant à ' + maitre : null, lien(n, ref(tr), true))])
         }
         if (!ici) return
         // Le joueur a masqué les gowaps au-delà d'une case : ils ne sont pas invisibles pour autant
-        const caches = parDistance(ici, (d.caches || []).filter((m) => !presents.has(m.id))).filter((m) => m.dist <= 1 || !/gowap/i.test(m.nom) || !sansGowap())
+        const caches = parDistance(ici, (d.caches || []).filter((m) => !presents.has(m.id) && !m.suivant && !estSuivant(m.nom))).filter((m) => m.dist <= 1 || !/gowap/i.test(m.nom) || !sansGowap())
         bloc('monstres', 'caches', 'Monstres invisibles dans votre vue (' + caches.length + ')', false,
           ['Dist.', 'Réf.', 'Nom', 'X', 'Y', 'N', 'Vu le', 'Position connue par', 'État'],
           caches.map((m) => ({ cle: [...cleRang(m), blessure(d.blesses?.[m.id])[1]], cases: [m.dist, m.id, el('a', { href: 'javascript:PVM(' + Number(m.id) + ')', textContent: m.nom + (m.age ? ' [' + m.age + ']' : '') }), m.pos_x, m.pos_y, m.pos_n, m.vu_le, m.source, ligne(blessure(d.blesses?.[m.id])[0], lien([m.nom, m.age], m.id))] })))
@@ -1090,6 +1102,9 @@
     .titres button { display: block; width: 100%; padding: 6px 8px; border: 0; background: none; color: inherit; font: 12px/1.3 sans-serif; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
     .titres button:hover, .titres button:focus-visible { background: rgba(138,0,0,.12); } .titres .neuf { font-weight: bold; } .titres .neuf::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 99px; background: #b00000; }
     .grand.ailleurs { background: #17507a; }
+    .invitation { margin-bottom: 8px; padding: 7px; border: 2px solid #17507a; border-radius: 4px; } .invitation p { margin: 0 0 5px; overflow-wrap: anywhere; } .invitation .desc { max-height: 80px; overflow: auto; white-space: pre-line; }
+    .invitation label { display: flex; align-items: center; gap: 6px; padding: 2px 0; } .invitation input { margin: 0; }
+    .reponses { display: flex; gap: 6px; margin-top: 6px; } .reponses .grand.grand { margin: 0; } .reponses .grand:disabled { opacity: .5; }
     .grand + .grand { margin-top: 6px; } .second { background: #6b5a45 !important; }
     #barre { position: fixed; z-index: 2147483001; left: 50%; bottom: 44px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; align-items: center; max-width: calc(100vw - 16px); padding: 6px 9px; background: ${PARCHEMIN}; color: #221a15; border: 2px solid #33261c; border-radius: 6px; box-shadow: 0 3px 12px rgba(0,0,0,.45); font-size: 12px; }
     #barre button { padding: 4px 9px; border: 0; border-radius: 4px; background: #8a0000; color: #fff; font-size: 12px; cursor: pointer; } #barre button:disabled { opacity: .5; cursor: default; }
@@ -1260,6 +1275,34 @@
     rafraichit()
   }
 
+  // Invitations à une coterie : on choisit ce qu'on partage, puis on accepte ou on refuse, comme sur sciz.fr
+  const PARTAGES = { sharingEvents: 'Mes événements', sharingProfile: 'Mon profil', sharingView: 'Ma vue', sharingInventaire: 'Mon inventaire', sharingInventaireGuilde: 'Mon inventaire de guilde' }
+  const refus = new Set()   // cases décochées : le panneau se redessine à chaque nouvelle
+  let repond = false
+  async function repondInvitation (inv, accepte) {
+    if (repond) return
+    repond = true
+    message = ''
+    panneau()
+    try {
+      await appel('/api/extension/invitation/' + inv.id, { accepte, ...Object.fromEntries(Object.keys(PARTAGES).map((k) => [k, !refus.has(inv.id + k)])) })
+    } catch (e) { message = e.statut === 401 ? "Cette invitation n'est plus valable." : e.statut ? e.message : 'SCIZ est injoignable.' }
+    const neuf = await appel('/api/extension/moi').catch(() => null)
+    repond = false
+    if (neuf) { moi = neuf; memorise('moi.' + troll, moi) }
+    panneau()
+    boite.querySelector('select')?.focus()
+  }
+  const invitation = (inv) => el('div', { className: 'invitation', role: 'group', ariaLabel: 'Invitation : ' + inv.nom },
+    el('p', {}, 'Invitation à rejoindre ', el('b', { textContent: inv.nom })),
+    inv.desc ? el('p', { className: 'desc', textContent: inv.desc }) : null,
+    el('p', { textContent: 'Je partage :' }),
+    ...Object.entries(PARTAGES).map(([k, nom]) => el('label', {}, el('input', { type: 'checkbox', checked: !refus.has(inv.id + k), disabled: repond,
+      onchange: (e) => { refus[e.target.checked ? 'delete' : 'add'](inv.id + k) } }), nom)),
+    el('div', { className: 'reponses' },
+      el('button', { type: 'button', className: 'grand', textContent: 'Accepter', disabled: repond, onclick: () => repondInvitation(inv, true) }),
+      el('button', { type: 'button', className: 'grand second', textContent: 'Refuser', disabled: repond, onclick: () => repondInvitation(inv, false) })))
+
   function panneau () {
     chauve.classList.toggle('alerte', !moi)
     chauve.classList.toggle('masque', masque)
@@ -1269,13 +1312,14 @@
     const nb = (n) => n + (n > 1 ? ' échos non lus' : ' écho non lu')
     const enAttente = (moi?.coteries || []).filter((c) => c.echos)
     const autres = enAttente.filter((c) => c !== ici)
+    const invitations = moi?.invitations || []
     pastille.hidden = !ici?.echos
-    ailleurs.hidden = !autres.length
-    chauve.classList.toggle('nonlus', !!enAttente.length)
+    ailleurs.hidden = !autres.length && !invitations.length
+    chauve.classList.toggle('nonlus', !!enAttente.length || !!invitations.length)
     chauve.classList.toggle('loin', !ici?.echos)   // bleu aussi autour
     pastille.textContent = ici?.echos || ''
-    ailleurs.textContent = autres.reduce((n, c) => n + c.echos, 0) || ''
-    pastille.title = ailleurs.title = enAttente.map((c) => c.nom + ' : ' + nb(c.echos)).join('\n')
+    ailleurs.textContent = autres.reduce((n, c) => n + c.echos, invitations.length) || ''
+    pastille.title = ailleurs.title = [...enAttente.map((c) => c.nom + ' : ' + nb(c.echos)), ...invitations.map((i) => 'Invitation : ' + i.nom)].join('\n')
     if (choix && !ici?.admin) choisit(false)
     afficheFenetres()
     const connexion = el('button', { type: 'button', className: 'grand', textContent: 'Se connecter à SCIZ' })
@@ -1298,7 +1342,7 @@
       if (ici && Number.isInteger(ici.echos)) {   // une vraie coterie : la personnelle n'a pas d'échos
         contenu.push(boutonIcone('Échos' + (ici.echos ? ' (' + ici.echos + ' non lu' + (ici.echos > 1 ? 's' : '') + ')' : ''), ICONE_ECHOS, ici.echos, () => ouvrePage('echos')))
       }
-      contenu.push(qui, el('label', { className: 'champ' }, 'Coterie', liste),
+      contenu.push(qui, ...invitations.map(invitation), el('label', { className: 'champ' }, 'Coterie', liste),
         ici?.titres?.length ? el('ul', { className: 'titres', ariaLabel: 'Échos de ' + ici.nom }, ...ici.titres.map((t) => el('li', {},
           el('button', { type: 'button', className: t.neuf ? 'neuf' : '', textContent: t.titre, title: t.neuf ? 'Non lu' : 'Lire', onclick: () => ouvrePage('echos', null, t.id) })))) : null,
         ...autres.map((c) => el('button', { type: 'button', className: 'grand ailleurs', textContent: nb(c.echos) + ' : passer à ' + c.nom, onclick: () => { passe(c.id); ouvrePage('echos') } })))

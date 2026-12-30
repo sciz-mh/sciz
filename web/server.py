@@ -128,7 +128,7 @@ def user_jwt_check(view_function):
 
 # EXTENSION MOUNTYHALL (web/front/public/sciz.js) : son jeton est lisible par les autres scripts du jeu,
 # il n'ouvre donc que les routes /api/extension, le bestiaire, la carte et la fiche du trollarium, en lecture seule,
-# et les échos, que les admins écrivent aussi depuis le jeu
+# les échos, que les admins écrivent aussi depuis le jeu, et la réponse à une invitation déjà reçue
 # Le jeu et ses relais : seules ces adresses reçoivent le jeton (les mêmes que les @match du script)
 EXTENSION_ORIGINES = ('https://games.mountyhall.com', 'https://smartphone.mountyhall.com', 'https://mhp.mh.raistlin.fr', 'https://mh2.mh.raistlin.fr')
 EXTENSION_JOURS = 90
@@ -486,12 +486,14 @@ def delete_coterie(id):
 @webapp.route('/api/share/invite/<int:id>', endpoint='accept_or_refuse_invite', methods=('DELETE', 'POST'))
 @user_jwt_check
 def accept_or_refuse_invite(id):
-    data = request.get_json(silent=True) or {}  # DELETE (refuse) has no body
+    return repond_invitation(id, request.get_json(silent=True) or {}, request.method == 'POST')  # DELETE (refuse) has no body
+
+def repond_invitation(id, data, accepte):
     coterie = sg.db.session.get(Coterie, id)
-    if coterie.has_pending_partage(get_jwt_identity()):
+    if coterie is not None and coterie.has_pending_partage(int(get_jwt_identity())):
         now = datetime.datetime.now()
         partage = sg.db.session.query(Partage).filter(Partage.coterie_id==id, Partage.user_id==get_jwt_identity()).order_by(desc(Partage.id)).first()
-        if request.method == 'POST':
+        if accepte:
             partage.pending = False
             partage.start = now
             partage.sharingEvents = data['sharingEvents']
@@ -790,8 +792,9 @@ def service_worker():
 
 # Adresse stable de l'extension : c'est elle que le jeu charge
 @webapp.route('/sciz.js')
+@webapp.route('/sciz.dev.js')   # version de travail
 def script_extension():
-    res = make_response(webapp.send_static_file('sciz.js'))
+    res = make_response(webapp.send_static_file(request.path[1:]))
     res.headers['Cache-Control'] = 'no-cache'
     return res
 
@@ -816,7 +819,8 @@ def extension_moi():
     coteries = sorted((p.coterie for p in user.partages_actifs), key=lambda c: (c.nom or '').lower()) + [p.coterie for p in user.partages if not p.coterie.grouped]
     titres = echos.titres(user.id, [c for c in coteries if c.grouped])
     admin = {p.coterie_id for p in user.partages_actifs if p.admin}
-    return jsonify(id=user.id, nom=user.troll.nom, coteries=[{'id': c.id, 'nom': c.nom, 'echos': sum(t['neuf'] for t in titres[c.id]) if c.id in titres else None, 'titres': titres.get(c.id), 'admin': c.id in admin} for c in coteries]), 200
+    invitations = [{'id': p.coterie_id, 'nom': p.coterie.nom, 'desc': p.coterie.desc} for p in user.partages_invitations]
+    return jsonify(id=user.id, nom=user.troll.nom, invitations=invitations, coteries=[{'id': c.id, 'nom': c.nom, 'echos': sum(t['neuf'] for t in titres[c.id]) if c.id in titres else None, 'titres': titres.get(c.id), 'admin': c.id in admin} for c in coteries]), 200
 
 @webapp.route('/api/extension/troll/<int:troll_id>', endpoint='extension_troll', methods=('POST',))
 @extension_check
@@ -827,6 +831,16 @@ def extension_troll(troll_id):
     if user is None or maisonnee_id is None or user.troll.maisonnee_id != maisonnee_id:
         return jsonify(message='Autorisation requise'), 403
     return jsonify(jeton=jeton_extension(user, datetime.datetime.fromtimestamp(get_jwt()['exp']) - datetime.datetime.now())), 200
+
+PARTAGES = ('sharingEvents', 'sharingProfile', 'sharingView', 'sharingInventaire', 'sharingInventaireGuilde')
+
+@webapp.route('/api/extension/invitation/<int:id>', endpoint='extension_invitation', methods=('POST',))
+@extension_check
+def extension_invitation(id):
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data.get('accepte'), bool):
+        return jsonify(message='Réponse attendue'), 400
+    return repond_invitation(id, {k: data.get(k) is True for k in PARTAGES}, data['accepte'])   # rien n'est partagé sans être coché
 
 @webapp.route('/api/extension/<int:coterie_id>/vue', endpoint='extension_vue', methods=('POST',))
 @extension_coterie_check

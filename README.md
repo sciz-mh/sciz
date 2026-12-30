@@ -25,4 +25,4 @@ Consultez [Mountypedia](http://mountypedia.mountyhall.com/Outils/SCIZ)
 
 ## Extension MountyHall
 
-`web/front/public/sciz.js`, servie à l'adresse stable `https://www.sciz.fr/sciz.js`, affiche dans le jeu ce que la coterie sait (« Ma Vue », carte, événements, fiches). Elle utilise les routes `/api/extension/*`, en lecture seule, avec un jeton obtenu par la connexion MountyHall. Test : `node web/front/src/lib/extension.test.js`.
+`web/front/public/sciz.js`, servie à l'adresse stable `https://www.sciz.fr/sciz.js`, affiche dans le jeu ce que la coterie sait (« Ma Vue », carte, événements, fiches). Elle utilise les routes `/api/extension/*`, en lecture seule (sauf la réponse à une invitation), avec un jeton obtenu par la connexion MountyHall. Test : `node web/front/src/lib/extension.test.js`. `sciz.js` est la version que MountyHall charge pour tous les joueurs : le travail se fait dans `sciz.dev.js` (servi à `/sciz.dev.js`), recopié dans `sciz.js` avec un nouveau numéro (+0.01) à chaque mise en production.

@@ -10,10 +10,12 @@ const extension = {
   name: 'sciz-extension',
   apply: 'build',
   async closeBundle () {
-    const source = readFileSync(new URL('./public/sciz.js', import.meta.url), 'utf8')
-    const { code } = await transformWithOxc(source, 'sciz.js', { target: 'es2019', sourcemap: false })
-    const entete = source.slice(0, source.indexOf('==/UserScript==') + 16)   // lu par Tampermonkey, doit rester en tête
-    writeFileSync(new URL('../dist-public/static/sciz.js', import.meta.url), entete + code.replace(entete, ''))
+    for (const fichier of ['sciz.js', 'sciz.dev.js']) {   // la production, et la version de travail (voir README)
+      const source = readFileSync(new URL('./public/' + fichier, import.meta.url), 'utf8')
+      const { code } = await transformWithOxc(source, fichier, { target: 'es2019', sourcemap: false })
+      const entete = source.slice(0, source.indexOf('==/UserScript==') + 16)   // lu par Tampermonkey, doit rester en tête
+      writeFileSync(new URL('../dist-public/static/' + fichier, import.meta.url), entete + code.replace(entete, ''))
+    }
   },
 }
 

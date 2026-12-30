@@ -1,8 +1,8 @@
 // node src/lib/extension.test.js
 import assert from 'node:assert/strict'
-import '../../public/sciz.js'
+import '../../public/sciz.dev.js'
 
-const { heure, nomAge, distance, associe, concernee, couleurPv, etatTroll, compare, largeurs } = globalThis.SCIZ_TEST
+const { heure, nomAge, distance, associe, concernee, couleurPv, etatTroll, compare, largeurs, estSuivant, estDeguise } = globalThis.SCIZ_TEST
 assert.equal(heure('28/12/2026 10:28:52').ms - heure('28/12/2026 10:28:39').ms, 13000)
 assert.equal(heure('hier'), null)
 assert.deepEqual(nomAge('Gowap Apprivoisé [Ancêtre] Prïncé Albért'), ['Gowap Apprivoisé', 'Ancêtre'])
@@ -41,4 +41,7 @@ assert.deepEqual(compare([champ('Recap', 'x'), champ('Position', '1 / 2 / 3')], 
 assert.deepEqual(largeurs(984, 400, 260, 70), { race: 70, guilde: 260 })   // assez de place : tout tient
 assert.deepEqual(largeurs(600, 400, 260, 70), { race: 70, guilde: 130 })   // la guilde se serre
 assert.deepEqual(largeurs(400, 400, 260, 70), { race: 70, guilde: 90 })    // pas en dessous de 90
+assert.ok(['Gros Gowap Apprivoisé', 'Familier', 'Gnu Domestique Vorace', "Mouch'oo Majestueux Domestique", 'Nâ-Hàniym-Hééé', 'Golem de cuir', 'Golem de Métal', 'Golem de Mithril', 'Golem de Papier'].every(estSuivant))
+assert.ok(!['Gowap Sauvage', 'Gnu Sauvage Coriace', "Mouch'oo Sauvage", 'Golem de Fer', 'Golem de Pierre', "Golem d'Argile", 'Golem de Neige', 'Mohrg', null].some(estSuivant))
+assert.deepEqual(['Créature Floue', 'Poisson Rouge [Légendaire]', 'Gros Abishaii Rose [Novice]', 'Gnoll Flou [Ancien]', 'Abishaii Vert', null].map(estDeguise), [true, true, true, false, false, false])
 console.log('extension : ok')
