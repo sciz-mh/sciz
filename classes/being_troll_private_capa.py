@@ -62,6 +62,9 @@ class TrollPrivateCapa(sg.sqlalchemybase):
                     try:
                         _min, _max, bonus = None, None, None
                         base = formula[attr][sg.CONF_FORMULA_BASE]
+                        # Caractéristique inconnue (profil jamais lu) : cette ligne n'est pas calculable
+                        if any(getattr(self.troll_private, a + b) is None for a in re.findall(r'base_[a-zA-Z]+', base + ' ' + formula[attr][sg.CONF_FORMULA_BONUS]) for b in ('_min', '_max')):
+                            continue
                         base = re.sub(r'(?P<attr>bonus_[a-zA-Z_]+)', r'self.troll_private.\g<attr>', base)
                         _min = float(eval('f"{%s}"' % re.sub(r'(?P<attr>base_\w+)', r'self.troll_private.\g<attr>_min', base)))
                         _max = float(eval('f"{%s}"' % re.sub(r'(?P<attr>base_[a-zA-Z]+)', r'self.troll_private.\g<attr>_max', base)))
