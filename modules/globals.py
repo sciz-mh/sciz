@@ -95,7 +95,6 @@ CONF_HOOK_SECTION               = 'hooks'
 CONF_HOOK_URL                   = 'URL'
 
 # SCIZ HELP
-CONF_SCIZ_HELP                  = 'sciz_help'
 
 # REGEX SECTION
 CONF_SECTION_COMMON             = 'common'

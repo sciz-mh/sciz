@@ -23,7 +23,7 @@ from sqlalchemy import Column, Integer, String, Text, ForeignKey, UniqueConstrai
 from sqlalchemy.orm import relationship, aliased
 
 from modules import alertes
-import requests, json, datetime
+import requests, json, datetime, re
 import modules.globals as sg
 
 # CLASS DEFINITION
@@ -258,6 +258,7 @@ class Hook(sg.sqlalchemybase):
         max_id, res = 0, []
         partages = {p.user_id: p for p in self.coterie.partages_actifs or []}
         reglages = self.coterie.alertes if self.type == 'Miaou' else {}
+        from modules import echos   # ici : il importe Coterie, qui importe ce fichier
         for event in events:
             max_id = max(event.id, max_id)
             if event.owner_id in users_id_withHookPropagation:
@@ -267,7 +268,10 @@ class Hook(sg.sqlalchemybase):
                     if alerte:   # sous la notification, dans le même message
                         tous = '@room ' if any(self.coterie.message_everyone(k) for k in cles) else ''   # l'équivalent de @everyone sur Miaou
                         message = '\n'.join(([message] if message else []) + [tous + 'Alerte : ' + alerte])
-                    res.append({'id': event.id, 'message': message})
+                    if self.type == 'Miaou' and message:   # son plugin MountyHall (!!oukonenest) attend l'année sur 4 chiffres
+                        message = re.sub(r'^(\d\d/\d\d/)(\d\d )', r'\g<1>20\2', message)
+                    # troll et niveau : le plugin Miaou en déduit qui mentionner
+                    res.append({'id': event.id, 'message': message, 'troll': event.owner_id, 'niveau': echos.niveau_mention(event, cles)})
         # Update the hook
         if max_id > 0 and self.last_event_id is not None and max_id > self.last_event_id:
             self.last_event_id = max_id
@@ -275,9 +279,9 @@ class Hook(sg.sqlalchemybase):
         # If it's a reverse hook, push it
         if self.type in sg.conf[sg.CONF_HOOK_SECTION]:
             url = sg.conf[sg.CONF_HOOK_SECTION][self.type][sg.CONF_HOOK_URL]
-            if url is not None and url != '':
+            if url and res:
                 try:
-                    requests.post(url, headers={'Authorization': self.jwt}, data={'events': json.dumps(res)})
+                    requests.post(url, headers={'Authorization': self.jwt}, data={'events': json.dumps(res)}, timeout=10).raise_for_status()
                 except Exception as e:
                     sg.logger.warning('Failed to push \'%s\' hook for group \'%s\' (%s) at url \'%s\' : %s' % (self.type, self.coterie.nom, self.coterie_id, url, e))
         return res

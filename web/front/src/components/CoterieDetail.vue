@@ -389,8 +389,8 @@ const HOOKS = {
     copy: (jwt) => jwt,
   },
   Miaou: {
-    desc: 'Les notifications de la coterie arrivent dans un salon Miaou.',
-    steps: ['Copiez la commande d\'enregistrement.', 'Collez-la dans le salon Miaou choisi.'],
+    desc: 'Les notifications de la coterie arrivent dans un salon Miaou, qui répond aussi aux commandes !!sciz.',
+    steps: ['Copiez la commande d\'enregistrement.', 'Collez-la dans le salon Miaou choisi.', 'Tapez !!sciz aide pour voir les commandes.'],
     copyLabel: 'Copier la commande',
     copy: (jwt) => '!!sciz register ' + jwt,
   },

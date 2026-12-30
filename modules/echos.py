@@ -395,20 +395,21 @@ def comptes_discord(user_ids):
     return out
 
 
-def mentionnes(event, cles, comptes):
-    """Comptes à mentionner avec cet événement. comptes : {trõll : [(compte, niveau)]} ; cles : ses alertes.
+def niveau_mention(event, cles):
+    """À partir de quel niveau (rang dans PINGS) cet événement mentionne son trõll ; cles : ses alertes.
     Un événement vient du mail d'un trõll : c'est lui qu'il concerne."""
-    lies = comptes.get(event.owner_id)
-    if not lies:
-        return []
     cible, suivant = getattr(event, 'def_id', None), getattr(event, 'suivant_id', None)
     if any(k != 'blessure' for k in cles):   # « blessure » parle de sa cible, pas de lui
-        niveau = 1
-    elif cible is not None and cible in (event.owner_id, suivant) and event.att_id != event.owner_id:
-        niveau = 2
-    else:
-        niveau = 3
-    return [compte for compte, ping in lies if CompteDiscord.PINGS.index(ping) >= niveau]
+        return 1
+    if cible is not None and cible in (event.owner_id, suivant) and event.att_id != event.owner_id:
+        return 2
+    return 3
+
+
+def mentionnes(event, cles, comptes):
+    """Comptes à mentionner avec cet événement. comptes : {trõll : [(compte, niveau)]}"""
+    niveau = niveau_mention(event, cles)
+    return [compte for compte, ping in comptes.get(event.owner_id, ()) if CompteDiscord.PINGS.index(ping) >= niveau]
 
 
 def mentions_groupes(coterie, noms, comptes, discord_id):

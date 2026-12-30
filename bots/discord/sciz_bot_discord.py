@@ -5,21 +5,20 @@
 # Lancement : depuis ce dossier, avec PYTHONPATH=/sciz (voir README.md)
 
 # IMPORTS
-from modules.sql_helper import SqlHelper, unaccent
+from modules.sql_helper import SqlHelper
 import modules.globals as sg
 import io
 import time
 from modules.requester import Requester
 from modules.notifier import Notifier
 import modules.troll_lookup as troll_lookup
-import modules.mob_lookup as mob_lookup
 import modules.calendrier as calendrier
 import modules.recap as recap
 import modules.sante as sante
+import modules.commandes as commandes
 import modules.echos as echos
 import modules.alertes as alertes
 import modules.couleurs as couleurs
-from modules import fiches
 from modules.fiches import bestiaire_embed, mob_embed, troll_embed
 from classes.coterie import Coterie
 from classes.coterie_hook import Hook
@@ -27,13 +26,11 @@ from classes.event import Event
 from classes.event_cdm import cdmEvent
 from classes.event_aa import aaEvent
 from classes.event_battle import battleEvent
-from classes.event_tresor import tresorEvent
-from classes.being import Being
 from classes.being_mob import Mob
 from classes.being_mob_private import MobPrivate
 from classes.being_troll_private import TrollPrivate
 from classes.being_mob_meta import MetaMob
-from sqlalchemy import sql, asc, or_
+from sqlalchemy import sql, asc
 import jwt
 
 import sys, os, re, json, asyncio, codecs, datetime, traceback, concurrent.futures
@@ -110,44 +107,6 @@ def db_list_hook_ids():
     return [r[0] for r in rows]
 
 # MISE EN FORME DES NOTIFICATIONS
-COLOR_FICHE = 0x8c2f39     # réponses aux commandes /sciz
-COLOR_AUTRE = 0x95a5a6
-
-CARAC_RE = re.compile(r'(?<![\w*])(?:(?:Dé )?(?:ATT|ESQ|DEG|REG|VUE|ARM|PV|PVMAX|PA|PX|PI|RM|MM|SR|RESI|REF|STAB|DESTAB|TOUR|SOIN|VIE|FAT|CONC|DURÉE|ZONE|LANCER|DLA(?= (?:[-+]|à )\d))\b)')   # DLA : seulement suivie d'une valeur, pas dans « DLA activée »
-
-def notif_markdown(event, text):
-    """Notification en Markdown Discord : noms des trõlls en gras, numéros (trõlls, monstres,
-    trésors) en liens vers MountyHall. Seuls les identifiants connus de l'événement sont touchés."""
-    mh = sg.conf[sg.CONF_MH_SECTION]
-    links = {'troll': mh[sg.CONF_LINK_TROLL], 'mob': mh[sg.CONF_LINK_MOB], 'tresor': mh[sg.CONF_LINK_TRESOR]}
-    beings = [('owner_id', 'owner_nom'), ('att_id', 'att_nom'), ('def_id', 'def_nom'), ('autre_id', 'autre_nom'),
-              ('troll_id', 'troll_nom'), ('mob_id', 'mob_nom'), ('follower_id', 'follower_nom')]
-    known = {}   # identifiant -> (genre, nom)
-    for id_attr, nom_attr in beings:
-        i = getattr(event, id_attr, None)
-        if i is not None:
-            kind = 'mob' if id_attr in ('mob_id', 'follower_id') or Being.is_mob(i) else 'troll'
-            known.setdefault(int(i), (kind, getattr(event, nom_attr, None)))
-    for c in getattr(event, 'cibles', None) or []:
-        known.setdefault(c['id'], ('tresor' if isinstance(event, tresorEvent) else 'mob' if Being.is_mob(c['id']) else 'troll', c['nom']))
-    for e in getattr(event, 'freres', None) or []:
-        for i, nom in ((e.att_id, e.att_nom), (e.def_id, e.def_nom)):
-            if i is not None:
-                known.setdefault(i, ('mob' if Being.is_mob(i) else 'troll', nom))
-    if getattr(event, 'tresor_id', None) is not None:
-        known.setdefault(int(event.tresor_id), ('tresor', None))
-    text = discord.utils.escape_markdown(text)
-    for i, (kind, nom) in known.items():
-        link = '([%s](<%s%s>))' % (i, links[kind], i)
-        if kind == 'troll' and nom:
-            nom_md = discord.utils.escape_markdown(nom)
-            text = text.replace('%s (%s)' % (nom_md, i), '**%s** %s' % (nom_md, link))
-        text = re.sub(r'(?<![\[\d])\(%s\)' % i, lambda m: link, text)
-    # Noms des caractéristiques en gras (pas les valeurs, ni dans les CdM et AA)
-    if not isinstance(event, (cdmEvent, aaEvent)):
-        text = CARAC_RE.sub(lambda m: '**' + m.group(0) + '**', text)
-    return text
-
 def fiche_embed(md_head, text, colour):
     """CdM et AA en fiche, comme /sciz bestiaire : 1re ligne en description, une caractéristique par champ."""
     lines = [l.strip() for l in text.split('\n') if l.strip()]
@@ -185,7 +144,7 @@ def notif_payload(event, text):
     icones = event.icons()
     if sens:   # l'attaque simple a déjà ces icônes : pas deux fois
         icones = [sens] + [i for i in icones if i not in (couleurs.EPEES, couleurs.BOUCLIER)]
-    md = (''.join(EMOJIS.get(emoji_name(i), '') for i in icones) + ' ' + notif_markdown(event, text)).lstrip()
+    md = (''.join(EMOJIS.get(emoji_name(i), '') for i in icones) + ' ' + commandes.notif_markdown(event, text)).lstrip()
     if isinstance(event, (cdmEvent, aaEvent)):
         return {'embed': fiche_embed(md.split('\n', 1)[0], text, color)}
     if len(md) > 4096:   # effet de zone sur des dizaines de cibles : sans les liens, pour toutes les garder
@@ -195,7 +154,7 @@ def notif_payload(event, text):
 def alerte_embed(event, alerte):
     """Carte de l'alerte de cet événement"""
     icone = EMOJIS.get(emoji_name('alerte.png'), '')
-    return discord.Embed(description=(icone + ' **Alerte** : ' + notif_markdown(event, alerte)).strip()[:1500], colour=couleurs.ROUGE)
+    return discord.Embed(description=(icone + ' **Alerte** : ' + commandes.notif_markdown(event, alerte)).strip()[:1500], colour=couleurs.ROUGE)
 
 EVERYONE = {'content': '@everyone', 'allowed_mentions': discord.AllowedMentions(everyone=True)}
 
@@ -275,104 +234,9 @@ def db_unregister(channel_id):
     sg.db.session.commit()
     return res.rowcount
 
-def db_search_mobs(text):
-    """Monstres « Nom [Âge] » connus du bestiaire. Même recherche que /api/mobs :
-    chaque mot doit apparaître dans le nom ou l'âge."""
-    words = [w for w in (sg.flatten(p) for p in re.split(r'\W+', text or '')) if w]
-    if not words:
-        return []
-    query = sg.db.session.query(cdmEvent.mob_nom, cdmEvent.mob_age)
-    for w in words:
-        query = query.filter(or_(unaccent(cdmEvent.mob_nom).ilike('%' + w + '%'), unaccent(cdmEvent.mob_age).ilike('%' + w + '%')))
-    rows = query.group_by(cdmEvent.mob_nom, cdmEvent.mob_age).all()
-    first = words[0]
-    # Les noms qui commencent par le premier mot d'abord, puis ordre alphabétique
-    rows.sort(key=lambda r: (not sg.flatten(r[0]).startswith(first), r[0].lower(), r[1].lower()))
-    return [nom + ' [' + age + ']' for nom, age in rows]
-
-def db_bestiaire(nom, age):
-    return sg.req.bestiaire(nom, age)
-
-def db_channel_coteries(channel_id):
-    """Coteries associées à ce salon (plusieurs coteries peuvent partager un salon)."""
-    hooks = sg.db.session.query(Hook).filter(Hook.channel_id == str(channel_id), Hook.type == HOOK_TYPE).order_by(Hook.id).all()
-    return [h.coterie for h in hooks if h.coterie is not None]
-
-def db_search_trolls(text):
-    return troll_lookup.search_trolls(text, AUTOCOMPLETE_MAX)
-
-def db_troll_fiche(channel_id, troll_id):
-    """(texte, blason, lien) de la fiche, ou None si aucune coterie du salon ne connaît ce trõll ;
-    False si le salon n'est associé à aucune coterie."""
-    coteries = db_channel_coteries(channel_id)
-    if not coteries:
-        return False
-    for coterie in coteries:
-        text, troll, capas, sources = troll_lookup.troll_fiche(coterie, troll_id)
-        if text:
-            return text, (troll.blason_uri or None), troll.link, capas, sources, troll_lookup.statut_troll(coterie, troll_id)
-    return None
-
-LAST_EVENTS_DAYS = 90
-FILTRE_LOT, FILTRE_MAX = 300, 3000   # /sciz event avec un filtre de texte : candidats lus par paquet, et en tout
-
-def db_recap(channel_id, being_id):
-    """Bilan des PV pour /sciz recap (dict), None si personne de la coterie ne le connaît ; False sans coterie."""
-    hooks = [h for h in sg.db.session.query(Hook).filter(Hook.channel_id == str(channel_id), Hook.type == HOOK_TYPE).order_by(Hook.id).all() if h.coterie is not None]
-    if not hooks:
-        return False
-    ligne = lambda statut, now: next(iter(pv_lines([statut], now)[0]), None)
-    return next((r for r in (recap.bilan_pv(h, being_id, ligne_membre=ligne) for h in hooks) if r is not None), None)
-
-def db_last_events(channel_id, being_id, n, filtre=None):
-    """Les n derniers événements (Markdown, du plus récent au plus ancien) où figure ce trõll ou ce monstre,
-    sur LAST_EVENTS_DAYS jours ; avec un filtre, seulement ceux dont le texte contient chacun de ses mots. Mêmes règles que les notifications : membres qui diffusent vers les
-    intégrations, filtres de partage appliqués."""
-    s = sg.db.session
-    since = datetime.datetime.now() - datetime.timedelta(days=LAST_EVENTS_DAYS)
-    query = recap.being_events_sql(being_id)
-    mots = [w for w in (sg.flatten(p) for p in re.split(r'\W+', filtre or '')) if w]
-    found = {}
-    hooks = s.query(Hook).filter(Hook.channel_id == str(channel_id), Hook.type == HOOK_TYPE).order_by(Hook.id).all()
-    for hook in hooks:
-        coterie = hook.coterie
-        members = coterie.members_list_sharing(None, None, True, True) if coterie is not None else []
-        if not members:
-            continue
-        partages = {p.user_id: p for p in coterie.partages_actifs or []}
-        # Marge : des événements peuvent être masqués par les filtres. Avec un filtre de texte, par paquets
-        # jusqu'à en avoir n qui le contiennent (shortcut: FILTRE_MAX candidats au plus, environ 10 s).
-        lot, debut, trouves = (FILTRE_LOT if mots else 3 * n), 0, 0
-        while True:
-            ids = [r[0] for r in s.execute(sql.text(query), {'b': being_id, 'o': members, 't': since, 'n': lot, 'd': debut})]
-            for event in s.query(Event).filter(Event.id.in_(ids)).all() if ids else []:
-                # La cible d'un effet de zone : sa ligne à elle, pas la liste de toutes les cibles
-                text = sg.no.stringify(event, sg.no.format_for(HOOK_TYPE), regroupe=not event.ligne_seule(being_id), membres=members)
-                if text and text.strip() and not coterie.masque(event, text, hook.id, partages=partages, being_id=being_id):
-                    # CdM et AA : la première ligne suffit ici, la fiche est déjà au-dessus
-                    line = text.strip().split('\n', 1)[0] if isinstance(event, (cdmEvent, aaEvent)) or getattr(event, 'cibles', None) else ' '.join(text.split())
-                    if mots and not all(w in sg.flatten(line) for w in mots):
-                        continue
-                    found[event.id] = (event.time, event.id, notif_markdown(event, line))
-                    trouves += 1
-            debut += lot
-            if not mots or trouves >= n or len(ids) < lot or debut >= FILTRE_MAX:
-                break
-    return [md for _, _, md in sorted(found.values(), reverse=True)[:n]]
-
-def last_events_embed(lines, titre='Derniers événements', vide=None):
-    """Derniers événements sous la fiche. Liste trop longue : sans les liens d'abord, puis les plus
-    anciens sont laissés de côté."""
-    if sum(len(l) + 3 for l in lines) > 3500:
-        lines = [re.sub(r'\(\[(\d+)\]\(<[^>]*>\)\)', r'(\1)', l) for l in lines]
-    out, size = [], 0
-    for line in lines:
-        line = '- ' + line
-        if size + len(line) + 1 > 3500:   # 6000 caractères au plus pour tout le message, fiche comprise
-            break
-        out.append(line)
-        size += len(line) + 1
-    return discord.Embed(title=titre, description='\n'.join(out) or vide or 'Aucun sur les %d derniers jours.' % LAST_EVENTS_DAYS, colour=COLOR_AUTRE)
+def salon(func, channel_id, *args):
+    """Une réponse de modules/commandes.py pour les hooks de ce salon (plusieurs coteries peuvent le partager)"""
+    return func(sg.db.session.query(Hook).filter(Hook.channel_id == str(channel_id), Hook.type == HOOK_TYPE).order_by(Hook.id).all(), *args)
 
 class Partage(discord.ui.View):
     """Bouton « Partager au salon » sous une réponse privée : la republie pour tout le salon, une seule fois."""
@@ -419,78 +283,11 @@ async def send_fiche(interaction, embed, being_id, n):
     embeds = [embed]
     if n:
         try:
-            embeds.append(last_events_embed(await run_db(db_last_events, interaction.channel_id, being_id, n)))
+            embeds.append(commandes.last_events_embed(await run_db(salon, commandes.last_events, interaction.channel_id, being_id, n)))
         except Exception:
             log('exception dans les derniers événements de ' + str(being_id), err=True)
             traceback.print_exc()
     await repond(interaction, lambda: [{'embeds': embeds}])
-
-def db_event_choices(channel_id, text):
-    """Propositions pour /sciz event : trõlls et monstres des derniers événements de la coterie, du plus récent au
-    plus ancien, filtrés par le texte tapé ; puis les autres trõlls (et un monstre au numéro complet) qui correspondent."""
-    seen, out = set(), []
-    def ajoute(rows):
-        for r in rows:
-            if r[0] not in seen:
-                seen.add(r[0]); out.append(r[:3] if Being.is_mob(r[0]) else (r[0], r[1], None))
-    words = [w for w in (sg.flatten(p) for p in re.split(r'\W+', text or '')) if w]
-    for c in db_channel_coteries(channel_id):
-        rows = mob_lookup.recent_beings(c, 1000 if text else AUTOCOMPLETE_MAX)
-        if text.isdigit():
-            rows = [r for r in rows if str(r[0]).startswith(text)]
-        elif words:
-            rows = [r for r in rows if all(w in sg.flatten((r[1] or '') + ' ' + (r[2] or '')) for w in words)]
-        ajoute(rows)
-        if text:
-            ajoute(mob_lookup.search_mobs(c, text, AUTOCOMPLETE_MAX))
-    if text and len(out) < AUTOCOMPLETE_MAX:
-        ajoute(troll_lookup.search_trolls(text, AUTOCOMPLETE_MAX))
-    return out[:AUTOCOMPLETE_MAX]
-
-def db_events(channel_id, being_id, n, filtre):
-    """(nom, lignes) pour /sciz event, False si le salon n'est associé à aucune coterie"""
-    if not db_channel_coteries(channel_id):
-        return False
-    being = sg.db.session.get(Being, being_id)
-    return (being.nom if being is not None and being.nom else 'n° %d' % being_id), db_last_events(channel_id, being_id, n, filtre)
-
-def db_mob_choices(channel_id, text):
-    """Propositions pour /sciz mob : derniers monstres de la coterie si rien n'est tapé, sinon recherche."""
-    coteries = db_channel_coteries(channel_id)
-    if not coteries:
-        return []
-    seen, out = set(), []
-    for c in coteries:
-        for r in (mob_lookup.search_mobs(c, text, AUTOCOMPLETE_MAX) if text else mob_lookup.recent_mobs(c, AUTOCOMPLETE_MAX)):
-            if r[0] not in seen:
-                seen.add(r[0]); out.append(r)
-    return out[:AUTOCOMPLETE_MAX]
-
-def db_mob_fiche(channel_id, mob_id):
-    """Fiche du monstre (dict) d'après la première coterie du salon qui le connaît, None sinon ;
-    False si le salon n'est associé à aucune coterie."""
-    coteries = db_channel_coteries(channel_id)
-    if not coteries:
-        return False
-    for c in coteries:
-        f = fiches.mob(c, mob_id)
-        if f:
-            return f
-    return None
-
-def db_coterie_status(channel_id):
-    """[(nom de la coterie, lignes, membres sans profil partagé)] pour les coteries du salon ;
-    False si le salon n'est associé à aucune coterie."""
-    coteries = db_channel_coteries(channel_id)
-    if not coteries:
-        return False
-    return [(c.nom,) + troll_lookup.coterie_status(c) for c in coteries]
-
-def db_coterie_sante(channel_id):
-    coteries = db_channel_coteries(channel_id)
-    if not coteries:
-        return False
-    return [(c.nom, [dict(m, nom=discord.utils.escape_markdown(m['nom'])) for m in sante.membres(c)], []) for c in coteries]
 
 # DISCORD
 async def resolve_channel(channel_id):
@@ -805,7 +602,7 @@ async def slash_mundidey(interaction: discord.Interaction):
     icone = EMOJIS.get(emoji_name('jour-' + ('cycle' if jour == 0 else 'mundidey') + '.png'), '')
     texte = (icone + ' ' + calendrier.texte_prochain_mundidey(datetime.date.today())).strip()
     await interaction.response.defer(ephemeral=True, thinking=True)
-    await repond(interaction, lambda: [{'embed': discord.Embed(description=texte, colour=COLOR_FICHE)}])
+    await repond(interaction, lambda: [{'embed': discord.Embed(description=texte, colour=commandes.COLOR_FICHE)}])
 
 @sciz_group.command(name='unregister', description='Ne plus recevoir les notifications SCIZ dans ce salon')
 @app_commands.checks.has_permissions(manage_channels=True)
@@ -813,16 +610,11 @@ async def slash_unregister(interaction: discord.Interaction):
     await interaction.response.defer(thinking=True)   # réponse publique : le salon doit savoir qu'il ne reçoit plus rien
     await interaction.followup.send(await do_unregister(interaction.channel_id))
 
-def parse_mob(value):
-    """« Nom [Âge] » -> (nom, âge), sinon None."""
-    m = re.match(r'^\s*(.+?)\s*\[([^\]]+)\]\s*$', value or '')
-    return (m.group(1), m.group(2)) if m else None
-
 async def autocomplete_monstre(interaction: discord.Interaction, current: str):
     if len(current.strip()) < 2:
         return []
     try:
-        names = await run_ac(db_search_mobs, current)
+        names = await run_ac(commandes.search_mobs, current)
     except Exception:
         log('exception dans l\'auto-complétion du bestiaire', err=True)
         traceback.print_exc()
@@ -834,18 +626,18 @@ async def autocomplete_monstre(interaction: discord.Interaction, current: str):
 @app_commands.autocomplete(monstre=autocomplete_monstre)
 async def slash_bestiaire(interaction: discord.Interaction, monstre: str):
     await interaction.response.defer(ephemeral=True, thinking=True)
-    mob = parse_mob(monstre)
+    mob = commandes.parse_mob(monstre)
     if mob is None:
         # Texte tapé sans choisir dans la liste : on accepte s'il ne désigne qu'un monstre
-        names = await run_db(db_search_mobs, monstre)
+        names = await run_db(commandes.search_mobs, monstre)
         if len(names) == 1:
-            mob = parse_mob(names[0])
+            mob = commandes.parse_mob(names[0])
         else:
             await interaction.followup.send('Monstre introuvable : commencez à taper son nom et choisissez-le dans la liste.'
                                             if not names else 'Plusieurs monstres correspondent : choisissez-le dans la liste.', ephemeral=True)
             return
     try:
-        text = await run_db(db_bestiaire, *mob)
+        text = await run_db(sg.req.bestiaire, *mob)
     except Exception:
         log('exception dans le bestiaire pour ' + monstre, err=True)
         traceback.print_exc()
@@ -862,7 +654,7 @@ async def autocomplete_troll(interaction: discord.Interaction, current: str):
     if len(current) < 2:
         return []
     try:
-        rows = await run_ac(db_search_trolls, current)
+        rows = await run_ac(troll_lookup.search_trolls, current, AUTOCOMPLETE_MAX)
     except Exception:
         log('exception dans l\'auto-complétion des trõlls', err=True)
         traceback.print_exc()
@@ -879,7 +671,7 @@ async def slash_troll(interaction: discord.Interaction, troll: str, evenements: 
     troll = troll.strip()
     if not troll.isdigit():
         # Nom tapé sans choisir dans la liste : accepté s'il ne désigne qu'un trõll
-        rows = await run_db(db_search_trolls, troll)
+        rows = await run_db(troll_lookup.search_trolls, troll, AUTOCOMPLETE_MAX)
         exact = [r for r in rows if (r[1] or '').lower() == troll.lower()]
         rows = exact or rows
         if len(rows) != 1:
@@ -888,7 +680,7 @@ async def slash_troll(interaction: discord.Interaction, troll: str, evenements: 
             return
         troll = str(rows[0][0])
     try:
-        res = await run_db(db_troll_fiche, interaction.channel_id, int(troll))
+        res = await run_db(salon, commandes.troll_fiche, interaction.channel_id, int(troll))
     except Exception:
         log('exception dans la fiche du trõll ' + troll, err=True)
         traceback.print_exc()
@@ -905,7 +697,7 @@ async def slash_troll(interaction: discord.Interaction, troll: str, evenements: 
 
 async def autocomplete_mob(interaction: discord.Interaction, current: str):
     try:
-        rows = await run_ac(db_mob_choices, interaction.channel_id, current.strip())
+        rows = await run_ac(salon, commandes.mob_choices, interaction.channel_id, current.strip())
     except Exception:
         log('exception dans l\'auto-complétion des monstres', err=True)
         traceback.print_exc()
@@ -921,14 +713,14 @@ async def slash_monstre(interaction: discord.Interaction, monstre: str, evenemen
     await interaction.response.defer(ephemeral=True, thinking=True)
     monstre = monstre.strip()
     if not monstre.isdigit():
-        rows = await run_db(db_mob_choices, interaction.channel_id, monstre)
+        rows = await run_db(salon, commandes.mob_choices, interaction.channel_id, monstre)
         if len(rows) != 1:
             await interaction.followup.send('Monstre introuvable : commencez à taper son nom ou son numéro et choisissez-le dans la liste.'
                                             if not rows else 'Plusieurs monstres correspondent : choisissez-le dans la liste.', ephemeral=True)
             return
         monstre = str(rows[0][0])
     try:
-        f = await run_db(db_mob_fiche, interaction.channel_id, int(monstre))
+        f = await run_db(salon, commandes.mob_fiche, interaction.channel_id, int(monstre))
     except Exception:
         log('exception dans la fiche du monstre ' + monstre, err=True)
         traceback.print_exc()
@@ -942,99 +734,6 @@ async def slash_monstre(interaction: discord.Interaction, monstre: str, evenemen
         return
     log('command PROCESSED from discord /sciz mob ' + monstre)
     await send_fiche(interaction, mob_embed(f), int(monstre), evenements)
-
-def _pv_mark(pdv, pdv_max):
-    if pdv is None or not pdv_max:
-        return '⚪'
-    ratio = pdv / pdv_max
-    if ratio >= 0.75:
-        return '🟢'
-    if ratio >= 0.5:
-        return '🟡'
-    if ratio >= 0.25:
-        return '🟠'
-    return '🔴'
-
-def _hm(d, now):
-    """« 14h12 », ou « 20/12 01h06 » si ce n'est pas aujourd'hui"""
-    return d.strftime('%Hh%M') if d.date() == now.date() else d.strftime('%d/%m %Hh%M')
-
-
-def _recents(rows, now):
-    """(membres à afficher, profils trop anciens : DLA inconnue, ou reportée depuis plus de troll_lookup.REPORT_MAX)"""
-    recent = lambda r: troll_lookup.recente(r, now)
-    return [r for r in rows if recent(r)], [r for r in rows if not recent(r)]
-
-def dla_lines(rows, now):
-    """/sciz dla : du plus grand nombre de PA jouables au plus petit (DLA passée : PA restants + 6 à l'activation),
-    puis par DLA. Renvoie (lignes, notes de bas d'encart)."""
-    shown, old = _recents(rows, now)
-    live = [r for r in shown if not r['stale']]
-    jouables = lambda r: (r['pa'] or 0) + (6 if r['dla_passed'] else 0)
-    lines = []
-    for r in sorted(live, key=lambda r: (-jouables(r), r['dla'])):
-        pa = '**PA** ' + ('%d+6' % (r['pa'] or 0) if r['dla_passed'] else str(r['pa'] if r['pa'] is not None else '?'))
-        lines.append(pa + ' | ' + r['nom'] + ' (' + str(r['id']) + ') | **DLA** ' + r['dla'].strftime('%Hh%M')
-                     + (' → ~' + r['dla_next'].strftime('%Hh%M') if r['dla_next'] else ''))   # heure seule : le jour se devine
-    return lines, [("DLA dépassée depuis plus d'un tour", [r for r in shown if r['stale']]), ('Sans DLA récente', old)]
-
-
-def pv_lines(rows, now):
-    """/sciz pv : PV, régénération et PV à la réactivation. Pastille et ordre : le plus bas des PV actuels et du pire cas à
-    la réactivation, du plus menacé au moins blessé ; pastille noire si le pire cas tue. Puis REG et PV des troll_lookup.PV_TOURS
-    activations suivantes, à chaque changement (« T+2 PV -58 »), s'il y a une perte de PV ou un malus de REG. « Full » : au maximum, encore au maximum après la
-    réactivation dans le pire cas, et sans perte de PV aux suivantes. Renvoie (lignes, notes)."""
-    shown, old = _recents(rows, now)
-    out, full = [], []
-    for r in shown:
-        d = troll_lookup.menace(r)
-        (reg, pv), suite, lo, hi, bas, mort = d['tours'][0][:2], d['suite'], d['lo'], d['hi'], d['bas'], d['mort']
-        p, m = r['pdv'], r['pdv_max']
-        if d['plein']:
-            full.append(r)
-            continue
-        quand = 'Activable' if r['dla_passed'] else '**DLA** ' + _hm(r['dla'], now)
-        est = '?' if lo is None else str(max(lo, 0)) if lo == hi else '%d à %d' % (max(lo, 0), max(hi, 0))
-        line = (('⚫' if mort else _pv_mark(bas, m)) + ' ' + r['nom'] + ' (' + str(r['id']) + ') | **PV** '
-                + (str(p) if p is not None else '?') + '/' + (str(m) if m else '?') + ' | **REG** '
-                + (str(r['reg_de']) if r['reg_de'] is not None else '?') + 'D3' + (' %+d' % reg if reg else '')
-                + (' **PV** %+d' % pv if pv else '') + ' | ' + quand + ' => ' + est + ' PV' + ''.join(' | ' + x for x in suite))
-        out.append(((not mort, bas / m if bas is not None and m else 0), line))
-    lines = [l for _, l in sorted(out, key=lambda x: x[0])]
-    return lines, [('Full', full), ('Sans DLA récente', old)]
-
-def status_lines(rows, now):
-    """/sciz status : état, concentration, fatigue, puis malus nets (BM et équipement compensés), et ceux du
-    prochain tour s'il en reste et qu'ils changent. Ordre alphabétique. Renvoie (lignes, notes)."""
-    shown, old = _recents(rows, now)
-    lines, rien = [], []
-    for r in sorted(shown, key=lambda r: r['nom'].lower()):
-        statut = troll_lookup.statut(r)
-        if statut:
-            lines.append(r['nom'] + ' (' + str(r['id']) + ') : ' + statut)
-        else:
-            rien.append(r)
-    return lines, [('Rien à signaler', rien), ('Sans DLA récente', old)]
-
-def etat_embeds(nom, rows, hidden, build):
-    """Encarts de /sciz dla, pv ou status (découpés pour rester dans les limites de Discord)."""
-    now = datetime.datetime.now()
-    lines, notes = build(rows, now)
-    if not lines:
-        lines.append('Rien à signaler.' if rows else 'Aucun membre ne partage son profil dans cette coterie.')
-    chunks, cur = [], ''
-    for l in lines:
-        if cur and len(cur) + len(l) + 1 > 3900:
-            chunks.append(cur)
-            cur = ''
-        cur += l[:3900] + '\n'
-    chunks.append(cur)
-    embeds = [discord.Embed(title=nom + (' (suite)' if i else ''), description=c.strip(), color=0x8b5a2b) for i, c in enumerate(chunks)]
-    notes = [label + ' : ' + ', '.join(m['nom'] for m in sorted(l, key=lambda m: m['nom'].lower()))
-             for label, l in notes + [('Profil non partagé ou vide', hidden)] if l]
-    if notes:
-        embeds[-1].set_footer(text='\n'.join(notes)[:2048])
-    return embeds
 
 def group_embeds(embeds, limit=5800):
     """Regroupe les encarts en messages de 10 encarts et 6 000 caractères au plus."""
@@ -1050,10 +749,10 @@ def group_embeds(embeds, limit=5800):
         msgs.append(cur)
     return msgs
 
-async def send_etat(interaction, commande, build, lit=db_coterie_status):
+async def send_etat(interaction, commande, build, lit=commandes.coterie_status):
     await interaction.response.defer(ephemeral=True, thinking=True)
     try:
-        res = await run_db(lit, interaction.channel_id)
+        res = await run_db(salon, lit, interaction.channel_id)
     except Exception:
         log('exception dans /sciz ' + commande, err=True)
         traceback.print_exc()
@@ -1062,30 +761,30 @@ async def send_etat(interaction, commande, build, lit=db_coterie_status):
     if res is False:
         await interaction.followup.send('Ce salon n\'est associé à aucune coterie : utilisez d\'abord /sciz register.', ephemeral=True)
         return
-    embeds = [e for nom, rows, hidden in res for e in etat_embeds(nom, rows, hidden, build)]
+    embeds = [e for nom, rows, hidden in res for e in commandes.etat_embeds(nom, rows, hidden, build)]
     log('command PROCESSED from discord /sciz ' + commande)
     groupes = group_embeds(embeds)
     await repond(interaction, lambda: [{'embeds': g} for g in groupes])
 
 @sciz_group.command(name='dla', description='Qui peut jouer : PA jouables et DLA des membres de la coterie')
 async def slash_dla(interaction: discord.Interaction):
-    await send_etat(interaction, 'dla', dla_lines)
+    await send_etat(interaction, 'dla', commandes.dla_lines)
 
 @sciz_group.command(name='pv', description='PV des membres de la coterie et estimation à la réactivation')
 async def slash_pv(interaction: discord.Interaction):
-    await send_etat(interaction, 'pv', pv_lines)
+    await send_etat(interaction, 'pv', commandes.pv_lines)
 
 @sciz_group.command(name='status', description='État, concentration, fatigue et malus des membres de la coterie')
 async def slash_status(interaction: discord.Interaction):
-    await send_etat(interaction, 'status', status_lines)
+    await send_etat(interaction, 'status', commandes.status_lines)
 
 @sciz_group.command(name='debug', description='Membres dont les mails, les appels MountyHall ou les partages posent problème')
 async def slash_debug(interaction: discord.Interaction):
-    await send_etat(interaction, 'debug', lambda rows, now: (sante.lignes(rows, now), []) if rows else ([], []), db_coterie_sante)
+    await send_etat(interaction, 'debug', lambda rows, now: (sante.lignes(rows, now), []) if rows else ([], []), commandes.coterie_sante)
 
 async def autocomplete_event(interaction: discord.Interaction, current: str):
     try:
-        rows = await run_ac(db_event_choices, interaction.channel_id, current.strip())
+        rows = await run_ac(salon, commandes.event_choices, interaction.channel_id, current.strip())
     except Exception:
         log('exception dans l\'auto-complétion de /sciz event', err=True)
         traceback.print_exc()
@@ -1101,14 +800,14 @@ async def slash_event(interaction: discord.Interaction, qui: str, filtre: str = 
     await interaction.response.defer(ephemeral=True, thinking=True)
     qui = qui.strip()
     if not qui.isdigit():
-        rows = await run_db(db_event_choices, interaction.channel_id, qui)
+        rows = await run_db(salon, commandes.event_choices, interaction.channel_id, qui)
         if len(rows) != 1:
             await interaction.followup.send('Introuvable : commencez à taper un nom ou un numéro et choisissez dans la liste.'
                                             if not rows else 'Plusieurs correspondent : choisissez dans la liste.', ephemeral=True)
             return
         qui = str(rows[0][0])
     try:
-        res = await run_db(db_events, interaction.channel_id, int(qui), nombre, filtre)
+        res = await run_db(salon, commandes.events, interaction.channel_id, int(qui), nombre, filtre)
     except Exception:
         log('exception dans /sciz event ' + qui, err=True)
         traceback.print_exc()
@@ -1121,23 +820,7 @@ async def slash_event(interaction: discord.Interaction, qui: str, filtre: str = 
     titre = 'Derniers événements de %s (%s)' % (nom, qui) + (' : « %s »' % filtre.strip() if filtre and filtre.strip() else '')
     log('command PROCESSED from discord /sciz event ' + qui)
     vide = 'Aucun événement contenant « %s » parmi les derniers de la coterie.' % filtre.strip() if filtre and filtre.strip() else None
-    await repond(interaction, lambda: [{'embed': last_events_embed(lines, titre[:256], vide)}])
-
-def recap_embed(r):
-    """Carte de /sciz recap : PV restants d'abord, prochaine réactivation, puis les faits depuis la première blessure."""
-    now = datetime.datetime.now()
-    abr = (sg.format or {}).get(sg.CONF_FORMAT_ABREVIATIONS) or {}
-    out = recap.resume(r, now)
-    lignes = ['`%s` %s' % (recap.heure(t, now), sg.no.abbreviate(texte, abr)) for t, texte in reversed(r['lignes'])]   # les plus récents en haut
-    corps = []
-    for l in lignes:
-        if sum(len(x) + 1 for x in corps) + len(l) > 3300:
-            break
-        corps.append(l)
-    if len(corps) < len(lignes):
-        corps.append('… %d plus ancien(s)' % (len(lignes) - len(corps)))
-    return discord.Embed(title=('Recap : ' + r['nom'])[:256], url=r['lien'] or None,
-                         description='\n'.join(out + ([''] + corps if corps else [])), colour=COLOR_FICHE)
+    await repond(interaction, lambda: [{'embed': commandes.last_events_embed(lines, titre[:256], vide)}])
 
 @sciz_group.command(name='recap', description='Bilan des PV d\'un trõll ou d\'un monstre, d\'après les événements de la coterie de ce salon')
 @app_commands.describe(qui='Trõlls et monstres des derniers événements de la coterie, ou tapez un nom ou un numéro')
@@ -1146,14 +829,14 @@ async def slash_recap(interaction: discord.Interaction, qui: str):
     await interaction.response.defer(ephemeral=True, thinking=True)
     qui = qui.strip()
     if not qui.isdigit():
-        rows = await run_db(db_event_choices, interaction.channel_id, qui)
+        rows = await run_db(salon, commandes.event_choices, interaction.channel_id, qui)
         if len(rows) != 1:
             await interaction.followup.send('Introuvable : commencez à taper un nom ou un numéro et choisissez dans la liste.'
                                             if not rows else 'Plusieurs correspondent : choisissez dans la liste.', ephemeral=True)
             return
         qui = str(rows[0][0])
     try:
-        r = await run_db(db_recap, interaction.channel_id, int(qui))
+        r = await run_db(salon, commandes.bilan, interaction.channel_id, int(qui))
     except Exception:
         log('exception dans /sciz recap ' + qui, err=True)
         traceback.print_exc()
@@ -1166,31 +849,8 @@ async def slash_recap(interaction: discord.Interaction, qui: str):
         await interaction.followup.send('Rien de connu par la coterie sur %s ces %d derniers jours.' % (qui, recap.JOURS), ephemeral=True)
         return
     log('command PROCESSED from discord /sciz recap ' + qui)
-    carte = recap_embed(r)
+    carte = commandes.recap_embed(r)
     await repond(interaction, lambda: [{'embed': carte}])
-
-def db_echos(channel_id, discord_id):
-    """[(coterie, compte lié, [écho])] du salon ; False s'il n'est associé à aucune coterie. Les affiche comme lus."""
-    coteries = db_channel_coteries(channel_id)
-    if not coteries:
-        return False
-    lies = echos.trolls_discord(discord_id)
-    out = []
-    for c in coteries:
-        noms = {p.user_id: p.user.troll.nom or str(p.user_id) for p in c.partages_actifs or []}
-        moi = [u for u in lies if u in noms]
-        vus = echos.visibles(c, moi)
-        comptes = echos.comptes_discord(noms)
-        groupes = echos.mentions_groupes(c, {t: noms[t] for t in moi}, comptes, discord_id)
-        liste = []
-        for e, vises in vus:
-            texte, images = echos.markdown(e.texte, comptes, groupes)
-            pour = 'toute la coterie' if e.general else ', '.join(noms[t] for t in sorted(vises, key=lambda t: (t not in moi, noms[t].lower()))) or 'personne'
-            liste.append({'id': e.id, 'titre': e.titre, 'texte': texte, 'images': images, 'pings': [k for t in echos.cites(e.texte) for k, _ in comptes.get(t, ())], 'prive': not e.public, 'expiration': e.expiration, 'pour': pour})
-        out.append((c.nom, bool(lies), liste))
-        if moi:
-            echos.marque_lus(c, moi, [e.id for e, _ in vus])
-    return out
 
 def echos_messages(res):
     """Arguments des messages : une carte par écho, ses images en pièces jointes"""
@@ -1201,7 +861,7 @@ def echos_messages(res):
             pied = '-# Pour : ' + discord.utils.escape_markdown(e['pour'][:300]) + (' | privé' if e['prive'] else '') \
                 + (e['expiration'].strftime(' | jusqu\'au %d/%m à %Hh%M') if e['expiration'] else '')
             # Adresse propre à chaque écho : Discord fusionne les cartes d'un message qui ont la même
-            carte = discord.Embed(title=('%s | %s' % (discord.utils.escape_markdown(e['titre']), nom))[:256], url='https://www.sciz.fr/echos?echo=%d' % e['id'], description=texte + '\n' + pied, colour=COLOR_FICHE)
+            carte = discord.Embed(title=('%s | %s' % (discord.utils.escape_markdown(e['titre']), nom))[:256], url='https://www.sciz.fr/echos?echo=%d' % e['id'], description=texte + '\n' + pied, colour=commandes.COLOR_FICHE)
             images = e['images'][:4]
             # Limites de Discord : 10 cartes et 6000 caractères par message
             if embeds and (len(embeds) + max(1, len(images)) > 10 or taille + len(carte) > 5800):
@@ -1211,7 +871,7 @@ def echos_messages(res):
             taille += len(carte)
             for i, (genre, octets) in enumerate(images):
                 if i:
-                    embeds.append(discord.Embed(colour=COLOR_FICHE))
+                    embeds.append(discord.Embed(colour=commandes.COLOR_FICHE))
                 nom_image = 'echo%d.%s' % (len(fichiers), genre)
                 fichiers.append(discord.File(io.BytesIO(octets), nom_image))
                 embeds[-1].set_image(url='attachment://' + nom_image)
@@ -1223,7 +883,7 @@ def echos_messages(res):
 async def slash_echos(interaction: discord.Interaction):
     await interaction.response.defer(ephemeral=True, thinking=True)
     try:
-        res = await run_db(db_echos, interaction.channel_id, interaction.user.id)
+        res = await run_db(salon, commandes.lit_echos, interaction.channel_id, interaction.user.id)
     except Exception:
         log('exception dans /sciz echos', err=True)
         traceback.print_exc()

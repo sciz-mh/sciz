@@ -79,9 +79,6 @@ mh:
   mp_link: 'https://games.mountyhall.com/mountyhall/Messagerie/MH_Messagerie.php?cat=3&dest='
   px_link: 'https://games.mountyhall.com/mountyhall/MH_Play/Actions/Play_a_DonPX.php?dest='
 
-# SCIZ HELP PAGE
-sciz_help: 'http://mountypedia.mountyhall.com/Outils/SCIZ'
-
 # Hooks related configuration
 hooks:
   Miaou:

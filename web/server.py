@@ -762,6 +762,40 @@ def renew(id):
         return jsonify(message='Hook renouvelé'), 200
     return jsonify(message='Autorisation requise'), 401
 
+# Commandes « !!sciz » de Miaou : l'adresse et la forme de la réponse sont celles du plugin installé chez eux
+def hook_miaou():
+    jeton = request.headers.get('Authorization')
+    hook = sg.db.session.query(Hook).filter(Hook.jwt == jeton, Hook.type == 'Miaou').first() if jeton else None
+    return hook if hook is not None and hook.coterie is not None else None
+
+@webapp.route('/api/hook/request', endpoint='commande_miaou', methods=('POST',))
+def commande_miaou():
+    hook = hook_miaou()
+    if hook is None:
+        return jsonify(message='Autorisation requise'), 401
+    from modules import miaou   # au premier appel seulement : charge discord.py (14 Mo)
+    try:
+        data = request.get_json(silent=True) or {}
+        demande = str(data.get('req') or '')[:200]
+        if data.get('cle') and sg.flatten(demande).split()[:1] == ['echos']:   # les anciens plugins n'envoient pas de clé
+            reponse = miaou.echos_du_troll(hook, int(data.get('troll') or 0), str(data['cle']))
+        else:
+            reponse = miaou.repond(hook, demande)
+    except Exception:
+        sg.db.session.rollback()
+        sg.logger.exception('Commande Miaou en échec')
+        reponse = 'Erreur de SCIZ sur cette commande.'
+    return jsonify(message=[] if reponse is None else [reponse]), 200
+
+@webapp.route('/api/hook/noms', endpoint='noms_miaou', methods=('POST',))
+def noms_miaou():
+    hook = hook_miaou()
+    if hook is None:
+        return jsonify(message='Autorisation requise'), 401
+    from modules import miaou
+    data = request.get_json(silent=True) or {}
+    return jsonify(noms=miaou.noms(hook, str(data.get('commande')), str(data.get('texte') or '')[:60].strip())), 200
+
 # NOTIFICATIONS DESKTOP (intégration personnelle : voir modules/desktop.py)
 @webapp.route('/api/desktop/etat', endpoint='etat_desktop', methods=('POST',))
 @user_jwt_check

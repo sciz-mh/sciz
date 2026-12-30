@@ -2,7 +2,6 @@
 #coding: utf-8
 #
 # Trõlls connus d'une coterie : recherche (auto-complétion) et fiche.
-# Remplace la requête « %troll » de l'ancien Requester.
 #
 # On repart des sources, coterie par coterie, sans lire les lignes « réconciliées » (que SCIZ
 # recopie d'une coterie à l'autre et qui feraient fuiter un profil partagé ailleurs) :
