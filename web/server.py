@@ -28,7 +28,7 @@ from functools import wraps
 from flask import Flask, render_template, jsonify, request, make_response, redirect, session
 from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt_identity, get_jwt
 from flask_jwt_extended.exceptions import NoAuthorizationError
-from sqlalchemy import func, or_, and_, desc, text
+from sqlalchemy import func, or_, and_, text
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from oauthlib.oauth2 import WebApplicationClient
 import datetime, gzip, json, re, sys, logging
@@ -502,7 +502,10 @@ def repond_invitation(id, data, accepte):
     coterie = sg.db.session.get(Coterie, id)
     if coterie is not None and coterie.has_pending_partage(int(get_jwt_identity())):
         now = datetime.datetime.now()
-        partage = sg.db.session.query(Partage).filter(Partage.coterie_id==id, Partage.user_id==get_jwt_identity()).order_by(desc(Partage.id)).first()
+        # Seulement celles encore en attente : une ligne plus récente peut avoir été annulée. En double, une seule suffit
+        partage, *doubles = [p for p in coterie.partages_invitations if p.user_id == int(get_jwt_identity())]
+        for p in doubles:
+            p.end = now
         if accepte:
             partage.pending = False
             partage.start = now
@@ -563,7 +566,7 @@ def delete_partage(id):
     coterie = sg.db.session.get(Coterie, id)
     if coterie.has_partage(get_jwt_identity(), False) and not (coterie.has_partage(get_jwt_identity(), True) and len(coterie.partages_admins) <= 1):
         now = datetime.datetime.now()
-        partage = sg.db.session.query(Partage).filter(Partage.coterie_id==id, Partage.user_id==get_jwt_identity()).order_by(desc(Partage.id)).first()
+        partage = next(p for p in coterie.partages_actifs if p.user_id == get_jwt_identity())   # la plus récente peut être une invitation annulée
         partage.end = now
         sg.db.upsert(partage)
         return jsonify(message='Partage supprimé'), 200

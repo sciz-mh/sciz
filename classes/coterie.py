@@ -220,8 +220,7 @@ class Coterie(sg.sqlalchemybase):
             if is_admin:
                 for id in partages['toExpire']:
                     if self.has_pending_partage(id) or self.has_partage(id):
-                        partage = sg.db.session.query(Partage).filter(Partage.coterie_id==self.id, Partage.user_id==id, Partage.end.is_(None)).order_by(desc(Partage.id)).first()
-                        if partage:
+                        for partage in sg.db.session.query(Partage).filter(Partage.coterie_id==self.id, Partage.user_id==id, Partage.end.is_(None)):   # une invitation peut être en double
                             partage.end = now
             # Update admins and users
             for user in partages['admins'] + partages['users']:
