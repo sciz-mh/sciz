@@ -718,7 +718,7 @@ class battleEvent(Event):
         if self.type == 'mangé':
             self.type = 'Machouillage'
         # Fix ejection
-        if self.type == 'a éjecté':
+        if self.type in ('a éjecté', 'projection'):   # le second : type lu dans le sujet, si le texte change
             self.type = 'Ejection'
         # Fix smoking by monsters
         if self.type == 'enfumé':
@@ -726,9 +726,14 @@ class battleEvent(Event):
         # Fix interposition
         if self.type is not None and 'interposer' in self.type.lower():
             self.type = 'Interposition'
+        if self.type is not None and re.search(r'^Lancer\s+une\s+Boule', self.type):   # mail du lanceur : même nom que celui de la cible
+            self.type = 'Lancer de Boule de Neige'
         # Fix attraction and expulsion from monsters
-        if self.type == 'a attiré' or self.type == 'assomme':
-            self.type = 'Attraction assommante'
+        if self.type in ('a attiré', 'attraction', 'assomme', 'assommage'):
+            self.type = 'Attraction' if self.type.startswith('a a') or self.type == 'attraction' else 'Assommage'
+            etourdi = re.search(r'êtes\s+(un\s+peu\s+)?étourdi', self.mail_body or '')
+            if etourdi:
+                self.capa_effet = 'un peu étourdi' if etourdi.group(1) else 'étourdi'
         if self.type == 'expulsé':
             self.type = 'Expulsion'
         # Fix GDS

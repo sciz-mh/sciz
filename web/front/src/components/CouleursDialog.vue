@@ -46,7 +46,7 @@ const COULEURS = [
   ['#3498db', 'Bleu', 'Information sur un monstre ou un trõll', 'CdM, AA'],
   ['#ffe100', 'Jaune', 'Trésors et champignons', 'IdT, télékinésie, IdC, cueillette, plantation'],
   ['#8b5a2b', 'Marron', 'Artisanat', 'Reniflement, minage, taille, réparation, mélange, concassage, grattage, bidouille'],
-  ['#95a5a6', 'Gris', 'Vie du trõll et actions ratées', 'DLA, CONC, entraînement, calendrier'],
+  ['#95a5a6', 'Gris', 'Vie du trõll et actions ratées', 'DLA, CONC, entraînement, calendrier, lancer de trésor'],
 ]
 </script>
 

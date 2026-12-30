@@ -16,6 +16,7 @@
 
 from sqlalchemy import text
 from classes.mouche import Mouche  # noqa: F401 (table mouche connue de l'ORM)
+from classes.tresor_private import EFFET_MAX
 import modules.globals as sg
 from psycopg2.extras import execute_values
 import datetime, html, re, requests
@@ -62,7 +63,7 @@ def objet(ligne, queue):
         return None
     tete, effet, fin = c[:6], re.sub(r'\s+', ' ', re.sub(r'<br\s*/?>', ' ', ';'.join(c[6:len(c) - queue]))), c[len(c) - queue:]
     o = {'id': int(tete[0]), 'equipe': _int(tete[1]), 'type': _c(tete[2], 150), 'identifie': tete[3].strip() == '1',
-         'nom': _c(tete[4], 250), 'templates': _c(tete[5], 250), 'effet': _c(effet, 250), 'poids': _c(fin[0], 50),
+         'nom': _c(tete[4], 250), 'templates': _c(tete[5], 250), 'effet': _c(effet, EFFET_MAX), 'poids': _c(fin[0], 50),
          'reserve': None, 'prix': None}
     if queue == 3:
         o['reserve'] = _int(fin[1]) if _int(fin[1], -1) > 0 else None

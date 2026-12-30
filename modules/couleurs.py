@@ -93,7 +93,7 @@ def classer(e):
     if genre == 'tresorEvent':
         if t.startswith('perte'): return NOIR, None
         if 'explosé' in t: return ROUGE, BOUCLIER
-        if RATE.search(t): return GRIS, None
+        if RATE.search(t) or t.startswith('lancer'): return GRIS, None
         return VERT if t.startswith('shamaner') else MARRON if ARTISANAT.search(t) else JAUNE, None
     if genre == 'cpEvent': return ROUGE, EPEES
     if genre == 'userEvent': return NOIR if t == 'activation mortelle' else GRIS, None

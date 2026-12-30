@@ -5,7 +5,7 @@
 from classes.event import Event
 from classes.tresor import Tresor
 from classes.tresor_meta import MetaTresor
-from classes.tresor_private import TresorPrivate
+from classes.tresor_private import EFFET_MAX, TresorPrivate
 from classes.being_troll_private import TrollPrivate
 from sqlalchemy import event, func, inspect, Column, Integer, String, Boolean, ForeignKey
 from sqlalchemy.ext.hybrid import hybrid_property
@@ -39,7 +39,7 @@ class tresorEvent(Event):
     # Mithril ?
     mithril = Column(Boolean, default=False)
     # Treasure effect
-    effet = Column(String(250))
+    effet = Column(String(EFFET_MAX))
     # X axis position
     pos_x = Column(Integer)
     # Y axis position
@@ -100,8 +100,23 @@ class tresorEvent(Event):
         return ' '.join(filter(None, (t.nom, (t.templates or '').strip(), 'en Mithril' if t.mithril else None))) if t is not None and t.nom else None
 
     @property
+    def lancer(self):
+        """Lancer de trésor : ((X, Y, N) visés, 'réussi', 'approximatif' ou None si le mail dit autre chose), sinon None"""
+        if not (self.type or '').startswith('Lancer'):
+            return None
+        m = re.search(r'vers\s+la\s+caverne\s+située\s+en\s+X\s*=\s*(-?\d+)\s*\|\s*Y\s*=\s*(-?\d+)\s*\|\s*N\s*=\s*(-?\d+)', self.mail_body or '')
+        if m is None:
+            return None
+        suite = self.mail_body[m.end():]
+        return tuple(map(int, m.groups())), ('réussi' if re.search(r'tombé\s+exactement\s+dans\s+la\s+caverne\s+ciblée', suite)
+                                             else 'approximatif' if re.search(r'tombé\s+aux\s+environs\s+de\s+la\s+cible', suite) else None)
+
+    @property
     def lieu_texte(self):
         """Trésor identifié porté par un suivant : « sur Golem de Cuir [Mythique] … (6870730) » ; trésor envoyé par Télékinésie dans une tanière"""
+        if self.lancer:
+            (x, y, n), resultat = self.lancer
+            return 'vers %d/%d/%d' % (x, y, n) + (', ' + resultat if resultat else '')
         m = re.search(r'avez\s+déplacé[^\n]+?(dans\s+le\s+stock\s+de\s+la\s+tanière)\s+\[(\d+)\]\s*([^\n]+?)\.?\s*\n', self.mail_body or '')
         if m:
             return '%s %s (%s)' % (m.group(1), m.group(3), m.group(2))
@@ -200,6 +215,8 @@ class tresorEvent(Event):
             else:
                 self.type += ' (ramassage)'
             #self.tresor_type = re.sub('Gigots de Gob\'', 'Gigots de Gob', self.tresor_type)
+        if (self.type or '').startswith('Lancer'):
+            self.type = 'Lancer de trésor'
         # Adjust some values
         if self.nom is not None:
             self.nom = re.sub(r'\n', ' ', self.nom).strip()
@@ -214,7 +231,7 @@ class tresorEvent(Event):
                 self.nom = res.groupdict()['nom']
                 self.effet = res.groupdict()['effet']
         if self.effet is not None:
-            self.effet = re.sub(r'\n', ' ', self.effet).strip()[:250]
+            self.effet = re.sub(r'\n', ' ', self.effet).strip().encode()[:EFFET_MAX].decode('utf-8', 'ignore')
             if self.effet == '' or self.effet == u'Spécial':
                 del self.effet
         if hasattr(self, 'mithril'): self.mithril = self.mithril is not None
@@ -253,7 +270,12 @@ def upsert_tresor_private(mapper, connection, target):
     else:
         sg.copy_properties(target, tresor_private, ['nom', 'templates', 'mithril', 'effet', 'poids'], False)
     if not sg.stale(tresor_private, target.time):
-        if target.perte or 'déplacement' in target.type: tresor_private.owner_id = None
+        if target.type.startswith('Lancer'):
+            # Sa case n'est sûre que si le lancer est exact ; un bonbon qui a satisfait quelqu'un a sans doute été mangé
+            sur = target.lancer and target.lancer[1] == 'réussi' and not re.search(r'satisfaite?\s+de\s+votre\s+lancer', target.mail_body)
+            tresor_private.owner_id = None
+            tresor_private.pos_x, tresor_private.pos_y, tresor_private.pos_n = target.lancer[0] if sur else (None, None, None)
+        elif target.perte or 'déplacement' in target.type: tresor_private.owner_id = None
         elif target.pos_x is None and not (target.lieu_texte or '').startswith('dans '): tresor_private.owner_id = target.owner_id
         sg.copy_properties(target, tresor_private, ['etat', 'pos_x', 'pos_y', 'pos_n'], False)
     sg.touch(tresor_private, target.time, target.owner_id)
@@ -275,3 +297,15 @@ def play(mapper, connection, target):
             t.pdv = max(0, int(t.pdv) - int(degats.group(1)))
             sg.db.upsert(t)
             target.effet += ' VIE %d' % t.pdv + ('/%d' % t.pdv_max if t.pdv_max else '')   # le mail ne donne pas les PV restants : ceux de la fiche après l'explosion
+
+
+if __name__ == '__main__':   # python3 -m classes.event_tresor
+    from types import SimpleNamespace
+    def lu(suite, type_='Lancer de trésor'):
+        e = SimpleNamespace(type=type_, mail_body='vous lancez votre [1] Menhir vers la caverne située en X = -23 | Y = 10 | N = -82.\n' + suite)
+        e.lancer = tresorEvent.lancer.fget(e)
+        return e.lancer, tresorEvent.lieu_texte.fget(e)
+    assert lu("L'objet est tombé aux environs de la cible.") == (((-23, 10, -82), 'approximatif'), 'vers -23/10/-82, approximatif')
+    assert lu("L'objet est tombé exactement dans la caverne ciblée.") == (((-23, 10, -82), 'réussi'), 'vers -23/10/-82, réussi')
+    assert lu('Autre chose.') == (((-23, 10, -82), None), 'vers -23/10/-82') and lu('', 'Télékinésie') == (None, None)
+    print('OK')

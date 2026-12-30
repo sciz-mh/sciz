@@ -51,6 +51,7 @@ subjects:
   tresorEvent_idt: '(?P<type>Identification des (t|T)résors)\s*:\s*(\[(?P<tresor_id>\d+)\]\s+)?(?P<tresor_type>.+)'
   tresorEvent_perte: '(?P<type>Perte\s+de\s+Trésors\s+à\s+la\s+Mort)'
   tresorEvent_telek: '(?P<type>Télékinésie)(\s*-\s*(\[(?P<tresor_id>\d+)\]\s+)?(?P<tresor_type>.+))?'
+  tresorEvent_lancer: '(?P<type>Lancer\s+un\s+Trésor)\s*$'
   tresorEvent_melange: '(?P<type>Mélange Magique)'
   tresorEvent_shamaner: 'Compétence\s*:\s*(?P<type>Shamaner)\s*$'   # fabrication d'un baume
   tresorEvent_pierre: 'Travail\s+de\s+la\s+Pierre\s*\((?P<type>Renifler|Miner|Tailler)\)'   # Renifler un filon, Miner, Tailler
@@ -75,6 +76,7 @@ subjects:
   battleEvent_pouvoir_ronflement: '(?s)Résultat du ronflement d.une*\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'
   battleEvent_pouvoir_flagellage: '(?s)Résultat du flagellage d.une*\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'
   battleEvent_pouvoir_aneantissement: '(?s)Résultat de l.anéantissement d.une*\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'
+  battleEvent_pouvoir_deplace: 'Résultat\s+de\s+(?:l.|la\s+)(?P<type>attraction|assommage|projection)\s+d.une?\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'   # Ashashin, Chevalier du Chaos
   battleEvent_marquage: '(?s)(?P<type>Marquage)\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\)'
   battleEvent_utiliser: 'Utiliser une (?P<type>Potion) ou un Parchemin'
   battleEvent_parcho: '(?s)Résultat du (?P<type>Parchemin)(\s+de\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\))?$'
@@ -104,6 +106,8 @@ subjects:
   battleEvent_baroufle_def: '(?P<type>Baroufle)\s+de\s+(?P<att_nom>.+)'
   battleEvent_baroufle_att: '(?P<type>Baroufle)'
   battleEvent_neige: '(?s)((?P<type>Lancer\s+de\s+Boule\s+de\s+Neige)\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\))'
+  battleEvent_neige_def: '(?P<type>Lancer\s+de\s+Boule\s+de\s+Neige)\s+de\s+(?P<att_nom>.+)\s+\((?P<att_id>\d+)\)'
+  battleEvent_neige_att: '(?P<type>Lancer\s+une\s+Boule\s+de\s+Neige)\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\)'
   battleEvent_painthure: '^(?!.*Tr.llcante)(?:.*?)(?P<type>Painthure de Guerre)'   # pas les ventes d'objets « [Painthure de Guerre] »
   battleEvent_dressage: '(?s)(Compétence\s*:\s*(?P<type>Dressage)\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\))'
   battleEvent_shamaner: 'Compétence\s*:\s*(?P<type>Shamaner)\s+sur\s+(?P<def_nom>.+)\s+\((?P<def_id>\d+)\)'   # remède
@@ -270,6 +274,7 @@ tresorEvent:
   re_pierre_casse: '(?s)se\s+casse\s+sous\s+vos\s+doigts.*?Un\s+morceau\s+\(unité\(s\)\s+(?P<morceau>\d+)\)'   # Tailler raté
   re_melange_explosion: 'BOU+M\s*!.*?occasionn.\s+(?P<degats>\d+)\s+points?\s+de\s+d.g.ts'
   re_telek: 'avez (déplacé|ramassé)\s+:(\s*\[(?P<tresor_id>\d+)\])?\s*(?P<nom>[^\(\[\*]+?(?:\s*\(\d\s+mains?\))?)(\s*(?P<mithril>en\sMithril))?(\s*(\(|\[)(?P<effet>[^\)\]]+)(\)|\]))?(\s*de\s+(?P<templates>Qualité\s+.+))?(?:\s*dans\s+le\s+stock\s+de\s+[^\n]+)?(\s*en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s+et\s+Y\s*=\s*(?P<pos_y>\-?\d+))?\n{1,}'
+  re_lancer: 'vous\s+lancez\s+votre\s+\[(?P<tresor_id>\d+)\]\s*(?P<nom>[^\n]+?)(\s+(?P<mithril>en\s+Mithril))?\s+vers\s+la\s+caverne'   # la caverne visée : tresorEvent.lancer
   #re_telek_pos: 'en\s+X\s*=\s*(?P<pos_x>\-?\d+)\s+et\s+Y\s*=\s*(?P<pos_y>\-?\d+)'
 
 # Regexps for every other events (kind of battle related)

@@ -10,6 +10,9 @@ import modules.globals as sg
 import datetime
 
 
+EFFET_MAX = 1000   # octets : la base compte les octets, pas les lettres (« é » en prend deux)
+
+
 # CLASS DEFINITION
 class TresorPrivate(sg.sqlalchemybase):
 
@@ -40,7 +43,7 @@ class TresorPrivate(sg.sqlalchemybase):
     # Mithril ?
     mithril = Column(Boolean, default=False)
     # Effect
-    effet = Column(String(250))
+    effet = Column(String(EFFET_MAX))
     # X axis position
     pos_x = Column(Integer)
     # Y axis position
