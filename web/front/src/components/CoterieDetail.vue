@@ -226,7 +226,7 @@
                 <div class="font-weight-bold">Extension MountyHall</div>
               </div>
               <p class="text-body-medium text-medium-emphasis hook-desc">Ce que la coterie sait s'affiche dans le jeu : trõlls, monstres, trésors, pièges, événements et carte. Aucun jeton à copier, elle utilise votre compte MountyHall.</p>
-              <p class="text-body-medium text-medium-emphasis hook-desc">Pour l'activer : dans MountyHall, ouvrez <strong>Options &gt; Extension</strong> et cochez SCIZ.</p>
+              <p class="text-body-medium text-medium-emphasis hook-desc">Pour l'activer : dans MountyHall, ouvrez <strong>Options &gt; Extensions &gt; SCIZ</strong> et cliquez sur <strong>M'abonner</strong>.</p>
               <div class="d-flex flex-wrap ga-2 mt-auto pt-3"><v-btn variant="tonal" href="/sciz.js" target="_blank" :prepend-icon="mdiOpenInNew">Voir le script</v-btn></div>
             </v-card>
 
