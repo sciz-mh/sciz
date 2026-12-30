@@ -10,6 +10,20 @@ import datetime, re
 import modules.globals as sg
 
 
+# MAIL À AFFICHER : sans l'en-tête d'un transfert (« TR : », avec l'adresse du joueur) ni le pied de page
+MAIL_TETE = re.compile(r'=+\s*MOUNTYHALL\s+-\s+La\s+Terre')
+MAIL_PIED = re.compile(r'(\n[^\n]*\*{20,})\s*(?:Vous\s+avez\s+configur|Le\s+Site\s*:).*', re.S)   # pas la première ligne d'étoiles : elle précède souvent le contenu
+
+
+def mail_lisible(body):
+    """Le mail de MountyHall seul, tel qu'on le montre. Celui en base ne change pas"""
+    if not body:
+        return body
+    m = MAIL_TETE.search(body)
+    texte = MAIL_PIED.sub(r'\1', body[m.start():] if m else body)
+    return re.sub(r'\s*\n[^\S\n]*\n[^\S\n]*(?=\n)(?:[^\S\n]*\n)+', '\n\n', texte)   # une seule ligne vide de suite
+
+
 # ÉVÉNEMENT ALÉATOIRE (Chute, Glissade, Bien Reposé…), possible dans tout mail d'action
 EVENEMENT = re.compile(r'(?:déclenche\s*:\s*(?:la\s+|le\s+|l.)?([^:\n]+?)\s*:\s*)?Un\s+.v.nement\s+al.atoire[^:\n]*:\s*([^\n(]+?)\s*\([^)\n]*\)\s*([^\n]*)')
 EVENEMENT_EFFETS = (
@@ -240,3 +254,13 @@ def mark_tresors_detruits(mapper, connection, target):
         target.tresors_detruits.add(int(target.tresor_id))   # le trésor concassé (nommé dans le sujet, pas dans le texte)
     for tid in target.tresors_detruits:
         detruire(tid)
+
+
+if __name__ == '__main__':
+    e, t = '*' * 49, '=' * 32 + '\r\nMOUNTYHALL - La Terre des Trõlls\r\n' + '=' * 32 + '\r\n\r\nTrõll n°1 : X\r\n\r\n'
+    corps = t + e + '\r\nContenu\r\n' + e
+    assert mail_lisible('De : Bot <a@b.fr>\nÀ : c@d.fr\n\n[<https://x.fr/y>] ' + corps + "\r\nVous avez configuré votre compte\r\n" + e) == corps
+    assert mail_lisible(corps + '\r\n\r\nLe Site        : https://www.mountyhall.com\r\n' + e) == corps
+    assert mail_lisible('a\r\n\r\n \r\n\r\n  b\n\nc\nd') == 'a\n\n  b\n\nc\nd'
+    assert mail_lisible('sans en-tête ni pied') == 'sans en-tête ni pied' and mail_lisible(None) is None
+    print('OK')

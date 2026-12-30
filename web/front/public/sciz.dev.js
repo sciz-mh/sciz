@@ -2,7 +2,7 @@
 // @name        SCIZ (dev)
 // @namespace   https://www.sciz.fr
 // @description Ce que votre coterie sait, affiché dans MountyHall
-// @version     1.01
+// @version     1.02
 // @match       https://games.mountyhall.com/mountyhall/MH_Play/Play_vue*
 // @match       https://games.mountyhall.com/mountyhall/MH_Play/Play_evenement.php*
 // @match       https://games.mountyhall.com/mountyhall/MH_Play/Play_news.php*
@@ -145,6 +145,23 @@
   const lit = (cle, defaut) => { try { return JSON.parse(localStorage.getItem('sciz.' + cle)) ?? defaut } catch { return defaut } }
   const ecrit = (cle, v) => { try { localStorage.setItem('sciz.' + cle, JSON.stringify(v)) } catch { /* stockage plein ou interdit */ } }
 
+  // Pour les autres scripts : <html data-sciz-etat="en-cours|fini">, et l'événement « sciz:fini » sur document à chaque fois que SCIZ a tout posé.
+  // Dans la page, et non un objet : les gestionnaires de scripts isolent souvent les variables de chacun
+  let travaux = 0
+  let attente = 0   // réaffichage prévu
+  function signale () {
+    const etat = travaux || attente ? 'en-cours' : 'fini'
+    const racine = document.documentElement
+    if (racine.getAttribute('data-sciz-etat') === etat) return
+    racine.setAttribute('data-sciz-etat', etat)
+    if (etat === 'fini') document.dispatchEvent(new Event('sciz:fini'))
+  }
+  const suivi = (tache) => async () => {
+    travaux++
+    signale()
+    try { return await tache() } finally { travaux--; signale() }
+  }
+
   // Les fiches ouvertes à part ne disent pas quel trõll est joué : c'est le dernier vu
   const troll = Number(document.body.dataset.idtroll) || lit('troll', 0)
   if (Number(document.body.dataset.idtroll)) ecrit('troll', troll)
@@ -214,7 +231,7 @@
     } catch (e) { console.info('SCIZ : connexion automatique impossible', e) }
   }
 
-  async function charge () {
+  const charge = suivi(async () => {
     const choisie = (m) => (m.coteries.find((c) => c.id === lit('coteries', {})[troll]) || m.coteries[0])?.id ?? null
     message = ''
     const connu = jetons()[troll] && relit('moi.' + troll)
@@ -239,7 +256,7 @@
     panneau()
     if (!connu) rafraichit()
     else if (coterie !== avant) change()   // plus la même coterie, ou plus de droit : rien ne reste de l'ancien affichage
-  }
+  })
 
   // Le jeu recharge la page à chaque action : les dernières réponses, gardées le temps de l'onglet, s'affichent aussitôt,
   // puis les nouvelles les remplacent. Une par genre : après un déplacement, les numéros demandés ne sont plus les mêmes.
@@ -253,7 +270,7 @@
       return m && m.etre === etre && Date.now() - m.t < MEMOIRE ? m.d : null
     } catch { return null }
   }
-  const cleMemoire = (route, corps) => estTresor || route === 'fiche' ? null : [coterie, route, route === 'vue' ? Object.keys(corps)[0] : ''].join('.')
+  const cleMemoire = (route, corps) => estTresor || ['fiche', 'mail'].includes(route) ? null : [coterie, route, route === 'vue' ? Object.keys(corps)[0] : ''].join('.')
   const souvenir = async (route, corps) => { const cle = cleMemoire(route, corps); return cle && relit(cle, corps.etre) }
 
   const demandes = new Map()
@@ -367,6 +384,7 @@
     summary .l { display: inline-flex; align-items: center; vertical-align: middle; font-size: 1em; }
     img { width: 18px; height: 18px; flex: none; } img.logo { width: 21px; height: auto; } a { line-height: 0; } button { all: unset; line-height: 0; cursor: pointer; }
     button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid #33261c; }
+    .mail { flex: none; color: #8a0000; padding: 1px 2px; border-radius: 3px; } .mail:hover { background: rgba(138,0,0,.14); }
     summary { cursor: pointer; } pre { font: inherit; white-space: pre-wrap; margin: 2px 0 0; }
     .danger { color: #a3140c; font-weight: bold; } .info { cursor: help; border-bottom: 1px dotted currentColor; }
     .blesse { padding: 0 4px; border: 0; border-radius: 3px; color: #fff; }`
@@ -503,10 +521,10 @@
     texteCarte = ''
     remplit(el('p', { textContent: 'Chargement…' }))
     const bestiaire = espece && demande('fiche', { nom: espece[0], age: espece[1] })
-    const d = await demande('fiche', corps)
+    const d = await demande(corps.mail ? 'mail' : 'fiche', corps)
     if (ce !== tourBulle) return
     if (f && d?.fiche) { f.titre = d.fiche.title; gardeFenetres() }
-    const vide = () => [el('p', { textContent: d ? 'Votre coterie n\'a pas de fiche à montrer ici.' : 'SCIZ ne répond pas.' })]
+    const vide = () => [el('p', { textContent: d ? (corps.mail ? 'Ce mail n\'est plus disponible.' : 'Votre coterie n\'a pas de fiche à montrer ici.') : 'SCIZ ne répond pas.' })]
     if (bestiaire && !compare(d?.fiche?.fields || [], []).length) titre = 'Ce que dit le bestiaire de cette espèce'   // la coterie n'a pas de CdM
     if (d?.fiche || !bestiaire) remplit(...(d?.fiche ? contenuFiche(d.fiche, present) : vide()), bestiaire ? el('small', { textContent: 'Bestiaire : chargement…' }) : '')
     posee = true
@@ -537,19 +555,29 @@
     e.addEventListener('pointerleave', quitte)
     e.addEventListener('focus', () => { try { if (e.matches(':focus-visible')) bientot() } catch { /* sélecteur inconnu avant iOS 15.4 : le clic suffit */ } })
     e.addEventListener('blur', quitte)
-    e.addEventListener('click', async (v) => {
-      if (fixee?.cle !== cle) {
-        let f = fenetres.liste.find((x) => x.cle === cle)
-        if (!f) fenetres.liste.push(f = { cle, titre: espece ? espece[0] : entete, fiche, reduite: true })
-        seule(f)
-        Object.assign(f, { fiche, reduite: false })
-        const prete = montreFiche(fiche, e, f)
-        afficheFenetres()
-        await prete
-      }
-      if (!v.detail && fixee?.cle === cle) bulle.querySelector('.ferme').focus()   // au clavier : la bulle est loin dans la page
+    e.addEventListener('click', (v) => {
+      gardeOuverte(cle, espece ? espece[0] : entete, fiche, e, !v.detail)
     })
     return e
+  }
+  async function gardeOuverte (cle, titre, fiche, e, clavier) {
+    if (fixee?.cle !== cle) {
+      let f = fenetres.liste.find((x) => x.cle === cle)
+      if (!f) fenetres.liste.push(f = { cle, titre, fiche, reduite: true })
+      seule(f)
+      Object.assign(f, { fiche, reduite: false })
+      const prete = montreFiche(fiche, e, f)
+      afficheFenetres()
+      await prete
+    }
+    if (clavier && fixee?.cle === cle) bulle.querySelector('.ferme').focus()   // au clavier : la bulle est loin dans la page
+  }
+  // Le mail de MountyHall derrière un événement ; rien n'est chargé avant le clic
+  function boutonMail (mail, etre) {
+    const nom = 'Mail de MountyHall'
+    const b = el('button', { type: 'button', className: 'mail', title: nom, ariaLabel: nom, innerHTML: dessin('M3 5h18v14H3zM3 6l9 7 9-7') })
+    b.addEventListener('click', (v) => { v.stopPropagation(); gardeOuverte('mail ' + mail, nom, { entete: nom, corps: { mail, etre } }, b, !v.detail) })
+    return b
   }
 
   // Le texte est écrit pour Discord : seuls le gras et les « \\ » d'échappement servent ici
@@ -558,6 +586,10 @@
   const texteDiscord = (t) => t.split(/\*\*(.+?)\*\*/).map((x, i) => { const p = x.replace(/\\([^\w\s])/g, '$1'); return i % 2 ? el('b', { textContent: p }) : p })
   // « Vu le… par… » passe en petit sous la fiche ; sans intérêt pour ce que le joueur a sous les yeux (present)
   const contenuFiche = (f, present, espece) => {
+    if (f.mail) {
+      texteCarte = f.mail
+      return [el('b', { className: 'titre', textContent: f.title }), el('pre', { textContent: f.mail }), el('small', { textContent: f.footer.text })]
+    }
     const petit = (f.footer?.text || '').split('\n')
     if (espece?.footer) petit.push('Bestiaire : ' + espece.footer.text)
     let champs = (f.fields || []).map((c) => {
@@ -628,7 +660,7 @@
     hote.attachShadow({ mode: 'open' }).append(el('style', { textContent: style }), ...contenu())
     cible.before(hote)
   }
-  // Jamais de ligne ni de colonne ajoutée aux tableaux du jeu : Mountyzilla y associe les lignes aux données par
+  // Jamais de ligne ajoutée aux tableaux du jeu, ni de colonne (sauf les cases d'un écho, le temps du choix) : Mountyzilla y associe les lignes aux données par
   // leur rang et n'ajoute ses colonnes qu'aux siennes. Ce que la vue ne montre pas va dans un bloc à part, au-dessus.
   function bloc (nom, genre, titre, ouvert, entetes, rangs) {
     const parent = document.getElementById('VUE_' + nom)?.parentElement
@@ -642,7 +674,8 @@
     hote = el('div')
     hote.dataset.sciz = genre
     hote.dataset.cle = cle
-    hote.attachShadow({ mode: 'open' }).append(el('style', { textContent: STYLE_CASE + STYLE_BLOC }),
+    // Sur téléphone, le tableau est plus large que l'écran : la bordure va jusqu'à son bout
+    hote.attachShadow({ mode: 'open' }).append(el('style', { textContent: STYLE_CASE + STYLE_BLOC + 'details { min-width: min-content; }' }),
       el('details', { open: ouvert, ontoggle: (e) => { if (e.target.open !== ouvert) { ouvert = e.target.open; ecrit('blocs', { ...lit('blocs', {}), [genre]: ouvert }) } } }, el('summary', {}, logo(), titre),
         el('table', {}, el('thead', {}, el('tr', {}, ...entetes.map((t) => el('th', { textContent: t, scope: 'col' })))),
           el('tbody', {}, ...rangs.map((r) =>
@@ -659,6 +692,62 @@
   let membres = new Set()   // trõlls de la coterie choisie
   const lienTroll = (t, present) => chauveSouris(membres.has(t.id) ? 'Trõll de votre coterie' : 'Trõll hors coterie, d\'après ce que votre coterie en a vu', { etre: t.id },
     { present, page: '/trollarium?' + new URLSearchParams({ c: coterie, t: t.id }) })
+  // Choisir les destinataires d'un écho : une colonne de cases avant le nom, comme Mountyzilla
+  const coche = (t) => el('input', { type: 'checkbox', checked: coches.has(t.id), ariaLabel: 'Choisir ' + t.nom, style: 'width: 18px; height: 18px; margin: 2px; vertical-align: middle; cursor: pointer;',
+    onchange: (e) => cocheTroll(t.id, e.target.checked) })
+  function cocheTroll (id, oui) {
+    if (!membres.has(id)) return
+    coches[oui ? 'add' : 'delete'](id)
+    montreChoix()
+  }
+  const caseMZ = (tr) => { const td = caseNom(tr).previousElementSibling; return td && !td.dataset.sciz ? td.querySelector('input[type="checkbox"]') : null }
+  // shortcut: Mountyzilla chargé après notre colonne garde ses rangs de titres décalés d'une case, à revoir s'il se charge un jour plus tard que nous
+  function colonneChoix () {
+    const t = document.getElementById('VUE_trolls')
+    const rangs = lignes('trolls')
+    if (!rangs.length) return
+    if (!t.querySelector('[data-sciz="coche"]') && !rangs.some(caseMZ)) {
+      try { [...document.querySelectorAll('#trolls input[type="button"]')].find((b) => b.value.startsWith('Envoyer...'))?.click() } catch { /* sans lui : notre colonne */ }
+    }
+    const siennes = rangs.map(caseMZ)
+    if (siennes.every(Boolean)) {
+      rangs.forEach((tr, i) => {
+        const id = ref(tr)
+        if (coches.has(id)) siennes[i].checked = true
+        else if (siennes[i].checked && membres.has(id)) coches.add(id)
+      })
+    } else {
+      const ajoute = (avant, ...contenu) => {
+        if (!avant || avant.previousElementSibling?.dataset.sciz === 'coche') return
+        const c = el(avant.tagName.toLowerCase(), { style: 'display: table-cell; width: 28px; padding: 0; text-align: center; cursor: pointer;' }, ...contenu)
+        c.dataset.sciz = 'coche'
+        avant.before(c)
+      }
+      ajoute([...t.tHead.rows[0].cells].find((c) => c.textContent.trim() === 'Nom'))
+      for (const tr of rangs) ajoute(caseNom(tr), ...(membres.has(ref(tr)) ? [coche({ id: ref(tr), nom: nomDe(tr) })] : []))
+    }
+    montreChoix()
+  }
+  function finChoix () {
+    document.querySelectorAll('#VUE_trolls [data-sciz="coche"]').forEach((c) => c.remove())
+    for (const tr of lignes('trolls')) { const c = caseMZ(tr); if (c) c.checked = false }
+  }
+  if (estVue) {
+    // Toute la case est cliquable, et le clic ne déplie pas la ligne sur téléphone
+    document.addEventListener('click', (e) => {
+      const td = choix && e.target.closest?.('#VUE_trolls tbody td')
+      const c = td && td.nextElementSibling === caseNom(td.parentElement) && td.querySelector('input[type="checkbox"]')
+      if (!c) return
+      e.stopPropagation()
+      if (e.target !== c) { c.checked = !c.checked; cocheTroll(ref(td.parentElement), c.checked) }
+    }, true)
+    // Les cases de Mountyzilla ; les nôtres préviennent déjà
+    document.addEventListener('change', (e) => {
+      const tr = choix && e.target.closest?.('#VUE_trolls tbody tr')
+      if (tr && e.target === caseMZ(tr)) cocheTroll(ref(tr), e.target.checked)
+    })
+  }
+
   const cleTroll = (t) => [choix && membres.has(t.id), t.id, t.pdv, t.pdv_max, t.pa, t.dla, t.dla_suivante, t.pv_a_venir, t.pv_bas].join('|')
   const infosTroll = (t, present) => {
     const [pv, reste] = etatTroll(t, maintenant())
@@ -670,8 +759,7 @@
     } else if (vie) vie.style.color = couleurPv(t)
     if (vie && t.pv_a_venir) Object.assign(vie, { title: t.pv_a_venir, className: 'info' })
     if (vie && bas !== null) vie.classList.add('blesse')
-    const coche = choix && membres.has(t.id) ? el('input', { type: 'checkbox', className: 'coche', checked: coches.has(t.id), ariaLabel: 'Choisir ' + t.nom, onchange: (e) => { coches[e.target.checked ? 'add' : 'delete'](t.id); montreChoix() } }) : null
-    return [ligne(coche, el('span', {}, vie, pv && reste ? ' | ' : '', reste), lienTroll(t, present))]
+    return [ligne(el('span', {}, vie, pv && reste ? ' | ' : '', reste), lienTroll(t, present))]
   }
 
   // Le jeu donne la même largeur aux colonnes Nom, Guilde et Race : le nom et ce que SCIZ y ajoute prennent ce que les autres n'utilisent pas
@@ -719,7 +807,7 @@
     const pos = [t.pos_x, t.pos_y, t.pos_n]
     avant(tableau, 'moi', [cleTroll(t), t.niv, ...pos].join('|'), STYLE_CASE + STYLE_BLOC + 'table { margin: 4px 0; background: ' + PARCHEMIN + '; color: #221a15; border: 1px solid #33261c; font-size: .95em; font-family: ' + POLICE + '; }', () => [
       el('table', { ariaLabel: 'Votre trõll' }, el('tbody', {}, el('tr', {}, ...[
-        el('span', { className: 'marque', style: 'margin: 0', textContent: 'Vous' }), t.id, el('a', { href: 'javascript:PVT(' + troll + ')', textContent: t.nom }),
+        choix && membres.has(t.id) && coche(t), el('span', { className: 'marque', style: 'margin: 0', textContent: 'Vous' }), t.id, el('a', { href: 'javascript:PVT(' + troll + ')', textContent: t.nom }),
         t.guilde_nom, t.niv && 'Niv. ' + t.niv, t.race, pos.every((v) => v != null) && pos.join(' | '),
       ].filter(Boolean).map((c) => el('td', {}, c)), el('td', {}, ...infosTroll(t)))))])
   }
@@ -742,18 +830,20 @@
           else if (autres.has(ref(tr))) pose(caseNom(tr), 'troll', String(ref(tr)), () => [ligne(lienTroll({ id: ref(tr), nom: nomDe(tr) }, true))])
           else retire(caseNom(tr), 'troll')
         }
+        if (choix) colonneChoix()
         ajusteTrolls()
         moiEnTete(d.trolls, ici)
         if (!ici) return
         const pj = (t) => el('a', { href: 'javascript:PVT(' + Number(t.id) + ')', textContent: t.nom })
         // Ceux de la coterie où qu'ils soient, les autres dans la zone affichée
         const absents = parDistance(ici, [...d.trolls, ...(d.caches || [])].filter((t) => !presents.has(t.id) && t.id !== troll && [t.pos_x, t.pos_y, t.pos_n].every((v) => v !== null)))
+        const aCocher = choix && absents.some((t) => membres.has(t.id))
         bloc('trolls', 'absents', 'Trõlls non visibles dans votre vue (' + absents.length + ')', false,
-          ['Dist.', 'Réf.', 'Nom', 'Niv.', 'Race', 'X', 'Y', 'N', 'Vu le', 'Position connue par', 'État'],
+          ['Dist.', 'Réf.', ...(aCocher ? [''] : []), 'Nom', 'Niv.', 'Race', 'X', 'Y', 'N', 'Vu le', 'Position connue par', 'État'],
           absents.map((t) => ({
             cle: [...cleRang(t), cleTroll(t)],
             titre: t.last_profile_update_at ? 'Profil du ' + quand(t.last_profile_update_at) : '',
-            cases: [t.dist, t.id, [pj(t), membres.has(t.id) ? el('span', { className: 'marque', textContent: 'Coterie' }) : el('span', { className: 'marque hors', textContent: 'Hors coterie' })], t.niv, t.race, t.pos_x, t.pos_y, t.pos_n, t.vu_le, t.source, infosTroll(t)],
+            cases: [t.dist, t.id, ...(aCocher ? [membres.has(t.id) ? coche(t) : ''] : []), [pj(t), membres.has(t.id) ? el('span', { className: 'marque', textContent: 'Coterie' }) : el('span', { className: 'marque hors', textContent: 'Hors coterie' })], t.niv, t.race, t.pos_x, t.pos_y, t.pos_n, t.vu_le, t.source, infosTroll(t)],
           })))
       }
     },
@@ -841,7 +931,11 @@
           const p = portails.get(ref(tr))
           if (p && p.pos_x_dst !== null) pose(caseNom(tr), 'portail', String(p.id), () => [ligne('vers ' + p.pos_x_dst + ' / ' + p.pos_y_dst + ' / ' + p.pos_n_dst + ' | créé le ' + quand(p.creation) + (p.owner_nom ? ' par ' + p.owner_nom : ''), logo())])
           const piege = (d.pieges || []).find((x) => x.id === ref(tr))
-          if (!p && !piege) retire(caseNom(tr), 'portail')
+          // Une sortie ne dit pas d'où elle vient ; un autre numéro que celui déjà vu là : un autre portail
+          const pos = ['x', 'y', 'n'].map((c) => Number(tr.querySelector('td.' + c)?.textContent)).join()
+          const venue = nomDe(tr) === 'Sortie de Portail' && (d.sorties || []).find((v) => [v.xd, v.yd, v.nd].join() === pos && (v.sortie ?? ref(tr)) === ref(tr))
+          if (venue) pose(caseNom(tr), 'portail', 'depuis' + [venue.x, venue.y, venue.n, venue.creation], () => [ligne('depuis ' + venue.x + ' / ' + venue.y + ' / ' + venue.n + ' | créé le ' + quand(venue.creation) + (venue.createur ? ' par ' + venue.createur : ''), logo())])
+          else if (!p && !piege) retire(caseNom(tr), 'portail')
           if (piege) pose(caseNom(tr), 'portail', piege.id + '|' + piege.degats, () => [ligne('posé le ' + piege.creation_datetime + (piege.owner_nom ? ' par ' + piege.owner_nom : '') + ' | MM ' + piege.mm + (piege.degats ? ' | DEG ' + piege.degats : ''), logo())])
         }
         const pieges = [...(d.pieges || []), ...(d.pieges_vus || [])].filter((p) => !presents.has(p.id))
@@ -895,7 +989,7 @@
           const gras = (t) => el('b', { textContent: t })
           return ligne(icone(e.icon), el('span', { className: 'texte' }, suite.length
             ? detail(cible ? [riche, ' | ', gras(cible.slice(2))] : riche, ...suite.map((l) => el('div', {}, l === cible ? gras(l) : l)))
-            : riche), k === 0 && logo())
+            : riche), e.mail && boutonMail(e.mail, etre), k === 0 && logo())
         }))
         // SCIZ seul : le texte du jeu est caché, pas retiré ; une ligne inconnue de SCIZ le garde
         if (mode === 1 && !td.hasAttribute('data-sciz-seul')) {
@@ -944,11 +1038,11 @@
 
   let tour = 0
   let rappelee = null   // la coterie dont les dernières réponses ont été réaffichées
-  async function rafraichit () {
+  const rafraichit = suivi(async () => {
     const ce = ++tour
     if (coterie === null || masque) return
-    const travaux = estVue ? Object.values(VUE) : estTresor ? [tresor] : [accueil, evenements]
-    const joue = (lecture) => Promise.all(travaux.map(async (t) => {
+    const lectures = estVue ? Object.values(VUE) : estTresor ? [tresor] : [accueil, evenements]
+    const joue = (lecture) => Promise.all(lectures.map(async (t) => {
       try {
         const affiche = await t(lecture)
         // La coterie a changé ou tout a été masqué entre-temps : ne rien poser de l'ancien choix
@@ -958,14 +1052,14 @@
     }))
     if (rappelee !== coterie) { rappelee = coterie; await joue(souvenir) }
     if (ce === tour) await joue(demande)
-  }
+  })
 
-  let attente = 0
   const observateur = new MutationObserver((mutations) => {
     const deNous = (n) => n.dataset?.sciz
     if (mutations.every((m) => [...m.addedNodes, ...m.removedNodes].every(deNous))) return
     clearTimeout(attente)
-    attente = setTimeout(rafraichit, 150)
+    attente = setTimeout(() => { attente = 0; rafraichit() }, 150)
+    signale()
   })
   const zones = estVue ? ['monstres', 'trolls', 'tresors', 'champignons', 'lieux'] : ['events']
   zones.map((id) => document.getElementById(id)).filter(Boolean).forEach((z) => observateur.observe(z, { childList: true, subtree: true }))
@@ -1077,6 +1171,7 @@
     .champs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px 10px; margin-top: 6px; white-space: pre-line; overflow-wrap: anywhere; }
     .capas { margin-top: 6px; white-space: pre-line; } .capas summary { cursor: pointer; font-weight: bold; color: #8a0000; } .capas > div { margin-top: 5px; }
     .compare { width: 100%; margin-top: 6px; border-collapse: collapse; } .compare th, .compare td { text-align: left; padding: 0 8px 0 0; border-top: 1px dotted #a3967a; } .compare thead th { border: 0; }
+    #bulle pre { margin: 6px 0 0; font: 11px/1.35 monospace; white-space: pre-wrap; overflow-wrap: anywhere; } #bulle:has(pre) { width: 560px; }
     #bulle:has(.long) { width: 760px; font-size: 11px; } #bulle:has(.long) .champs { grid-template-columns: repeat(6, 1fr); } .long { columns: 2; column-gap: 14px; }
     p { margin: 0 0 8px; } .erreur { color: #a3140c; }
     .champ { display: block; margin-bottom: 8px; } select { width: 100%; margin-top: 2px; padding: 3px; font-size: 12px; }
@@ -1268,6 +1363,7 @@
       el('button', { type: 'button', className: 'second', textContent: 'Annuler', onclick: () => choisit(false) }))
   }
   function choisit (oui) {
+    if (choix && !oui) finChoix()
     choix = oui
     coches.clear()
     montreChoix()
@@ -1390,6 +1486,7 @@
       ecrit('masque', masque)
     }
     ouvre(false)
+    if (masque && choix) choisit(false)
     if (masque) fenetres.liste.filter((f) => !f.reduite).forEach(reduit)
     panneau()
     change()

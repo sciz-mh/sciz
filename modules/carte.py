@@ -26,6 +26,7 @@ import datetime, re, time
 import modules.globals as sg
 
 JOURS = (1, 7, 30)
+VIE_PORTAIL = datetime.timedelta(days=7)   # mesuré sur 3 ans de portails : aucun n'est revu plus de 7 jours après sa création, sauf une panne du jeu
 BORD = 120   # au-delà : arènes et autres lieux hors du Hall
 # Genre (table, colonne d'identifiant)
 VUS = {'trolls': ('being_troll_private', 'troll_id'), 'monstres': ('being_mob_private', 'mob_id'),
@@ -258,7 +259,7 @@ def carte(coterie, user_id, jours=7, pres=None):
     out['noms'] = dict(sg.db.session.query(Being.id, Being.nom).filter(Being.id.in_({v for v, _ in surs})).all())
 
     # Portails de la coterie et leur sortie, pour les relier sur la carte : [[x, y, n, xd, yd, nd]]
-    out['liens'] = [[p['x'], p['y'], p['n'], p['xd'], p['yd'], p['nd'], p['id']] for p in portails(coterie) if None not in (p['xd'], p['yd'], p['nd'])]
+    out['liens'] = [[p['x'], p['y'], p['n'], p['xd'], p['yd'], p['nd'], p['id']] for p in portails(coterie) if p['sur']]
     out['pieges'] = [{'id': p['id'], 'nom': p['nom'], 'x': p['x'], 'y': p['y'], 'n': p['n'], 'coterie': p['coterie']} for p in _pieges(coterie, vue)]
     out['diplomatie'], out['statuts'], out['admin'] = diplomatie.liste(coterie.id), diplomatie.statuts(coterie.id), coterie.has_partage(user_id, True)
     return out
@@ -311,13 +312,35 @@ def fiche_communautaire(genre, id_):
 
 
 def portails(coterie):
-    """Portails créés par la coterie, avec leur destination. Celle des autres ne doit JAMAIS sortir d'ici : ils ne sont pour eux que des lieux"""
+    """Portails encore ouverts créés par la coterie, avec leur destination. Celle des autres ne doit JAMAIS sortir d'ici : ils ne sont pour eux que des lieux.
+    « sur » : la sortie qu'on voit à la destination vient bien de ce portail ; « sortie » : son numéro, si SCIZ l'a déjà vue"""
     createurs = coterie.members_list_sharing(True, None, True)
     if not createurs:
         return []
+    depuis = datetime.datetime.now() - VIE_PORTAIL
     rows = sg.db.session.query(Portail, Being.nom).outerjoin(Being, Being.id == Portail.owner_id).filter(
-        Lieu.owner_id.in_(createurs), Lieu.destroyed.isnot(True), Lieu.last_seen_at > datetime.datetime.now() - datetime.timedelta(days=30), Lieu.pos_n.isnot(None))
-    return [{'id': p.id, 'x': p.pos_x, 'y': p.pos_y, 'n': p.pos_n, 'xd': p.pos_x_dst, 'yd': p.pos_y_dst, 'nd': p.pos_n_dst, 'creation': p.creation_datetime, 'createur': '%s (%d)' % (nom, p.owner_id) if nom else None} for p, nom in rows]
+        Lieu.owner_id.in_(createurs), Lieu.destroyed.isnot(True), Portail.creation_datetime > depuis, Lieu.pos_n.isnot(None)).all()
+    if not rows:
+        return []
+    fins = {(p.pos_x_dst, p.pos_y_dst, p.pos_n_dst) for p, _ in rows}
+    xs = [f[0] for f in fins]
+    rivaux = [r for r in sg.db.session.query(Portail.id, Portail.creation_datetime, Portail.pos_x_dst, Portail.pos_y_dst, Portail.pos_n_dst).filter(
+        Portail.creation_datetime > depuis, Portail.pos_x_dst.in_(xs)) if tuple(r[2:]) in fins]
+    sorties = [r for r in sg.db.session.query(Lieu.id, Lieu.last_seen_at, Lieu.pos_x, Lieu.pos_y, Lieu.pos_n).filter(
+        Lieu.nom == 'Sortie de Portail', Lieu.last_seen_at > depuis, Lieu.pos_x.in_(xs)) if tuple(r[2:]) in fins]
+    res = []
+    for p, nom in rows:
+        sur, sortie = provenance(p.creation_datetime, (p.pos_x_dst, p.pos_y_dst, p.pos_n_dst), rivaux, sorties)
+        res.append({'id': p.id, 'x': p.pos_x, 'y': p.pos_y, 'n': p.pos_n, 'xd': p.pos_x_dst, 'yd': p.pos_y_dst, 'nd': p.pos_n_dst, 'creation': p.creation_datetime,
+                    'createur': '%s (%d)' % (nom, p.owner_id) if nom else None, 'sur': sur, 'sortie': sortie})
+    return res
+
+
+def provenance(creation, fin, rivaux, sorties):
+    """(sûr, numéro de la sortie). Pas sûr si un portail plus récent, de n'importe qui, mène à la même case, ou si deux sorties y ont été vues depuis"""
+    vues = {i for i, vu, *pos in sorties if tuple(pos) == fin and vu >= creation}
+    # shortcut: un portail coupé puis remplacé par un trõll hors de SCIZ, sans que personne ait vu l'ancienne sortie, reste indétectable
+    return not any(c > creation and tuple(pos) == fin for _, c, *pos in rivaux) and len(vues) < 2, min(vues) if len(vues) == 1 else None
 
 
 def des_piege(vue, esq):
@@ -456,7 +479,7 @@ def fiche(coterie, genre, id_):
         return _fiche('%s (%s)' % (p['nom'], id_), [('Posé par', p['poseur'] if p['coterie'] else 'inconnu'), ('MM', p['mm'] and str(p['mm'])), ('Dégâts', degats_pieges(coterie, [id_]).get(id_) if p['coterie'] else None), ('Posé le', _date(p['creation']))])
     if genre == 'lieux' and id_ < 0:
         # Sortie pas encore vue d'un portail de la coterie : numéro du portail en négatif, la coterie seule la connaît
-        sien = next((d for d in portails(coterie) if d['id'] == -id_), None) if coterie else None
+        sien = next((d for d in portails(coterie) if d['id'] == -id_ and d['sur']), None) if coterie else None
         if sien is None:
             return None
         return _fiche('Sortie de Portail (pas encore vue)', [('Origine', '%(x)s / %(y)s / %(n)s' % sien), ('Créé le', _date(sien['creation'])), ('Créé par', sien['createur'])])
@@ -470,7 +493,7 @@ def fiche(coterie, genre, id_):
             sien = next((d for d in siens if d['id'] == id_), None)
             if sien:
                 l = [('Destination', '%(xd)s / %(yd)s / %(nd)s' % sien), ('Créé le', _date(sien['creation'])), ('Créé par', sien['createur'])]
-            l += [('Origine', '%(x)s / %(y)s / %(n)s' % d) for d in siens if (d['xd'], d['yd'], d['nd']) == (p.pos_x, p.pos_y, p.pos_n)]
+            l += [('Origine', '%(x)s / %(y)s / %(n)s' % d) for d in siens if d['sur'] and d['sortie'] in (None, id_) and (d['xd'], d['yd'], d['nd']) == (p.pos_x, p.pos_y, p.pos_n)]
         if p.tgv:
             l.append(('Gare T.G.V.', 'fermée au public' if p.tgv_prix >= 20000 else 'prix public %s GG' % p.tgv_prix if p.tgv_prix else 'gratuite'))
         return _fiche('%s (%s)' % ((p.nom or 'Lieu').strip(), id_), l + [('Vu le', _date(p.last_seen_at))])
@@ -580,4 +603,7 @@ if __name__ == '__main__':   # python3 -m modules.carte
     assert SUIVANT.search('Gros Gowap Apprivoisé') and not SUIVANT.search('Gowap Sauvage') and fourchette((3, 3)) == '3' and fourchette((2, None), 'D6') == '2D6 au moins' and fourchette((250, 230)) == '230 à 250'
     assert [espece(n, ('Gnoll', 'Nécromant', 'Banshee', 'Rat Géant')) for n in ('Prince Elémentaire Magmatique', 'Petit Gnoll Alchimiste', 'Banshee Nécromante', 'Nécromant', 'Gros Rat Géant Coriace', 'Rat Gigantesque',
                 'Balrog de Second Cercle', 'Sorcière Floue', 'Petit Nécromant')] == ['Elémentaire Magmatique', 'Gnoll', 'Banshee', 'Nécromant', 'Rat Géant', 'Rat', 'Balrog', 'Sorcière', 'Nécromant']
+    f, g = (1, 2, -3), (4, 5, -6)
+    assert provenance(t(8), f, [(1, t(8), *f), (2, t(9), *g)], [(7, t(9), *f), (6, t(7), *f)]) == (True, 7)
+    assert provenance(t(8), f, [(2, t(9), *f)], []) == (False, None) and provenance(t(8), f, [], [(7, t(9), *f), (8, t(10), *f)]) == (False, None)
     print('OK')

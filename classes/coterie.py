@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 
 # IMPORTS
-from classes.event import Event
+from classes.event import Event, mail_lisible
 from classes.event_cdm import cdmEvent
 from classes.event_aa import aaEvent
 from classes.event_tresor import tresorEvent
@@ -149,6 +149,10 @@ class Coterie(sg.sqlalchemybase):
     def masque(self, event, texte, cible, viewer_id=None, partages=None, being_id=None):
         if getattr(event, 'doublon', False) and (being_id is None or not event.ligne_seule(being_id)):
             return True
+        return self.filtre(event, texte, cible, viewer_id, partages)
+
+    def filtre(self, event, texte, cible, viewer_id=None, partages=None):
+        """Masqué par les réglages de la coterie ou de son propriétaire"""
         # Coterie privée : la Volière n'est jamais filtrée, seules ses intégrations
         if (not self.grouped and cible == 'voliere') or (viewer_id is not None and event.owner_id == viewer_id):
             return False
@@ -376,6 +380,7 @@ class Coterie(sg.sqlalchemybase):
         res = []
         for event in events:
             e = sg.row2dictfull(event)
+            e['mail_body'] = mail_lisible(e['mail_body'])
             e['doublon'] = getattr(event, 'doublon', False)
             if getattr(event, 'cibles', None) and not e['doublon']:   # détails d'une seule cible : ils sont dans le texte
                 e['groupe'] = True

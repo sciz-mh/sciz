@@ -218,6 +218,7 @@ class Hook(sg.sqlalchemybase):
                  'owner_id': event.owner_id,
                  'owner_nom': event.owner_nom,
                  'icon': event.icon(),
+                 'mail': event.id if event.mail_body else None,
                  }
             if isinstance(event, battleEvent):
                 r['att_id'] = event.att_id

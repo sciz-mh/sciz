@@ -19,7 +19,7 @@ from classes.tresor_private import TresorPrivate
 from classes.champi import Champi
 from classes.champi_private import ChampiPrivate
 from classes.lieu import Lieu
-from classes.event import Event
+from classes.event import Event, mail_lisible
 from classes.event_cdm import cdmEvent
 from modules.mh_caller import MhCaller
 from modules.sql_helper import unaccent
@@ -869,7 +869,9 @@ def extension_vue(hook):
     res = {}
     if 'tresors' in ids: res['tresors'] = hook.get_treasures_for(ids['tresors'], 1000)
     if 'champignons' in ids: res['champignons'] = hook.get_mushrooms_for(ids['champignons'], 1000)
-    if 'portails' in ids: res['portails'] = hook.get_portals_for(ids['portails'], 1000)
+    if 'portails' in ids:
+        res['portails'] = hook.get_portals_for(ids['portails'], 1000)
+        res['sorties'] = [{k: p[k] for k in ('x', 'y', 'n', 'xd', 'yd', 'nd', 'creation', 'createur', 'sortie')} for p in carte.portails(hook.coterie) if p['sur']]
     if pieges: res['pieges'], res['pieges_vus'] = hook.get_traps_for(*pieges), carte.pieges_vus(hook.coterie, *pieges)
     if 'trolls' in ids:
         res['trolls'] = hook.get_trolls_for()
@@ -935,6 +937,21 @@ def extension_evenements(hook):
     if not heures:
         return jsonify(evenements=[]), 200
     return jsonify(evenements=hook.get_events_for(etre, min(heures).timestamp() * 1000 - 5000, max(heures).timestamp() * 1000 + 5000, heures)), 200
+
+@webapp.route('/api/extension/<int:coterie_id>/mail', endpoint='extension_mail', methods=('POST',))
+@extension_coterie_check
+def extension_mail(hook):
+    """Mail de MountyHall d'un événement que l'extension montre pour cet être : mêmes règles que la ligne elle-même"""
+    data = request.get_json() or {}
+    try:
+        numero, etre = int(data['mail']), int(data['etre'])
+    except (TypeError, ValueError, KeyError):
+        return jsonify(message='Une erreur est survenue...'), 400
+    event = sg.db.session.get(Event, numero) if 0 < numero < 2 ** 31 else None
+    t = event is not None and event.time is not None and event.time.timestamp() * 1000
+    if not t or not any(e['mail'] == numero for e in hook.get_events_for(etre, t - 1000, t + 1000, [event.time])):
+        return jsonify(fiche=None), 200
+    return jsonify(fiche={'title': event.mail_subject or 'Mail de MountyHall', 'mail': mail_lisible(event.mail_body), 'footer': {'text': 'Reçu par %s (%d)' % (event.owner_nom, event.owner_id)}}), 200
 
 # BESTIAIRE
 # ÉCHOS (consignes des admins) : sciz.fr et la page intégrée au jeu par l'extension
@@ -1181,7 +1198,9 @@ def trollarium_mail(coterie_id, event_id):
     event = sg.db.session.get(Event, event_id)
     if coterie is None or event is None or (coterie.id != 0 and event.owner_id not in troll_lookup.coterie_sharers(coterie)[1]):
         return jsonify(message='Autorisation requise'), 401
-    return jsonify({'sujet': event.mail_subject, 'texte': event.mail_body, 'time': event.time, 'owner_nom': event.owner_nom})
+    if coterie.id != 0 and coterie.filtre(event, sg.no.stringify(event, None, regroupe=False) or '', 'voliere', int(get_jwt_identity())):
+        return jsonify(message='Votre coterie a masqué cet événement.'), 403
+    return jsonify({'sujet': event.mail_subject, 'texte': mail_lisible(event.mail_body), 'time': event.time, 'owner_nom': event.owner_nom})
 
 
 # DEFAULT ROUTE (redirect to VueJS client)
