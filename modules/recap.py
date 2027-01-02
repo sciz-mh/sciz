@@ -2,13 +2,15 @@
 # -*- coding: utf-8 -*-
 """/sciz recap : PV restants estimés d'un trõll ou d'un monstre, d'après les événements de la coterie.
 
-Frappes et soins des membres, régénération à chaque activation (un déplacement vu, ou une action du monstre
-sur un membre, au moins une durée de tour minimale après la précédente), malus de régénération des mails,
+Frappes et soins des membres, régénération à chaque activation (une action du monstre sur un membre, ou un
+déplacement vu au moins une durée de tour minimale après la précédente), malus de régénération des mails,
 CdM et AA pour recaler (même lecture de la blessure que MobPrivate.vie_min / vie_max)."""
 
 import math, re, datetime
 
 JOURS = 7                 # fenêtre d'événements
+SALVE = datetime.timedelta(minutes=5)   # un monstre joue tout son tour d'un coup, à un moment variable : vérifié sur 4 900 suites de 3 actions, 99,6 % durent au moins un tour
+SUBI = re.compile(r'riposte|aura|contre|interpos|explosion', re.I)   # déclenché par l'attaque d'un autre : ne dit pas que le monstre a joué
 TOUR_TROLL = (12, 12)     # shortcut: durée de tour d'un trõll hors coterie inconnue, 12 h supposées ; la lire dans ses AA si un jour elles la donnent
 MALUS_REG = re.compile(r"malus\s+de\s+-(\d+)\s+points?\s+pour\s+(?:sa|ses)\s+(?:(\w+)\s+)?prochaines?\s+régénérations?", re.I)
 PV_EFFET = re.compile(r'(immédiat\s*:[^|]*?)?\bPV\s*:\s*([-+])\s*(\d+)(?:\s*D\s*(\d+))?', re.I)   # « Effet immédiat : PV : -16 D3 », « PV : -18 »
@@ -90,7 +92,7 @@ def estime(faits, pv_max, reg, tour, now, hypotheses=True):
     suppose = False
     if pv_max and pv_max[0] is not None and pv_max[1] is not None:
         lo, hi, suppose = pv_max[0], pv_max[1], True   # pleine santé supposée jusqu'à la première CdM, AA ou valeur exacte
-    malus, last, mort, lignes, supposee = [], None, None, [], None
+    malus, last, mort, lignes, supposee, joue, mesure = [], None, None, [], None, False, None   # joue : last est un tour joué par un monstre ; mesure : heure de la dernière CdM, AA ou valeur exacte
     # Lignes à partir de la première blessure connue (coup, CdM ou AA blessée) : avant, la cible est supposée pleine
     debut = next((i for i, f in enumerate(faits) if f['genre'] in ('vie', 'mort') or f['genre'] == 'blessure' and f['b']
                   or f['genre'] == 'coup' and (f.get('pdv') or f.get('mort') or f.get('v') is not None)), len(faits))
@@ -120,7 +122,7 @@ def estime(faits, pv_max, reg, tour, now, hypotheses=True):
 
     def suppose_reactivation(f):
         """Le moins de réactivations possibles qui laissent la cible en vie après ce coup ; ne change rien si aucune ne suffit"""
-        nonlocal lo, hi, malus, last, supposee
+        nonlocal lo, hi, malus, last, supposee, joue
         blessee, duree = faits[debut]['t'], datetime.timedelta(hours=tour[0])   # avant sa première blessure, elle n'avait rien à régénérer
         possibles = (f['t'] - blessee) // duree + 1 if f['t'] > blessee else 0
         if last is not None:
@@ -134,7 +136,7 @@ def estime(faits, pv_max, reg, tour, now, hypotheses=True):
             lo, hi, malus = garde
         elif n:
             tot = max(blessee, last + duree if last is not None else blessee) + (n - 1) * duree
-            last, supposee = tot, (tot, f['t'])
+            last, supposee, joue = tot, (tot, f['t']), False
             lignes.append((f['t'], 'Réactivation supposée%s%s => %s' % (' ×%d' % n if n > 1 else '', texte_gain(*gains), fourchette(lo, hi))))
 
     for i, f in enumerate(faits):
@@ -145,6 +147,14 @@ def estime(faits, pv_max, reg, tour, now, hypotheses=True):
         if g == 'blessure':
             a, b = blessure_vie(f['b'], *(f.get('pdv') or pv_max or (None, None)))
             if a is not None and b is not None:
+                if hi is not None and reg and tour and tour[0] and last is not None:
+                    # La cible a pu réactiver sans être vue depuis : la CdM l'inclut déjà, l'estimation ne doit pas l'écarter
+                    duree, m = datetime.timedelta(hours=tour[0]), [list(x) for x in malus]
+                    t = max(last + duree, mesure or last)
+                    while t <= f['t']:
+                        hi += max(0, 3 * reg[1] - sum(v for v, _ in m))
+                        m, t = [[v, n - 1] for v, n in m if n > 1], t + duree
+                mesure = f['t']
                 if lo is None or suppose or max(lo, a) > min(hi, b):
                     lo, hi = a, b
                 else:
@@ -152,7 +162,7 @@ def estime(faits, pv_max, reg, tour, now, hypotheses=True):
                 suppose = False
         elif g == 'vie':
             lo = hi = f['v']
-            suppose = False
+            suppose, mesure = False, f['t']
         elif g == 'coup':
             if f.get('pdv'):
                 texte += texte_pv('-', f)
@@ -172,13 +182,13 @@ def estime(faits, pv_max, reg, tour, now, hypotheses=True):
                 texte += ' (%s)' % f['note']
             if f.get('v') is not None:
                 lo = hi = f['v']
-                suppose = False
+                suppose, mesure = False, f['t']
         if g == 'activite':
             if tour is None:
                 continue   # trõll membre : ses PV viennent de ses mails, ses actions n'apprennent rien
-            if last is not None and f['t'] - last < datetime.timedelta(hours=tour[0]):
+            if last is not None and f['t'] - last < (SALVE if joue and f.get('joue') else datetime.timedelta(hours=tour[0])):
                 continue   # même tour : ce que fait la cible n'importe pas, seule sa réactivation compte
-            last, supposee = f['t'], None
+            last, supposee, joue = f['t'], None, f.get('joue', False)
             texte = 'Réactivé (%s)' % texte
             gains = reactive()
             if reg:
@@ -202,7 +212,7 @@ def estime(faits, pv_max, reg, tour, now, hypotheses=True):
         if lo is not None and ((lo, hi) != avant or g in ('blessure', 'vie') or (g in ('coup', 'soin') and f.get('pdv'))):
             texte += ' => ' + fourchette(lo, hi)
         lignes.append((f.get('fenetre', f['t']), texte))
-    etat = {'lo': lo, 'hi': hi, 'suppose': suppose, 'mort': mort, 'derniere': last, 'supposee': supposee, 'malus': sum(v for v, _ in malus)}
+    etat = {'lo': lo, 'hi': hi, 'suppose': suppose, 'mort': mort, 'derniere': last, 'supposee': supposee, 'mesure': mesure, 'malus': sum(v for v, _ in malus)}
     if last is not None and tour is not None and not mort:
         etat['prochaine'] = (last + datetime.timedelta(hours=tour[0]), (supposee[1] if supposee else last) + datetime.timedelta(hours=tour[1]))
         if reg:
@@ -212,10 +222,13 @@ def estime(faits, pv_max, reg, tour, now, hypotheses=True):
 
 def si_reactive(faits, etat, pv_max, reg, tour, now):
     """Même calcul si la cible a réactivé dès que possible depuis sa dernière réactivation connue, sans que personne ne le voie :
-    (lignes, état), None si elle n'en a pas eu le temps"""
+    (lignes, état), None si elle n'en a pas eu le temps. Seulement après la dernière CdM, AA ou valeur exacte, qui compte déjà les précédentes"""
     if etat['mort'] or not etat.get('prochaine') or etat['prochaine'][0] > now or not tour[0]:
         return None
-    (p0, p1), t = etat['prochaine'], etat['prochaine'][0]
+    p0, p1 = etat['prochaine']
+    if etat['mesure']:
+        p0, p1 = max(p0, etat['mesure']), max(p1, etat['mesure'])
+    t = p0
     ajouts, k = [], 0
     while t <= now:
         t_vrai = max(t, etat['supposee'][1]) if etat['supposee'] else t   # jamais avant la réactivation déjà supposée
@@ -263,6 +276,7 @@ def pv_bestiaire(nom, age, plus_de):
 def faits(being_id, events, vus, debut):
     """Faits pour estime(), dans l'ordre : événements (Event, déjà filtrés pour la coterie) et positions vues [(t, (x, y, n))]."""
     if events:   # classes chargées ici : le calcul seul se teste sans base
+        from classes.being import Being
         from classes.event_battle import battleEvent
         from classes.event_cdm import cdmEvent
         from classes.event_aa import aaEvent
@@ -278,7 +292,8 @@ def faits(being_id, events, vus, debut):
         elif isinstance(e, battleEvent):
             cible = next((c for c in e.cibles if c['id'] == being_id), None)
             if e.att_id == being_id:
-                f = {'genre': 'activite', 'action': e.type.strip(), 'cibles': [sans_article(e.def_nom)] if e.def_nom else []}
+                f = {'genre': 'activite', 'action': e.type.strip(), 'cibles': [sans_article(e.def_nom)] if e.def_nom else [],
+                     'joue': Being.is_mob(being_id) and not SUBI.search(e.type)}
                 moi = PV_MOI.search(e.mail_body or '') if e.owner_id == being_id else None
                 if moi:   # membre dont l'action change ses propres PV : Vampirisme, Régénération accrue, AM, Sacrifice, potion bue
                     perdu = SACRIFIE.search(e.mail_body)
@@ -423,7 +438,7 @@ def bilan_pv(hook, being_id, jusqua=None, ligne_membre=None, bestiaire=True):
 def heure(t, now=None):
     now = now or datetime.datetime.now()
     if isinstance(t, tuple):   # de telle heure à telle heure
-        return '-'.join(heure(x, now) for x in t)
+        return '-'.join(heure(x, now) for x in t) if t[0] != t[1] else 'dès ' + heure(t[0], now)
     return t.strftime('%Hh%M' if t.date() == now.date() else '%d/%m %Hh%M')
 
 
@@ -509,12 +524,17 @@ if __name__ == '__main__':
              {'t': T(28, 44), 'texte': 'Mortification sur Cageux', 'genre': 'activite'},
              {'t': T(31, 58), 'texte': 'CdM', 'genre': 'blessure', 'b': 90}]
     lignes, e = estime(fx, (350, 370), (20, 20), (7, 9), T(32))
-    assert (e['lo'], e['hi']) == (27, 48), e
+    assert (e['lo'], e['hi']) == (27, 49), e
     assert 54 >= e['hi'] and e['derniere'] == T(24, 53) and e['malus'] == 59 and e['prochaine'][0] == T(31, 53), e
     assert [l for _, l in lignes] == ['Rafale : -34 (REG -32 ×2) => 316-336', 'Vampirisme : -121 => 195-215', 'PM : -123 => 72-92', 'PM : -9 => 63-83',
                                       'Rafale : -36 (REG -27 ×2) => 27-47', 'Réactivé (Mortification sur Cageux) : +0-1 (REG -59) => 27-48',
-                                      'CdM => 27-48'], lignes   # avant la première blessure : rien ; même tour (04h44) : rien
+                                      'CdM => 27-49'], lignes   # avant la première blessure : rien ; 04h44 sans « joue » : même tour ; CdM 7 h après : réactivation non vue possible
     assert e['gain'] == (0, 1), e
+    # Le Vampire 8152410 du 31/12 (tour de 12 à 14 h) : joué à 05h51 puis à 10h06, deux tours ; un déplacement ou un trõll garde l'ancienne règle
+    vamp = lambda **k: [{'t': T(1), 'texte': 'x', 'genre': 'coup', 'pdv': 100}] + [{'t': T(*h), 'texte': 'AA', 'genre': 'activite', **k} for h in ((5, 51), (10, 6), (10, 7))]
+    lignes, e = estime(vamp(joue=True), (180, 200), (15, 15), (12, 14), T(11))
+    assert [t for t, _ in lignes] == [T(1), T(5, 51), T(10, 6)] and e['derniere'] == T(10, 6), lignes
+    assert estime(vamp(), (180, 200), (15, 15), (12, 14), T(11))[1]['derniere'] == T(5, 51)
     # Coup non mortel qui mène à 0 : réactivation supposée si le temps la permet (ici 8 h après la première blessure, tour de 7 h), sinon rien
     coup = lambda h, p, **k: {'t': T(h), 'texte': 'x', 'genre': 'coup', 'pdv': p, **k}
     vue = {'t': T(3), 'texte': 'y', 'genre': 'activite'}
@@ -538,6 +558,15 @@ if __name__ == '__main__':
     assert si_reactive(zombi[:2], estime(zombi[:2], *regl, T(12))[1], *regl, T(12)) is None   # trop tôt
     lp, x = si_reactive(zombi[:2], e, *regl, T(23))   # deux tours possibles sans rien entre eux : une seule ligne
     assert lp[-1][1] == 'Réactivations possibles ×2, non confirmées : +6-36 => 111-151', lp
+    # Le Mohrg 7880184 du 01/01 : la CdM compte déjà les réactivations non vues avant elle, « si réactivé » ne vient qu'après
+    mohrg = [{'t': T(0), 'texte': 'CdM', 'genre': 'blessure', 'b': 0}, {'t': T(1), 'texte': 'y', 'genre': 'activite'}, coup(9, 123), {'t': T(10, 3), 'texte': 'CdM', 'genre': 'blessure', 'b': 30, 'pdv': (400, 420)}, coup(11, 33)]
+    regl = ((400, 410), (25, 25), (6, 7))
+    base, e = estime(mohrg, *regl, T(12))
+    assert [l for _, l in base] == ['x : -123 => 277-287', 'CdM => 277-311', 'x : -33 => 244-278'] and e['mesure'] == T(10, 3), base
+    lp, x = si_reactive(mohrg, e, *regl, T(12))
+    assert [(t, l) for t, l in ajoute_possible(base, base, lp)][1:3] == [(T(10, 3), 'CdM => 277-311'), ((T(10, 3), T(10, 3)), 'Réactivation possible, non confirmée : +25-75 => 302-386')], lp
+    assert heure((T(10, 3), T(10, 3)), T(12)) == 'dès 10h03'
+    assert estime(mohrg[:1] + [coup(2, 123)] + mohrg[3:4], *regl, T(12))[0][-1][1] == 'CdM => 277-287'   # aucune activité vue : rien de plus à supposer
     # Valeur exacte (trõll membre) et soin plafonné au maximum
     lignes, e = estime([{'t': T(1), 'texte': 'x', 'genre': 'coup', 'pdv': 11, 'v': 188}, {'t': T(2), 'texte': 's', 'genre': 'soin', 'pdv': 80}], (235, 235), None, None, T(3))
     assert (e['lo'], e['hi']) == (235, 235) and lignes[0][1] == 'x : -11 => 188', lignes
