@@ -1,6 +1,13 @@
 ---
 ### Formulas for SCIZ ###
 
+# Déduite de la base SCIZ le 01/01/2027 (43 dégâts, lanceurs à 3 dés seulement) : ni bonus ni critique
+Abordement:
+  Dégâts:
+    Texte: 'DEG {sg.str_min_max(_min, _max)}D3'
+    Base: 'base_deg'
+    Bonus: ''
+
 Analyse Anatomique:
   Portée Horizontale:
     Texte: 'Portée H {sg.str_min_max(_min, _max)} {sg.str_phy_mag(bonus, None)}'
@@ -173,6 +180,17 @@ Flash Aveuglant:
     Base: '(1 + base_vue)/5'
     Bonus: ''
 
+# Déduite de la base SCIZ le 01/01/2027 (511 lancers sur 520) : k + 0, 1 ou 2 au hasard, puis x1,5 (plein) ou /3 (réduit)
+Fracassage:
+  Plein:
+    Texte: 'ARM -{sg.str_min_max(math.floor(1.5*_min), math.floor(1.5*(_max + 2)))}D3 pour 2 T'
+    Base: 'math.floor(base_arm + ((bonus_arm_phy or 0) + (bonus_arm_mag or 0))/3)'
+    Bonus: ''
+  Réduit:
+    Texte: 'Réduit ARM -{sg.str_min_max(_min//3, (_max + 2)//3)}D3 pour 1 T'
+    Base: 'math.floor(base_arm + ((bonus_arm_phy or 0) + (bonus_arm_mag or 0))/3)'
+    Bonus: ''
+
 Frénésie:
   Attaque:
     Texte: 'ATT {sg.str_min_max(_min, _max)}D6 {sg.str_phy_mag(bonus, None)}'
@@ -239,10 +257,29 @@ Identification des Champignons:
     Base: '(base_vue + bonus_vue_phy + bonus_vue_mag)/4'
     Bonus: ''
 
+# Approximation tirée de la base SCIZ le 01/01/2027 (266 saisies sur 267), la formule exacte est inconnue
+Lancer de Créatures:
+  Saisie:
+    Texte: 'Saisie DEG environ {sg.str_min_max(_min, _max)}D3 {sg.str_phy_mag(bonus, None)}'
+    Base: 'max(1, math.floor(base_deg/7 + 0.5))'
+    Bonus: '((bonus_deg_phy or 0) + (bonus_deg_mag or 0))/6'
+  Saisie critique:
+    Texte: 'Saisie CRIT environ {sg.str_min_max(_min, _max)}D3 {sg.str_phy_mag(bonus, None)}'
+    Base: 'max(1, math.floor(base_deg*1.25/7 + 0.5))'
+    Bonus: '((bonus_deg_phy or 0) + (bonus_deg_mag or 0))/6'
+
 Lancer de Potions:
   Portée Horizontale:
     Texte: 'Portée H {sg.str_min_max(_min, _max)} {sg.str_phy_mag(bonus, None)}'
     Base: '2 + (base_vue + bonus_vue_phy + bonus_vue_mag)/5'
+    Bonus: ''
+
+# Déduite de la base SCIZ le 01/01/2027 (176 lancers sur 177) : 12 à 18 D3 par réduction de durée de tour du lanceur
+# Sous 9h15, chaque réduction vaut 2 min 30 (arrondi à la minute dans le profil)
+Paralysie:
+  DLA:
+    Texte: 'DLA +{sg.str_min_max(12*_min, 18*_max)}D3 min pour 2 T (1 T si réduit)'
+    Base: '(base_tour <= 690) + (base_tour <= 663) + (base_tour <= 639) + (base_tour <= 618) + (base_tour <= 600) + (base_tour <= 585) + (base_tour <= 573) + (base_tour <= 564) + (base_tour <= 558) + (base_tour <= 555) + max(0, round((555 - base_tour)/2.5))'
     Bonus: ''
 
 Parer:
