@@ -28,7 +28,7 @@ class MailParser:
         self.sections_regexps[sg.CONF_SECTION_MAIL] = self.__load_regexps_section([sg.CONF_SECTION_MAIL])
         self.localtz = datetime.datetime.now().astimezone().tzinfo
         for section in sg.regex:
-            if section.endswith('Event'):
+            if 'Event' in section:
                 self.sections_regexps[section] = self.__load_regexps_section([sg.CONF_SECTION_COMMON, section])
 
     # Utility mail parser
@@ -132,7 +132,7 @@ class MailParser:
         # key that previously matched or at least the class name with all the
         # associated regexps to match in the mail
 
-        matchs = [(k, r.finditer(body)) for (k, r) in self.sections_regexps[_class]]
+        matchs = [(k, r.finditer(body)) for (k, r) in self.sections_regexps.get(key, self.sections_regexps[_class])]
         # We build a base event with the regexps that matched only once (first entry in res dictionnary)
         # And a list of events with the regexps that matched several time in the following entries of res dictionnary
         FLAG_EXCLUDE = 'FLAG_EXCLUDE'

@@ -76,18 +76,24 @@ class tresorEvent(Event):
     # IDENTIFICATION DE MASSE : un mail, un événement par trésor en base, un seul affiché (comme battleEvent)
     PAR_CIBLE = ('tresor_id', 'nom', 'tresor_type', 'templates', 'mithril', 'effet', 'mail_body')
 
+    VAGUES = ('Potion', 'Parchemin', 'Carte')   # trésor non identifié : le mail ne donne que son type
+
+    @property
+    def ramasse(self):
+        return self.type == 'Ramassage'
+
     @property
     def cibles(self):
         """Trésors du mail s'il y en a au moins deux, sinon liste vide"""
-        if not (self.type or '').endswith(('de masse', 'à la mort')):
+        if not (self.type or '').endswith(('de masse', 'à la mort', 'Ramassage')):
             return []
-        c = {int(m['tresor_id']): {'id': int(m['tresor_id']), 'nom': m['nom'].strip(), 'mithril': bool(m['mithril']), 'effet': m['effet']}
-             for m in re.finditer(sg.regex['tresorEvent']['re_idt_masse'], self.mail_body or '')}
+        c = {int(m['tresor_id']): {'id': int(m['tresor_id']), 'nom': m['nom'].strip(), 'mithril': bool(m['mithril']), 'effet': m.groupdict().get('effet')}
+             for m in re.finditer(sg.regex['tresorEvent_ramassage']['re_tresor'] if self.ramasse else sg.regex['tresorEvent']['re_idt_masse'], self.mail_body or '')}
         for t in c.values():   # carte : « Carte des Raccourcis : Grotte », comme dans build()
             t['nom'], sep, lieu = t['nom'].partition(' : ')
             t['effet'] = lieu or t['effet']
-        if self.perte:   # ce mail ne dit que « Potion » ou « Carte » : le nom connu de la fiche est plus utile
-            for t in c.values():
+        for t in c.values():   # ce mail ne dit que « Potion » ou « Carte » : le nom connu de la fiche est plus utile
+            if self.perte or (self.ramasse and t['nom'] in self.VAGUES):
                 t['nom'] = self.nom_connu(t['id']) or t['nom']
         return list(c.values()) if len(c) > 1 and self.tresor_id is not None and int(self.tresor_id) in c else []
 
@@ -208,6 +214,9 @@ class tresorEvent(Event):
         # Fix Bidouille
         if self.type == 'Bidouille':
             self.tresor_type = self.type
+            if getattr(self, 'tresor_id', None) is None:   # « Bidouille » seule ou « avec » un objet : une nouvelle bidouille est créée
+                if getattr(self, 'nom', None) is None: self.type = 'Bidouille ratée'
+                elif getattr(self, 'ingredient', None): self.effet = 'avec ' + self.ingredient
         # Fix TELEK
         if self.type == 'Télékinésie':
             if re.search(r'avez\s+déplacé', self.mail_body or ''):
@@ -237,10 +246,13 @@ class tresorEvent(Event):
         if hasattr(self, 'mithril'): self.mithril = self.mithril is not None
         if self.perte:
             self.type = 'Perte de trésors à la mort'
-        if self.perte and getattr(self, 'tresor_id', None):
+        vague = self.ramasse and getattr(self, 'nom', None) in self.VAGUES
+        if (self.perte or vague) and getattr(self, 'tresor_id', None):
             self.nom = self.nom_connu(self.tresor_id) or self.nom
         # Update from a metatresor if any matching
         empty_metatresor_id, self.nom, self.templates, self.tresor_type = MetaTresor.link_metatresor(self)
+        if self.ramasse and re.match(r'\d', self.templates or ''):   # « 1612 Gigots de Gob » : le nombre reste devant
+            self.nom, self.templates = '%s %s' % (self.templates.strip(), self.nom), None
 
     def icon(self):
         return next((i for debut, i in self.ICONES if (self.type or '').startswith(debut)), 'treasure-map-icon.svg')
@@ -267,7 +279,7 @@ def upsert_tresor_private(mapper, connection, target):
     # Ce qui ne change pas (nom, templates…) s'applique toujours ; propriétaire, état et position seulement si le mail est récent
     if target.perte:   # tombé au sol ; le mail ne donne que le type du trésor
         tresor_private.nom = tresor_private.nom or target.nom
-    else:
+    elif not (target.ramasse and target.nom in target.VAGUES):   # « Potion » n'apprend rien, et cacherait le nom trouvé par un autre membre
         sg.copy_properties(target, tresor_private, ['nom', 'templates', 'mithril', 'effet', 'poids'], False)
     if not sg.stale(tresor_private, target.time):
         if target.type.startswith('Lancer'):
@@ -275,6 +287,8 @@ def upsert_tresor_private(mapper, connection, target):
             sur = target.lancer and target.lancer[1] == 'réussi' and not re.search(r'satisfaite?\s+de\s+votre\s+lancer', target.mail_body)
             tresor_private.owner_id = None
             tresor_private.pos_x, tresor_private.pos_y, tresor_private.pos_n = target.lancer[0] if sur else (None, None, None)
+        elif target.ramasse:   # dans son sac : plus au sol
+            tresor_private.owner_id, tresor_private.pos_x, tresor_private.pos_y, tresor_private.pos_n = target.owner_id, None, None, None
         elif target.perte or 'déplacement' in target.type: tresor_private.owner_id = None
         elif target.pos_x is None and not (target.lieu_texte or '').startswith('dans '): tresor_private.owner_id = target.owner_id
         sg.copy_properties(target, tresor_private, ['etat', 'pos_x', 'pos_y', 'pos_n'], False)

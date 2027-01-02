@@ -397,7 +397,7 @@ class Coterie(sg.sqlalchemybase):
             if isinstance(event, champiEvent) and e.get('groupe'):
                 e['nom'] = '%d champignons identifiés' % len(event.cibles)
             if isinstance(event, tresorEvent):
-                e['tresor_nom'] = event.str_nom_complet if not e.get('groupe') else '%d trésors %s' % (len(event.cibles), 'perdus' if event.perte else 'identifiés')
+                e['tresor_nom'] = event.str_nom_complet if not e.get('groupe') else '%d trésors %s' % (len(event.cibles), 'perdus' if event.perte else 'ramassés' if event.ramasse else 'identifiés')
                 e['tresor_link'] = event.tresor.link if event.tresor is not None and not e.get('groupe') else None   # minage raté, reniflement
             if isinstance(event, battleEvent):
                 e['att_blason_uri'] = event.att_being.blason_uri if event.att_being is not None else None

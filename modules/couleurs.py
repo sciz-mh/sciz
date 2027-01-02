@@ -96,7 +96,11 @@ def classer(e):
         if RATE.search(t) or t.startswith('lancer'): return GRIS, None
         return VERT if t.startswith('shamaner') else MARRON if ARTISANAT.search(t) else JAUNE, None
     if genre == 'cpEvent': return ROUGE, EPEES
-    if genre == 'userEvent': return NOIR if t == 'activation mortelle' else GRIS, None
+    if genre == 'userEvent':
+        artisanat = t.startswith(('écriture', 'apprentissage de sonorité', 'apprentissage de maquillage')) and not RATE.search(t)
+        return NOIR if t == 'activation mortelle' else MARRON if artisanat else GRIS, None
+    if genre == 'champiEvent' and t.startswith('jardinage'): return GRIS if RATE.search(t) else MARRON, None
+    if genre == 'followerEvent' and RATE.search(t): return GRIS, None
     return {'cdmEvent': BLEU, 'aaEvent': BLEU, 'champiEvent': JAUNE, 'followerEvent': ROSE, 'moveEvent': VIOLET, 'tpEvent': VIOLET}.get(genre, GRIS), None
 
 

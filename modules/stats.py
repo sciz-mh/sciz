@@ -201,6 +201,15 @@ select troll_id, jour, genre, left(nom, 150) as nom, sum(n) as n, sum(tues) as t
     union all
     select ev.owner_id, ev.jour, 'capa', x.type, count(distinct ev.time), 0, null
     from ev join sciz.event_champi x on x.id = ev.id where x.type = 'Identification des Champignons' group by 1, 2, 4
+    union all
+    select ev.owner_id, ev.jour, 'capa', 'Planter un Champignon', count(distinct ev.time), 0, null
+    from ev join sciz.event_champi x on x.id = ev.id where x.type like 'Jardinage%' group by 1, 2
+    union all
+    select ev.owner_id, ev.jour, 'capa', 'Ecriture Magique', count(distinct ev.time), 0, null
+    from ev join sciz.event_user x on x.id = ev.id where x.type like 'Écriture Magique%' group by 1, 2
+    union all
+    select ev.owner_id, ev.jour, 'capa', 'Golemologie', count(distinct ev.time), 0, null
+    from ev join sciz.event_follower x on x.id = ev.id where x.type like 'Golemologie%' group by 1, 2
 ) z where nom is not null group by 1, 2, 3, 4
 """
 
@@ -243,6 +252,8 @@ select owner_id as troll_id, jour, case when nom ~ '^\d+$' then 'gaffe' else 'me
     union all select c.owner_id, c.jour, x.nom, substring(e.mail_body from x.motif)::int from c join sciz.event e on e.id = c.id
         join (values ('reg', 'rafale psychique', 'malus de -(\d+) points?\s+pour'), ('att', 'siphon des âmes', 'nécrose\s+de\s+(\d+)\s+point')) as x(nom, debut, motif)
         on starts_with(c.type, x.debut) where agit and coalesce(capa_effet, '') !~* '(REG|ATT)[^-]{0,4}-\d'   -- effet non lu à l'époque : il est dans le mail
+    union all select e.owner_id, e.time::date, 'ramasses', 1 from sciz.event e join sciz.event_tresor t on t.id = e.id
+        where e.time >= :a and e.time < :b and e.owner_id is not null and t.type = 'Ramassage' group by e.owner_id, e.time   -- un mail, un ramassage
 """ + ''.join("    union all select owner_id, jour, '%s', substring(capa_effet from '%s')::int from c where agit and type like '%s%%'\n" % (k, motif, t)
              for k, (t, motif) in MALUS.items()) + """) z where n > 0 group by 1, 2, 4
 """
@@ -478,9 +489,9 @@ STYLES = {
     'ombre': {'capa': ['Camouflage', 'Invisibilité', 'Retraite', 'Voir le Caché']},
     'trappe': {'capa': ['Construire un Piège', 'Pistage']},
     'voyage': {'capa': ['Déplacement Eclair', 'Téléportation', 'Lévitation']},
-    'support': {'mesure': ['objets'], 'capa': ['Mélange Magique', 'Painthure de Guerre', 'Lancer de Potions', 'Réparation', 'Bidouille', 'Grattage', 'Concassage']},
+    'support': {'mesure': ['objets'], 'capa': ['Mélange Magique', 'Painthure de Guerre', 'Lancer de Potions', 'Réparation', 'Bidouille', 'Grattage', 'Concassage', 'Ecriture Magique', 'Planter un Champignon']},
     'booste': {'capa': ['Augmentation des Dégâts', 'Augmentation de l´Attaque', 'Augmentation de l´Esquive', 'Accélération du Métabolisme', 'Armure Ethérée', 'Régénération Accrue', 'Bulle Magique']},
-    'pille': {'capa': ['Identification des Trésors', 'Identification des Champignons', 'Télékinésie']},
+    'pille': {'mesure': ['ramasses'], 'capa': ['Identification des Trésors', 'Identification des Champignons', 'Télékinésie']},
 }
 
 

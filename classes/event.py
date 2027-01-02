@@ -55,6 +55,12 @@ def evenements(body):
 PIEGE = re.compile(r'avez\s+déclenché\s+un\s+(Piège\s+à\s+[^.\n]+)')
 
 
+def mouches_perdues(body):
+    """« MOUCHES -5 » : potion d'Eau, Capture tentaculaire, déplacement dans un lac"""
+    m = re.search(r'Vous\s+venez\s+de\s+perdre\s+(une?|\d+)\s+de\s+vos\s+mouches', body or '')
+    return 'MOUCHES -' + (m.group(1) if m.group(1).isdigit() else '1') if m else None
+
+
 def camouflage_perdu(body):
     """« De plus, vous avez perdu votre camouflage » → « camouflage perdu »"""
     m = re.search(r'vous\s+avez\s+perdu\s+votre\s+(camouflage|invisibilit.)', body or '')
@@ -263,4 +269,5 @@ if __name__ == '__main__':
     assert mail_lisible(corps + '\r\n\r\nLe Site        : https://www.mountyhall.com\r\n' + e) == corps
     assert mail_lisible('a\r\n\r\n \r\n\r\n  b\n\nc\nd') == 'a\n\n  b\n\nc\nd'
     assert mail_lisible('sans en-tête ni pied') == 'sans en-tête ni pied' and mail_lisible(None) is None
+    assert mouches_perdues('Vous venez de perdre 6 de vos mouches qui') == 'MOUCHES -6' and mouches_perdues('Vous venez de perdre une de vos mouches') == 'MOUCHES -1' and mouches_perdues('rien') is None
     print('OK')

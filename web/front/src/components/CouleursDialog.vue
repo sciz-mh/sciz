@@ -17,7 +17,7 @@
         <h3>Bon à savoir</h3>
         <ul>
           <li>Une attaque esquivée, parée ou résistée garde sa couleur. Seule une action ratée passe en gris.</li>
-          <li>Une popo ou un parcho est rouge s'il fait perdre des PV. Sinon, il est vert si les bonus dominent, orange dans les autres cas.</li>
+          <li>Une potion ou un parchemin est rouge s'il fait perdre des PV. Sinon, il est vert si les bonus dominent, orange dans les autres cas.</li>
           <li>Si plusieurs couleurs sont possibles, la première de la liste l'emporte.</li>
         </ul>
       </v-card-text>
@@ -42,11 +42,11 @@ const COULEURS = [
   ['#ff8c00', 'Orange', 'Malus sans perte de PV', 'FA, VT, FP, HE, glue, insultes, baroufle, pouvoirs de monstre'],
   ['#2ecc71', 'Vert', 'Bonus, soin ou protection', 'AdA, AdD, AdE, AE, AM, RA, VA, VL, VlC, BàM, BùM, sacrifice, camouflage, invisibilité, lévitation, shamaner, clonage, parade, retraite, interposition et CA programmées'],
   ['#9b59b6', 'Violet', 'Déplacement', 'DE, portails, téléportation, pistage'],
-  ['#ff7eb9', 'Rose', 'Suivants, hors combat', 'Marquage, dressage, arrivée et ébrouement d\'un gowap'],
+  ['#ff7eb9', 'Rose', 'Suivants, hors combat', 'Marquage, dressage, arrivée et ébrouement d\'un gowap, golemologie'],
   ['#3498db', 'Bleu', 'Information sur un monstre ou un trõll', 'CdM, AA'],
-  ['#ffe100', 'Jaune', 'Trésors et champignons', 'IdT, télékinésie, IdC, cueillette, plantation'],
-  ['#8b5a2b', 'Marron', 'Artisanat', 'Reniflement, minage, taille, réparation, mélange, concassage, grattage, bidouille'],
-  ['#95a5a6', 'Gris', 'Vie du trõll et actions ratées', 'DLA, CONC, entraînement, calendrier, lancer de trésor'],
+  ['#ffe100', 'Jaune', 'Trésors et champignons', 'IdT, télékinésie, IdC, cueillette'],
+  ['#8b5a2b', 'Marron', 'Artisanat', 'Reniflement, minage, taille, réparation, mélange, concassage, grattage, bidouille, champignon planté, écriture magique, apprentissage d\'une sonorité ou d\'un maquillage'],
+  ['#95a5a6', 'Gris', 'Vie du trõll et actions ratées', 'DLA, CONC, entraînement, apprentissage d\'un sortilège, calendrier, lancer de trésor'],
 ]
 </script>
 

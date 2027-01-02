@@ -9,7 +9,7 @@ from classes.being_troll import Troll
 from classes.being_troll_private import TrollPrivate
 from classes.tresor import Tresor
 from classes.tresor_private import TresorPrivate
-from classes.event import camouflage_perdu, evenements, Event, PIEGE, sortilege_texte, subir_evenements, suivre_course
+from classes.event import camouflage_perdu, evenements, Event, mouches_perdues, PIEGE, sortilege_texte, subir_evenements, suivre_course
 from classes.lieu_piege import Piege, retirer_pieges
 from classes.capa_meta import MetaCapa
 from sqlalchemy import event, inspect, and_, Column, Integer, String, Boolean, ForeignKey
@@ -178,7 +178,18 @@ class battleEvent(Event):
             return 'contre ' + self.nomme(self.autre_being)
         if self.sur_soi:
             return 'sur soi-même'
-        return None if self.def_being is None else 'sur ' + self.nomme(self.def_being)
+        cible = self.def_being or self.cible_neige
+        return None if cible is None else 'sur ' + self.nomme(cible)
+
+    @property
+    def cible_neige(self):
+        """Le lanceur d'une boule de neige reçoit deux mails : « X lui a lancé une boule de neige » ne dit pas sur qui, l'autre si"""
+        if 'neige' not in (self.type or '').lower() or self.att_id is None or self.att_id != self.owner_id or self.id is None:
+            return None
+        # shortcut: le mail sans cible arrive souvent le premier ; Discord, prévenu aussitôt, peut rester sans cible
+        d = datetime.timedelta(seconds=2)
+        e = min(sg.db.session.query(battleEvent).filter(Event.owner_id == self.owner_id, Event.time.between(self.time - d, self.time + d), battleEvent.def_id.isnot(None), battleEvent.type == self.type), key=lambda e: (abs(e.time - self.time), abs(e.id - self.id)), default=None)
+        return e and e.def_being
 
     @property
     def direction_texte(self):
@@ -359,11 +370,14 @@ class battleEvent(Event):
         effets = [e for e in parts if not (tours and e.startswith('Durée')) and not e.startswith('Effet immédiat') and e not in zone_]
         if not effets and tours and not imm: effets, tours = ['Durée : %s tours' % tours], None
         if not effets: effets, imm, zone_ = zone_ + imm, [], []
+        mouches = mouches_perdues(self.mail_body)
+        if mouches:
+            (imm if tours else effets).append(mouches)
         return ', '.join(effets) or None, tours, ', '.join(zone_ + imm) or None
 
     @property
     def butin_texte(self):
-        """Ce que les monstres tués laissent au sol, additionné pour tout le mail : « 2 trésors + 3 centaines de GG' »"""
+        """Ce que les monstres tués laissent au sol, additionné pour tout le mail : « 2 trésors + 3 centaines de GG »"""
         if getattr(self, '_butin', None):
             return self._butin
         n = {}
@@ -372,7 +386,7 @@ class battleEvent(Event):
                 n[quoi] = n.get(quoi, 0) + (int(nb) if nb.isdigit() else 1)
         if not n or not self.voliere or self.doublon:   # doublon : le butin du mail est déjà sur l'événement affiché
             return None
-        return ' + '.join('%d %s%s' % (n[q], q, '' if q == 'GG' else ('s' if n[q] > 1 else '') + suite) for q, suite in (('trésor', ''), ('centaine', " de GG'"), ('poignée', " de GG'"), ('GG', '')) if q in n)
+        return ' + '.join('%d %s%s' % (n[q], q, '' if q == 'GG' else ('s' if n[q] > 1 else '') + suite) for q, suite in (('trésor', ''), ('centaine', ' de GG'), ('poignée', ' de GG'), ('GG', '')) if q in n)
 
     # EFFETS DE ZONE ET BULLES : un mail, plusieurs événements en base, un seul affiché
     @property
@@ -1046,6 +1060,8 @@ class battleEvent(Event):
             return 'flask.svg'
         if 'Résultat du Parchemin' in (self.mail_subject or ''):
             return 'scroll.svg'
+        if 'boule de neige' in self.type.lower():
+            return 'boule-de-neige.svg'
         if 'Lancer de potion' in self.type:
             return 'lancer-de-potion.svg'
         if any(w in self.type for w in ['Lancer', 'Dover', 'conserve', 'Baume de', 'Dower', 'Sinne', 'Sang de', 'Elixir', 'Essence', 'Extrait', 'Jus de', 'Conserve', 'Métomol', 'Potion ', 'Pufpuff', 'Toxine', 'Voï\'pu\'rin', 'Zet crakdedand']):

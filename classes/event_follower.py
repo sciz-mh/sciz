@@ -5,6 +5,7 @@
 from classes.event import Event
 from classes.being_mob import Mob
 from classes.being_mob_private import MobPrivate
+from classes.being_troll_private import TrollPrivate
 from classes.event_tresor import tresorEvent
 from sqlalchemy import Column, Integer, String, ForeignKey, event
 from sqlalchemy.orm import relationship
@@ -86,15 +87,33 @@ class followerEvent(Event):
         noms = re.findall(r"[A-ZÉÈÂ][\w'-]*(?:\s+(?:(?:de|du|des|la|le)\s+|d')?[A-ZÉÈÂ][\w'-]*)*", phrase.group(1)) if phrase else []
         self.desc = ' et '.join(noms)[:150] or None
 
+    def build_golemologie(self):
+        """Golem construit (sans numéro dans le mail), réparé ou reprogrammé"""
+        self.build()
+        fait = re.sub(r'\s+', ' ', getattr(self, 'golem', None) or '')
+        self.type = 'Golemologie' if fait else 'Golemologie ratée'
+        self.follower_nom = (self.follower_nom or 'Golem').encode()[:100].decode('utf-8', 'ignore')
+        self.desc = ' '.join(filter(None, (
+            'construit' if fait == 'construire' else 'nouveaux ordres' if fait.startswith('tripat') else fait.replace('réparer', 'réparé') or None,
+            '(PA -%d)' % cout_pa(self.mail_body) if cout_pa(self.mail_body) else None)))[:150] or None
+
     def icon(self):
         if self.type == 'Insulte':
             return 'profanity.svg'
         return 'follower-map-icon.svg'
 
 
+def cout_pa(body):
+    m = re.search(sg.regex['userEvent']['re_pa_cout'], body or '')
+    return int(m['pa_cout']) if m else 0
+
+
 # SQLALCHEMY LISTENERS (same listener types executed in order)
 @event.listens_for(followerEvent, 'after_insert')
 def upsert_mob_private(mapper, connection, target):
+    if (target.type or '').startswith('Golemologie'):
+        TrollPrivate.spend_pa(target.owner_id, cout_pa(target.mail_body), target.time)
+    if target.follower_id is None: return   # golem construit ou raté : le mail ne donne pas son numéro
     if target.follower_nom: sg.db.upsert(Mob(id=target.follower_id, nom=target.follower_nom))
     # Get or create the MobPrivate
     mob_private = sg.db.session.get(MobPrivate, (target.follower_id, target.owner_id))

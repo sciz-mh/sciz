@@ -3,10 +3,11 @@
 
 # IMPORTS
 from classes.being_troll_private import TrollPrivate
-from classes.event import COURSE_RATEE, COURSE_REUSSIE, Event, PIEGE, camouflage_perdu, evenements, piege_texte, subir_evenements
+from classes.event import COURSE_RATEE, COURSE_REUSSIE, Event, PIEGE, camouflage_perdu, evenements, mouches_perdues, piege_texte, subir_evenements
 from classes.lieu_piege import retirer_pieges
 from sqlalchemy import Column, Integer, String, ForeignKey, event
 import modules.globals as sg
+import re
 
 
 # CLASS DEFINITION
@@ -60,14 +61,20 @@ class moveEvent(Event):
 
     @property
     def en_tete_caracs(self):
-        """Événement aléatoire ou piège pendant le déplacement : « Chute : N -1 PV -41 », « Piège à Feu : PV -30 RM +1 »"""
-        return ' ; '.join([texte for _, _, _, texte in evenements(self.mail_body)] + list(filter(None, [piege_texte(self.mail_body)]))) or None
+        """Événement aléatoire ou piège pendant le déplacement : « Chute : N -1 PV -41 », « Piège à Feu : PV -30 RM +1 », « MOUCHES -6 » (lac)"""
+        return ' ; '.join([texte for _, _, _, texte in evenements(self.mail_body)] + list(filter(None, [piege_texte(self.mail_body), mouches_perdues(self.mail_body)]))) or None
 
     @property
     def effet_texte(self):
         """« camouflage perdu, désorienté : … » ; coupé au point, car les anciens mails enregistrés gardent la phrase qui suit"""
         effet = (self.capa_effet or '').split('.')[0]
         return ', '.join(filter(None, [camouflage_perdu(self.mail_body), 'désorienté : ' + effet if effet else None])) or None
+
+    @property
+    def vers_texte(self):
+        if self.pos_x is None:
+            return None
+        return 'dans le lac' if re.search(r'pataugé\s+dans\s+un\s+lac', self.mail_body or '', re.I) else 'vers'
 
     @property
     def type_texte(self):

@@ -129,7 +129,6 @@ Abréviations:
   "Composants": 'Compo'
   "Explosion": 'Explo'
   "Parchemin": 'Parcho'
-  "Potion": 'Popo'
   "Durakuir": 'Durak'
   "Tomawak": 'Tom'
 
@@ -1324,9 +1323,11 @@ moveEvent:
   Notification: '{Horodatage} {Type de déplacement} {Portail} de {Troll} {Identifiant du Troll} {Départ} {Arrivée} {Désorientation} {PX} {Coût}'
   Attributs construits:
     Départ: 'depuis {Départ X} {Départ Y} {Départ N}'
-    Arrivée: 'vers {Position X} {Position Y} {Position N}'
+    Arrivée: '{Vers} {Position X} {Position Y} {Position N}'
     Désorientation: '({Effet} {Durée})'
   Attributs:
+    Vers:
+      Attribut: '{o.vers_texte}'
     Type de déplacement:
       Préfixe: ''
       Attribut: '{o.type_texte}'
@@ -1379,7 +1380,7 @@ userEvent:
     Caractéristiques: '({PA} {Points de vie} {Fatigue} {Concentration} {Position})'
   Attributs:
     Préposition:
-      Attribut: "{'de' if o.type in ('Concentration', 'Relevé') else 'pour'}"
+      Attribut: "{'de' if o.type in ('Concentration', 'Relevé') or o.type.startswith('Écriture') else 'par' if o.type.startswith('Apprentissage') else 'pour'}"
     Description:
       Préfixe: ': '
       Attribut: '{o.desc_texte}'
@@ -1433,7 +1434,7 @@ followerEvent:
       Suffixe: ''
     Suivant:
       Préfixe: ''
-      Attribut: '{o.follower.nom_complet}'
+      Attribut: '{o.follower.nom_complet if o.follower else o.follower_nom}'
       Suffixe: ''
     Propriétaire:
       Préfixe: ''

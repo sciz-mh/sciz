@@ -13,10 +13,15 @@ import modules.globals as sg
 import datetime, re
 
 
+RATEE = re.compile(r'Vous\s+avez\s+RAT', re.I)   # compétence ratée
+
+
 # CLASS DEFINITION
 class userEvent(Event):
 
     # Constructor is handled by SqlAlchemy do not override
+
+    ONE_EVENT_PER_MAIL = ('build_ecriture',)   # le composant étudié est cité plusieurs fois
 
     # Unique identifier
     id = Column(Integer, ForeignKey('event.id', ondelete='CASCADE'), primary_key=True)
@@ -90,6 +95,20 @@ class userEvent(Event):
             self.type = 'Relevé'
             cout = lire(self.mail_body).get('pa_cout')
             if cout: self.pa = -int(cout)
+        elif 'apprendre' in self.type.lower():
+            # « Apprendre un Sortilège / une Sonorité / un Maquillage » : le support est détruit
+            self.type = 'Apprentissage de ' + self.type.split()[-1].lower()
+            r = lire(self.mail_body)
+            parts = [r.get('appris'), r.get('appris_niv') and 'niveau ' + r['appris_niv'], r.get('appris_nb') and 'pour %s utilisations à %s%%' % (r['appris_nb'], r['appris_pct']),
+                     r.get('appris_bonus') and '+' + r['appris_bonus']]
+            self.desc = ' '.join(x for x in parts if x)[:150] or None
+            self.pa = -int(r.get('pa_cout', 0)) or None
+        elif 'criture' in self.type.lower():
+            # « Écriture Magique "Sort" » : étude d'un composant ou d'un champignon
+            self.type = 'Écriture Magique' + (' ratée' if RATEE.search(self.mail_body or '') else '')
+            r = lire(self.mail_body)
+            self.desc = (self.ecrit + (', étude ' + ("d'" if re.match('[AEÉÈIOUY]', r['etudie']) else 'de ') + r['etudie'] if r.get('etudie') else ''))[:150]
+            self.pa = -int(r.get('pa_cout', 0)) or None
         elif 'depassée' in self.type.lower():
             self.type = 'DLA dépassée'
         elif 'mortelle' in self.type.lower():
@@ -129,7 +148,8 @@ class userEvent(Event):
             return 'tombe.svg'
         if (self.type or '').startswith('DLA'):
             return 'dla.svg'
-        return {'Entraînement': 'entrainement.svg', 'Concentration': 'concentration.svg', 'Relevé': 'se-relever.svg'}.get(self.type, 'troll-map-icon.svg')
+        return {'Entraînement': 'entrainement.svg', 'Concentration': 'concentration.svg', 'Relevé': 'se-relever.svg', 'Apprentissage de sortilège': 'scroll.svg', 'Apprentissage de sonorité': 'mandolin.svg',
+                'Apprentissage de maquillage': 'paintbrush.svg', 'Écriture Magique': 'nib.svg', 'Écriture Magique ratée': 'nib.svg'}.get(self.type, 'troll-map-icon.svg')
 
 
 def mort_texte(body):
@@ -142,7 +162,8 @@ def lire(body):
     """Valeurs d'un mail de trõll relues dans son texte (entraînement, coût en PA) : l'enregistrement par merge
     perd les attributs posés par build(), le listener relit donc mail_body."""
     r = {}
-    for k in ('re_entr_pi', 're_entr_total', 're_entr_niveau', 're_entr_mouche', 're_pa_cout', 're_conc_gagnee', 're_conc_pa'):
+    for k in ('re_entr_pi', 're_entr_total', 're_entr_niveau', 're_entr_mouche', 're_pa_cout', 're_conc_gagnee', 're_conc_pa',
+              're_appris', 're_appris_sort', 're_appris_son', 're_etudie'):
         m = re.search(sg.regex['userEvent'][k], body or '')
         if m: r.update({g: v.strip() for g, v in m.groupdict().items() if v})
     return r
@@ -174,6 +195,9 @@ def upsert_troll_private(mapper, connection, target):
             troll_private.pa = max(0, troll_private.pa - int(cout))
         sg.touch(troll_private, target.time, target.owner_id)
         sg.db.upsert(troll_private)
+        return
+    if (target.type or '').startswith(('Apprentissage', 'Écriture')):
+        TrollPrivate.spend_pa(target.owner_id, -int(target.pa or 0), target.time)
         return
     if target.type == 'Concentration':
         if troll_private.is_stale(target.time):
