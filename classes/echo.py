@@ -63,6 +63,29 @@ class EchoLu(sg.sqlalchemybase):
     __tablename__ = 'echo_lu'
 
 
+class Proie(sg.sqlalchemybase):
+    """Écho de chasse : un monstre, ou un trõll hors coterie, désigné à un trõll par un admin de la coterie (voir modules/proies.py)"""
+
+    coterie_id = Column(Integer, ForeignKey('coterie.id', ondelete='CASCADE'), primary_key=True)
+    troll_id = Column(Integer, ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
+    # Sans lien vers being_mob : le jeu peut montrer un monstre que SCIZ ne connaît pas encore
+    mob_id = Column(Integer, primary_key=True, index=True)
+    nom = Column(Text, nullable=False)
+    auteur_id = Column(Integer)
+    # Désigne l'écho de chasse (voir modules/proies.py) : une proie peut être dans plusieurs, pour le même trõll
+    creation_datetime = Column(DateTime, primary_key=True, server_default=func.now())
+    expiration = Column(DateTime, nullable=False)
+    # Groupes choisis (EchoGroupe.id), pour afficher leur nom ; les trõlls visés sont les lignes elles-mêmes
+    groupes = Column(JSONB)
+    # Priorité de la proie dans son écho, 1 d'abord
+    rang = Column(Integer)
+    # Couleur de la cible (#rrggbb, une des TEINTES de l'extension) ; vide : le rouge de SCIZ
+    couleur = Column(String(7))
+
+    # SQL Table Mapping
+    __tablename__ = 'echo_proie'
+
+
 class CompteDiscord(sg.sqlalchemybase):
     """Compte Discord lié à un trõll par /sciz link ; un compte peut en avoir plusieurs"""
 

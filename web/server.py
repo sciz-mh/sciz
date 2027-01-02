@@ -23,7 +23,7 @@ from classes.event import Event, mail_lisible
 from classes.event_cdm import cdmEvent
 from modules.mh_caller import MhCaller
 from modules.sql_helper import unaccent
-from modules import carte, desktop, diplomatie, echos, mh_statiques, mob_lookup, recap, stats, troll_lookup
+from modules import carte, desktop, diplomatie, echos, proies, mh_statiques, mob_lookup, recap, stats, troll_lookup
 from functools import wraps
 from flask import Flask, render_template, jsonify, request, make_response, redirect, session
 from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt_identity, get_jwt
@@ -128,7 +128,7 @@ def user_jwt_check(view_function):
 
 # EXTENSION MOUNTYHALL (web/front/public/sciz.js) : son jeton est lisible par les autres scripts du jeu,
 # il n'ouvre donc que les routes /api/extension, le bestiaire, la carte et la fiche du trollarium, en lecture seule,
-# les échos, que les admins écrivent aussi depuis le jeu, et la réponse à une invitation déjà reçue
+# les échos et les échos de chasse, que les admins écrivent aussi depuis le jeu, et la réponse à une invitation déjà reçue
 # Le jeu et ses relais : seules ces adresses reçoivent le jeton (les mêmes que les @match du script)
 EXTENSION_ORIGINES = ('https://games.mountyhall.com', 'https://smartphone.mountyhall.com', 'https://mhp.mh.raistlin.fr', 'https://mh2.mh.raistlin.fr')
 EXTENSION_JOURS = 90
@@ -873,8 +873,9 @@ def extension_moi():
     coteries = sorted((p.coterie for p in user.partages_actifs), key=lambda c: (c.nom or '').lower()) + [p.coterie for p in user.partages if not p.coterie.grouped]
     titres = echos.titres(user.id, [c for c in coteries if c.grouped])
     admin = {p.coterie_id for p in user.partages_actifs if p.admin}
+    chasse = proies.paires(user.id, [c for c in coteries if c.grouped], admin)
     invitations = [{'id': p.coterie_id, 'nom': p.coterie.nom, 'desc': p.coterie.desc} for p in user.partages_invitations]
-    return jsonify(id=user.id, nom=user.troll.nom, invitations=invitations, coteries=[{'id': c.id, 'nom': c.nom, 'echos': sum(t['neuf'] for t in titres[c.id]) if c.id in titres else None, 'titres': titres.get(c.id), 'admin': c.id in admin} for c in coteries]), 200
+    return jsonify(id=user.id, nom=user.troll.nom, invitations=invitations, coteries=[{'id': c.id, 'nom': c.nom, 'echos': sum(t['neuf'] for t in titres[c.id]) if c.id in titres else None, 'titres': titres.get(c.id), 'proies': chasse.get(c.id), 'admin': c.id in admin} for c in coteries]), 200
 
 @webapp.route('/api/extension/troll/<int:troll_id>', endpoint='extension_troll', methods=('POST',))
 @extension_check
@@ -930,7 +931,6 @@ def extension_vue(hook):
     if 'flous' in ids:   # « Créature Floue » dans le jeu : le vrai nom, si quelqu'un a vu ce monstre de plus près
         res['noms'] = mob_lookup.vrais_noms(ids['flous'])
         monstres += [{'name': n, 'age': a} for n, a in res['noms'].values() if a]
-    if 'suivants' in ids: res['suivants'] = mob_lookup.proprietaires(hook.coterie, ids['suivants'])
     # Ce que la coterie a vu dans la zone affichée : l'extension écarte ce que le jeu montre
     if zone and 'trolls' in ids:
         connus = {t['id'] for t in res['trolls']} | set(ids['trolls'])
@@ -941,7 +941,10 @@ def extension_vue(hook):
         for m in res['caches']: m['suivant'] = m['id'] in avec_maitre
         monstres += [{'name': m['nom'], 'age': m['age']} for m in res['caches'] if m['age']]
     if 'monstres' in data: res['monstres'] = sg.req.bestiaire_check(monstres)
-    if 'suivants' in ids: res['blesses'] = recap.blesses(hook, ids['suivants'] + [m['id'] for m in res.get('caches', ())])
+    if 'proies' in data: res['proies'] = proies.liste(hook, get_jwt_identity()) if hook.coterie.grouped else []
+    if 'suivants' in ids:   # ceux que le jeu montre et ceux qu'il cache
+        mobs = ids['suivants'] + [m['id'] for m in res.get('caches', ())]
+        res['suivants'], res['blesses'] = mob_lookup.proprietaires(hook.coterie, mobs), recap.blesses(hook, mobs)
     return jsonify(res), 200
 
 @webapp.route('/api/extension/<int:coterie_id>/fiche', endpoint='extension_fiche', methods=('POST',))
@@ -964,6 +967,31 @@ def extension_fiche(hook):
         faits = ['%s %s' % (recap.heure(t, now), texte) for t, texte in r['lignes'][:-6:-1]]   # les 5 derniers
         f['fields'] = [{'name': 'Recap', 'value': '\n'.join(recap.resume(r, now) + faits), 'inline': False}] + [c for c in f.get('fields', []) if c['name'] != 'Blessure']
     return jsonify(fiche=f and {k: f[k] for k in ('title', 'description', 'fields', 'footer') if k in f}), 200
+
+@webapp.route('/api/extension/<int:coterie_id>/proies', endpoint='extension_proies', methods=('GET', 'POST'))
+@webapp.route('/api/echos/<int:coterie_id>/proies', endpoint='extension_proies', methods=('GET', 'POST'))
+@lecture_check
+def extension_proies(coterie_id):
+    """Échos de chasse, depuis le jeu ou la carte : ce qu'un admin peut choisir, puis créer, modifier ou retirer"""
+    coterie, moi = sg.db.session.get(Coterie, coterie_id), int(get_jwt_identity())
+    if coterie is None or not coterie.grouped or not coterie.has_partage(moi, True):
+        return jsonify(message='Réservé aux administrateurs de la coterie'), 403
+    if request.method == 'GET':
+        return jsonify(proies.choix(coterie)), 200
+    data = request.get_json(silent=True)
+    try:
+        if isinstance(data, dict) and 'retire' in data:
+            proies.retire(coterie, mob_id=data['retire'], echo=data.get('echo'))
+        elif isinstance(data, dict) and 'ordre' in data:
+            proies.ordonne(coterie, data.get('echo'), data['ordre'])
+        elif isinstance(data, dict) and 'couleur' in data:
+            proies.colore(coterie, data.get('echo'), data['couleur'])
+        else:
+            proies.donne(coterie, moi, data)
+    except (TypeError, ValueError) as e:
+        sg.db.session.rollback()
+        return jsonify(message=str(e)), 400
+    return jsonify(proies=proies.paires(moi, [coterie], {coterie.id})[coterie.id]), 200
 
 @webapp.route('/api/extension/<int:coterie_id>/evenements', endpoint='extension_evenements', methods=('POST',))
 @extension_coterie_check

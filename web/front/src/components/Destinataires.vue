@@ -1,9 +1,10 @@
 <template>
   <div>
+    <v-text-field v-model="q" placeholder="Chercher un nom ou un numéro" aria-label="Chercher un trõll ou un groupe" density="compact" hide-details clearable class="mb-2" @keydown.enter.prevent />
     <div v-if="tousGroupes.length" class="cases">
       <v-checkbox
-        v-for="g in tousGroupes" :key="g.id" :model-value="groupes" :value="g.id" density="compact" hide-details
-        :label="`Groupe ${g.nom} (${g.trolls.length})`" class="groupe" @update:model-value="$emit('update:groupes', $event)"
+        v-for="g in tousGroupes.filter((x) => trouve(x.nom))" :key="g.id" :model-value="groupes" :value="g.id" density="compact" hide-details
+        :disabled="disabled" :label="`Groupe ${g.nom} (${g.trolls.length})`" class="groupe" @update:model-value="$emit('update:groupes', $event)"
       />
     </div>
     <div v-if="raccourcis" class="raccourcis" role="group" aria-label="Ajouter plusieurs trõlls">
@@ -16,14 +17,14 @@
       </div>
     </div>
     <div class="d-flex align-center ga-2 my-1">
-      <v-btn size="x-small" variant="tonal" @click="$emit('update:trolls', membres.map((t) => t.id))">Tous</v-btn>
-      <v-btn size="x-small" variant="tonal" @click="$emit('update:trolls', [])">Aucun</v-btn>
+      <v-btn size="x-small" variant="tonal" :disabled="disabled" @click="$emit('update:trolls', [...new Set([...trolls, ...affiches.map((t) => t.id)])])">Tous</v-btn>
+      <v-btn size="x-small" variant="tonal" :disabled="disabled" @click="$emit('update:trolls', [])">Aucun</v-btn>
       <span class="text-body-small text-medium-emphasis">{{ trolls.length }} trõll{{ trolls.length > 1 ? 's' : '' }} coché{{ trolls.length > 1 ? 's' : '' }}</span>
     </div>
     <div class="cases">
       <v-checkbox
-        v-for="t in membres" :key="t.id" :model-value="trolls" :value="t.id" density="compact" hide-details
-        :label="`${t.nom} (${t.id})`" @update:model-value="$emit('update:trolls', $event)"
+        v-for="t in affiches" :key="t.id" :model-value="compris.has(t.id) || trolls.includes(t.id)" :disabled="disabled || compris.has(t.id)" density="compact" hide-details
+        :label="`${t.nom} (${t.id})`" @update:model-value="(oui) => $emit('update:trolls', oui ? [...trolls, t.id] : trolls.filter((i) => i !== t.id))"
       >
         <template v-if="raccourcis" #label>{{ t.nom }} ({{ t.id }})<span class="qui">{{ [t.race, t.niv].filter(Boolean).join(' ') }}</span></template>
       </v-checkbox>
@@ -34,10 +35,17 @@
 <script setup>
 // Choix de trõlls de la coterie, et de ses groupes si on les propose
 import { computed, ref } from 'vue'
+import { plat } from '../lib/carte'
 
-const props = defineProps({ membres: { type: Array, required: true }, trolls: { type: Array, required: true }, groupes: { type: Array, default: () => [] }, tousGroupes: { type: Array, default: () => [] }, raccourcis: Boolean })
+const props = defineProps({ membres: { type: Array, required: true }, trolls: { type: Array, required: true }, groupes: { type: Array, default: () => [] }, tousGroupes: { type: Array, default: () => [] }, raccourcis: Boolean, disabled: Boolean })
 const emit = defineEmits(['update:trolls', 'update:groupes'])
 
+// Recherche sans accents ni majuscules, sur le nom et le numéro
+const q = ref('')
+const trouve = (texte) => plat(texte).includes(plat(q.value).trim())
+const affiches = computed(() => props.membres.filter((t) => trouve(`${t.nom} (${t.id})`)))
+// Membres déjà compris dans un groupe coché : cochés et grisés
+const compris = computed(() => new Set(props.tousGroupes.filter((g) => props.groupes.includes(g.id)).flatMap((g) => g.trolls)))
 // Raccourcis : cochent en plus tous les membres d'une race, d'une guilde ou d'un niveau
 const listes = computed(() => [['race', 'Tous les…'], ['guilde', 'Tous les membres de…']].map(([cle, label]) => {
   const n = {}

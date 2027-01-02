@@ -2,7 +2,7 @@
 // @name        SCIZ
 // @namespace   https://www.sciz.fr
 // @description Ce que votre coterie sait, affiché dans MountyHall
-// @version     1.02
+// @version     1.03
 // @match       https://games.mountyhall.com/mountyhall/MH_Play/Play_vue*
 // @match       https://games.mountyhall.com/mountyhall/MH_Play/Play_evenement.php*
 // @match       https://games.mountyhall.com/mountyhall/MH_Play/Play_news.php*
@@ -51,8 +51,8 @@
 		const m = /^\s*(.+?)\s*\[([^\]]+)\]/.exec(texte || "");
 		return m ? [m[1], m[2]] : null;
 	};
-	// Un suivant appartient à un trõll. Les golems d'argile, de chair, de fer, de neige et de pierre sont aussi des monstres sauvages : gardés
-	const estSuivant = (nom) => /apprivois|domestique|^familier\b|^nâ-hàniym|^gowap express|^golem de (cuir|m[ée]tal|mithril|papier)\b/i.test(nom || "");
+	// Pouvoir « Camouflage » selon Mountypedia (page Pouvoir), et Trappeur : les seuls monstres qui peuvent être invisibles
+	const peutSeCacher = (nom) => /geck['’]oo|\b(homochrome|homomorphe|planquée?|spectrale?|trappeu(r|se))(?![a-zà-ÿ])|(^|\s)[eé]thérée?(?![a-zà-ÿ])/i.test(nom || "");
 	// Vu de trop loin, ou déguisé le 1er avril : le jeu cache le vrai nom (même règle que rang_nom du serveur)
 	const estDeguise = (nom) => /^(Créature Floue|Poisson Rouge|(.* )?Abishaii? Rose)(?= |$)/.test(nom || "");
 	// Même calcul que la colonne « Dist. » du jeu
@@ -173,7 +173,7 @@
 			etatTroll,
 			compare,
 			largeurs,
-			estSuivant,
+			peutSeCacher,
 			estDeguise
 		};
 		return;
@@ -308,6 +308,7 @@
 		}
 	}
 	const charge = suivi(async () => {
+		var _connu$coteries$find;
 		const choisie = (m) => {
 			var _id, _ref;
 			return (_id = (_ref = m.coteries.find((c) => c.id === lit("coteries", {})[troll]) || m.coteries[0]) === null || _ref === void 0 ? void 0 : _ref.id) !== null && _id !== void 0 ? _id : null;
@@ -341,6 +342,7 @@
 		panneau();
 		if (!connu) rafraichit();
 		else if (coterie !== avant) change();
+		else if (JSON.stringify(mesProies()) !== JSON.stringify(((_connu$coteries$find = connu.coteries.find((c) => c.id === coterie)) === null || _connu$coteries$find === void 0 ? void 0 : _connu$coteries$find.proies) || [])) rafraichit();
 	});
 	// Le jeu recharge la page à chaque action : les dernières réponses, gardées le temps de l'onglet, s'affichent aussitôt,
 	// puis les nouvelles les remplacent. Une par genre : après un déplacement, les numéros demandés ne sont plus les mêmes.
@@ -427,16 +429,28 @@
 		if (!neuf.coteries.some((c) => c.id === coterie)) return charge();
 		const nombre = (m) => m.coteries.find((c) => c.id === coterie).echos || 0;
 		const arrive = nombre(neuf) > nombre(moi);
+		const proies = JSON.stringify(mesProies());
 		moi = neuf;
 		memorise("moi." + troll, moi);
 		panneau();
 		if (arrive) relisEchos();
+		if (JSON.stringify(mesProies()) !== proies) rafraichit();
 	}
+	const ecoute = (i) => {
+		i.addEventListener("load", () => {
+			i.dataset.pret = "1";
+		});
+		return i;
+	};
+	const ditA = (i, m) => {
+		if (i.dataset.pret) i.contentWindow.postMessage(m, SCIZ);
+		else i.addEventListener("load", () => i.contentWindow.postMessage(m, SCIZ), { once: true });
+	};
 	const estAffiche = (e) => e.checkVisibility ? e.checkVisibility() : e.getClientRects().length > 0;
 	// Une page fermée ou réduite ne se relit pas : ses échos passeraient en « lu » sans avoir été vus
 	function relisEchos() {
 		var _cadres$get;
-		for (const i of [(_cadres$get = cadres.get("echos")) === null || _cadres$get === void 0 ? void 0 : _cadres$get.querySelector("iframe"), cadreAccueil]) if (i && estAffiche(i)) i.contentWindow.postMessage({ sciz_maj: true }, SCIZ);
+		for (const i of [(_cadres$get = cadres.get("echos")) === null || _cadres$get === void 0 ? void 0 : _cadres$get.querySelector("iframe"), cadreAccueil]) if ((i === null || i === void 0 ? void 0 : i.dataset.pret) && estAffiche(i)) ditA(i, { sciz_maj: true });
 	}
 	setInterval(veille, VEILLE);
 	setInterval(() => {
@@ -477,6 +491,7 @@
 			if (f) reduit(f);
 		}
 		if (e.data.sciz_relit || e.data.sciz_garde) reserveCarte(e);
+		if (e.data.sciz_proies && e.data.sciz_proies.coterie === coterie && Array.isArray(e.data.sciz_proies.paires)) gardeProies(e.data.sciz_proies.paires);
 		if (typeof e.data.sciz_jeton !== "string") return;
 		garde(e.data.sciz_jeton);
 		charge();
@@ -492,7 +507,10 @@
     :host([data-sciz="evenement"]) { margin: 4px 0 3px; padding: 3px 8px; font-family: ${POLICE}; text-align: left; color: #221a15; background: ${PARCHEMIN}; border: 1px solid #a3967a; border-left: 5px solid #8a0000; border-radius: 2px 5px 5px 2px; box-shadow: 0 1px 2px rgba(51, 38, 28, 0.35); }
     .l + .l { margin-top: 3px; padding-top: 3px; border-top: 1px dotted #33261c; }
     .texte { flex: 1; min-width: 0; } .texte b { color: #8a0000; }
-    :host([data-place="suite"]) { display: inline-block; vertical-align: top; margin-left: 3px; }
+    :host([data-place="suite"]) { display: inline-block; vertical-align: middle; margin: 0 0 0 6px; }
+    .proie { box-sizing: border-box; display: inline-flex; align-items: center; gap: 3px; max-width: min(230px, 30vw); vertical-align: middle; padding: 1px 7px; border: 1px solid #8a0000; border-radius: 9px; background: #8a0000; color: #fff; font: bold 11px/14px ${POLICE}; white-space: nowrap; }
+    button.proie { background: var(--sciz-cible, #8a0000); border-color: var(--sciz-cible, #8a0000); padding: 0 5px 0 1px; height: 18px; gap: 2px; }
+    .proie span { overflow: hidden; text-overflow: ellipsis; } .proie svg { flex: none; }; color: #8a0000; }
     :host([data-place="suite"]) .l { gap: 4px; align-items: center; }
     :host([data-etiquette]) { margin-left: 6px; padding: 1px 6px; font-family: ${POLICE}; color: #221a15; background: ${PARCHEMIN}; border: 1px solid #a3967a; border-left: 4px solid #8a0000; border-radius: 2px 4px 4px 2px; }
     :host([data-sciz="troll"][data-etiquette]) { margin-left: 3px; padding: 1px 3px 1px 4px; } :host([data-sciz="troll"][data-etiquette]) .l { font-size: 0.85em; gap: 3px; letter-spacing: -0.1px; }
@@ -506,7 +524,8 @@
 	const STYLE_BLOC = `
     details { font-family: ${POLICE}; margin: 4px 0; background: ${PARCHEMIN}; color: #221a15; border: 1px solid #33261c; font-size: 0.95em; }
     details summary { padding: 3px 6px; font-weight: bold; background: ${ENTETE}; } summary img { vertical-align: middle; margin-right: 4px; }
-    table { border-collapse: collapse; width: 100%; } th { text-align: left; font-weight: bold; }
+    table { border-collapse: collapse; width: 100%; } th { text-align: left; font-weight: bold; } .droite { text-align: right; } .milieu { text-align: center; }
+    @media (min-width: 701px) { th.nom { width: 100%; } th, td { white-space: nowrap; } td.nom, .groupe th { white-space: normal; } }
     th, td { padding: 2px 6px; border-top: 1px dotted #33261c; } a { color: #8a0000; font-weight: bold; }
     .marque { margin-left: 6px; padding: 0 5px; border: 1px solid #8a0000; border-radius: 3px; font-size: 0.8em; white-space: nowrap; background: #8a0000; color: #fff; }
     .marque.hors { background: none; border: 1px dashed #6b5a4a; color: #4a3b2e; }`;
@@ -520,12 +539,15 @@
 			hote.dataset.sciz = genre;
 			if (genre !== "evenement") hote.dataset.place = "suite";
 			hote.attachShadow({ mode: "open" });
-			parent.append(hote);
+			// Juste après le nom, la proie en dernier : avant les icônes de Mountyzilla, qu'il les ait déjà mises ou non
+			const enfants = [...parent.children];
+			const nom = genre === "evenement" ? -1 : enfants.findIndex((c) => c.tagName === "A");
+			parent.insertBefore(hote, nom < 0 ? null : enfants.slice(nom + 1).find((c) => !c.dataset.sciz || genre !== "proie" && c.dataset.sciz === "proie") || null);
 		}
 		hote.dataset.cle = cle;
 		const ajout = contenu();
 		// Une chauve-souris seule n'a pas besoin d'étiquette
-		hote.toggleAttribute("data-etiquette", genre !== "evenement" && ajout.some((x) => x.textContent.trim()));
+		hote.toggleAttribute("data-etiquette", !["evenement", "proie"].includes(genre) && ajout.some((x) => x.textContent.trim()));
 		metDans(hote.shadowRoot, el("style", { textContent: STYLE_CASE }), ...ajout);
 	}
 	const retire = (parent, genre) => {
@@ -546,6 +568,12 @@
 	const CONTOUR = dessin("M9.6 6.4L10.6 6.9L11.5 8.4L12.7 8.3L13.6 6.6L14.6 6.5L15.0 8.4L14.4 9.8L14.6 10.8L15.9 10.1L17.0 7.8L18.3 7.9L20.5 9.3L22.7 12.1L23.0 13.0L22.8 13.7L20.6 13.8L19.0 15.4L16.2 15.6L14.8 16.8L14.1 17.6L12.6 16.7L11.6 16.7L9.8 17.6L7.8 15.6L5.2 15.5L3.4 13.8L1.4 13.8L1.0 13.4L1.6 11.6L2.9 9.8L6.3 7.7L7.0 7.8L8.1 10.0L9.4 10.8L9.6 9.9L9.0 8.7L9.0 7.5z").replace("width=\"18\" height=\"18\" viewBox=\"0 0 24 24\"", "width=\"24\" height=\"16\" viewBox=\"0 4 24 16\"").replace("1.8", "1.4");
 	// Mêmes icônes que le menu du site
 	const dessinPlein = (d, t) => "<svg width=\"" + t + "\" height=\"" + t + "\" viewBox=\"0 0 24 24\" fill=\"currentColor\" aria-hidden=\"true\" style=\"display: block;\"><path d=\"" + d + "\"/></svg>";
+	const ICONE_CRAYON = "M14.06,9L15,9.94L5.92,19H5V18.08L14.06,9M17.66,3C17.41,3 17.15,3.1 16.96,3.29L15.13,5.12L18.88,8.87L20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18.17,3.09 17.92,3 17.66,3M14.06,6.19L3,17.25V21H6.75L17.81,9.94L14.06,6.19Z";
+	const ICONE_HAUT = "M13,20H11V8L5.5,13.5L4.08,12.08L12,4.16L19.92,12.08L18.5,13.5L13,8V20Z";
+	const ICONE_BAS = "M11,4H13V16L18.5,10.5L19.92,11.92L12,19.84L4.08,11.92L5.5,10.5L11,16V4Z";
+	const ICONE_CORBEILLE = "M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19M8,9H16V19H8V9M15.5,4L14.5,3H9.5L8.5,4H5V6H19V4H15.5Z";
+	const ICONE_POIGNEE = "M7,19V17H9V19H7M11,19V17H13V19H11M15,19V17H17V19H15M7,15V13H9V15H7M11,15V13H13V15H11M15,15V13H17V15H15M7,11V9H9V11H7M11,11V9H13V11H11M15,11V9H17V11H15M7,7V5H9V7H7M11,7V5H13V7H11M15,7V5H17V7H15Z";
+	const ICONE_PROIES = "M11,2V4.07C7.38,4.53 4.53,7.38 4.07,11H2V13H4.07C4.53,16.62 7.38,19.47 11,19.93V22H13V19.93C16.62,19.47 19.47,16.62 19.93,13H22V11H19.93C19.47,7.38 16.62,4.53 13,4.07V2M11,6.08V8H13V6.09C15.5,6.5 17.5,8.5 17.92,11H16V13H17.91C17.5,15.5 15.5,17.5 13,17.92V16H11V17.91C8.5,17.5 6.5,15.5 6.08,13H8V11H6.09C6.5,8.5 8.5,6.5 11,6.08M12,11A1,1 0 0,0 11,12A1,1 0 0,0 12,13A1,1 0 0,0 13,12A1,1 0 0,0 12,11Z";
 	const ICONE_ECHOS = "M12,8H4A2,2 0 0,0 2,10V14A2,2 0 0,0 4,16H5V20A1,1 0 0,0 6,21H8A1,1 0 0,0 9,20V16H12L17,20V4L12,8M15,15.6L13,14H4V10H13L15,8.4V15.6M21.5,12C21.5,13.71 20.54,15.26 19,16V8C20.53,8.75 21.5,10.3 21.5,12Z";
 	const COPIER = dessin("M9 9h11v11H9zM5 15H4V4h11v1");
 	const COPIE = dessin("M5 13l4 4L19 7");
@@ -662,7 +690,7 @@
 	// fiche : { entete, corps : la demande, present, espece : [nom, âge] à comparer dans le bestiaire, page : son adresse sur sciz.fr }
 	// e : sa chauve-souris, absente au retour d'un onglet ; f : sa fenêtre, si elle est gardée ouverte
 	async function montreFiche({ entete, corps, present, espece, page }, e, f) {
-		var _d$fiche, _await$bestiaire;
+		var _d$fiche, _d$fiche2, _await$bestiaire;
 		let posee = !!e && montree === e;
 		if (fixee && fixee !== f) fermeBulle();
 		clearTimeout(attenteBulle);
@@ -675,7 +703,7 @@
 		bulle.setAttribute("role", f ? "dialog" : "tooltip");
 		const remplit = (...x) => {
 			bulle.ariaLabel = titre;
-			metDans(bulle, el("div", { className: "entete" }, el("span", { textContent: titre }), el("span", { className: "outils" }, texteCarte ? boutonCopier(texteCarte) : null, page ? lienSciz(page) : null, boutonReduire(() => range(true)), f ? boutonPlein(f, bulle) : null, boutonFermer(() => range(false)))), ...x, el("div", { className: "clic" }, el("b", { textContent: "Clic" }), f ? " : fermer" : " : garder ouvert"));
+			metDans(bulle, el("div", { className: "entete" }, el("span", { textContent: titre }), el("span", { className: "outils" }, texteCarte ? boutonCopier(texteCarte) : null, page ? lienSciz(page) : null, boutonReduire(() => range(true)), f ? boutonPlein(f, bulle) : null, boutonFermer(() => range(false)))), ...x, el("div", { className: "clic" }, el("b", { textContent: "Clic" }), f ? " : fermer" : " : garder ouvert" + (corps.proie && adminIci() ? " et modifier" : "")));
 			bulle.hidden = false;
 			const b = bulle.getBoundingClientRect();
 			if (posee) dansEcran(bulle, b.left, b.top);
@@ -691,7 +719,7 @@
 			nom: espece[0],
 			age: espece[1]
 		});
-		const d = await demande(corps.mail ? "mail" : "fiche", corps);
+		const d = corps.proie ? { fiche: ficheProie(corps.proie, await demande("vue", { proies: mesProies() }), present) } : await demande(corps.mail ? "mail" : "fiche", corps);
 		if (ce !== tourBulle) return;
 		if (f && (d === null || d === void 0 ? void 0 : d.fiche)) {
 			f.titre = d.fiche.title;
@@ -699,7 +727,7 @@
 		}
 		const vide = () => [el("p", { textContent: d ? corps.mail ? "Ce mail n'est plus disponible." : "Votre coterie n'a pas de fiche à montrer ici." : "SCIZ ne répond pas." })];
 		if (bestiaire && !compare((d === null || d === void 0 || (_d$fiche = d.fiche) === null || _d$fiche === void 0 ? void 0 : _d$fiche.fields) || [], []).length) titre = "Ce que dit le bestiaire de cette espèce";
-		if ((d === null || d === void 0 ? void 0 : d.fiche) || !bestiaire) remplit(...(d === null || d === void 0 ? void 0 : d.fiche) ? contenuFiche(d.fiche, present) : vide(), bestiaire ? el("small", { textContent: "Bestiaire : chargement…" }) : "");
+		if ((d === null || d === void 0 ? void 0 : d.fiche) || !bestiaire) remplit(...(d === null || d === void 0 ? void 0 : d.fiche) ? contenuFiche(d.fiche, present) : vide(), ...(d === null || d === void 0 || (_d$fiche2 = d.fiche) === null || _d$fiche2 === void 0 ? void 0 : _d$fiche2.proie) ? echosProie(d.fiche.proie, !!f) : [], bestiaire ? el("small", { textContent: "Bestiaire : chargement…" }) : "");
 		posee = true;
 		if (!bestiaire) return;
 		// Le bestiaire peut prendre une à deux secondes : il vient compléter ce qui est déjà lisible
@@ -709,18 +737,20 @@
 	}
 	// Une chauve-souris et sa bulle
 	function chauveSouris(entete, corps, { present, espece, page } = {}) {
-		const e = el("button", {
+		return avecBulle(el("button", {
 			type: "button",
 			ariaLabel: entete
-		}, logo());
-		const fiche = {
+		}, logo()), "fiche " + (corps.etre || espece.join(" ")), {
 			entete,
 			corps,
 			present,
 			espece,
 			page
-		};
-		const cle = "fiche " + (corps.etre || espece.join(" "));
+		});
+	}
+	// La bulle au survol, gardée ouverte au clic
+	function avecBulle(e, cle, fiche) {
+		const { entete, espece } = fiche;
 		const bientot = () => {
 			if ((fixee === null || fixee === void 0 ? void 0 : fixee.cle) === cle) return;
 			clearTimeout(attenteBulle);
@@ -915,12 +945,63 @@
 	}
 	// Jamais de ligne ajoutée aux tableaux du jeu, ni de colonne (sauf les cases d'un écho, le temps du choix) : Mountyzilla y associe les lignes aux données par
 	// leur rang et n'ajoute ses colonnes qu'aux siennes. Ce que la vue ne montre pas va dans un bloc à part, au-dessus.
+	// Nos tableaux prennent l'habit de ceux du jeu, quel que soit son thème : police, fonds, traits, liens
+	function habit(nom) {
+		var _h$rows$;
+		const tr = [
+			nom,
+			"monstres",
+			"trolls",
+			"tresors",
+			"champignons",
+			"lieux"
+		].flatMap(lignes)[0];
+		if (!tr) return "";
+		const c = getComputedStyle(tr.cells[0]);
+		const a = tr.querySelector("a:not([data-sciz])");
+		const l = a && getComputedStyle(a);
+		const fond = (...x) => {
+			const g = x.filter(Boolean).map((e) => getComputedStyle(e)).find((g) => g.backgroundImage !== "none" || !/^(transparent|rgba\(.*, 0\))$/.test(g.backgroundColor));
+			return g ? "background: " + g.backgroundColor + " " + g.backgroundImage + ";" : "";
+		};
+		const h = tr.closest("table").tHead;
+		return `table { font-family: ${c.fontFamily}; font-size: ${c.fontSize}; line-height: ${c.lineHeight}; color: ${c.color}; } th, td { padding: ${c.paddingTop} 4px; border: ${c.borderTopWidth} ${c.borderTopStyle} ${c.borderTopColor}; }
+      tbody tr { ${fond(tr.cells[0], tr, tr.parentElement)} } thead tr { ${fond(h === null || h === void 0 || (_h$rows$ = h.rows[0]) === null || _h$rows$ === void 0 ? void 0 : _h$rows$.cells[0], h === null || h === void 0 ? void 0 : h.rows[0], h)} } thead th { font-weight: normal; } ${l ? `td > a { color: ${l.color}; font-weight: ${l.fontWeight}; text-decoration: ${l.textDecorationLine}; }` : ""}`;
+	}
+	// Mêmes colonnes, même ordre et même alignement que le jeu : Dist., Réf., Nom, ce que SCIZ ajoute, et toujours X, Y, N à droite
+	const COTES = {
+		"Dist.": "droite",
+		"Réf.": "droite",
+		"Niv.": "milieu",
+		X: "milieu x",
+		Y: "milieu y",
+		N: "milieu",
+		MM: "milieu",
+		Nom: "nom"
+	};
+	const tetes = (noms) => el("thead", {}, el("tr", {}, ...noms.map((t) => el("th", {
+		textContent: t,
+		scope: "col",
+		className: t === "Nom" ? "nom" : COTES[t] ? "droite" : ""
+	}))));
+	const cases = (noms, valeurs) => valeurs.map((c, i) => el("td", { className: COTES[noms[i]] || "" }, ...[c !== null && c !== void 0 ? c : ""].flat().map((x) => typeof x === "object" ? x : String(x))));
+	// « Vue de X », « Combat de X » : par X ; « Sa propre vue », « Lui-même (vue) » : par lui-même
+	const parQui = (s) => !s || s === "Inconnue" ? "" : " par " + (/^(Sa |Son |Lui-même)/.test(s) ? "lui-même" : s.replace(/^.*? de (?!piège)/, ""));
+	const vuLe = (t, source) => (t.vu_le || "") + (source ? parQui(t.source) : "");
+	// Le nom et, à sa suite, l'étiquette puis la proie : les mêmes que sur une ligne du jeu
+	function nomComplet(lien, genre, contenu, p, ...reste) {
+		const boite = el("span", {}, lien, ...reste);
+		pose(boite, genre, "", () => contenu);
+		if (p) pose(boite, "proie", "", () => [etiquetteProie(p)]);
+		return [...boite.childNodes];
+	}
 	function bloc(nom, genre, titre, ouvert, entetes, rangs) {
 		var _document$getElementB, _lit$genre;
 		const parent = (_document$getElementB = document.getElementById("VUE_" + nom)) === null || _document$getElementB === void 0 ? void 0 : _document$getElementB.parentElement;
 		if (!parent) return;
 		let hote = parent.querySelector(":scope > [data-sciz=\"" + genre + "\"]");
-		const cle = JSON.stringify(rangs.map((r) => r.cle));
+		const cle = JSON.stringify(rangs.map((r) => [r.cle, r.proie && cleProie(r.proie)]));
+		const proies = rangs.filter((r) => r.proie).length;
 		if (hote && hote.dataset.cle === cle) return;
 		ouvert = (_lit$genre = lit("blocs", {})[genre]) !== null && _lit$genre !== void 0 ? _lit$genre : ouvert;
 		hote === null || hote === void 0 ? void 0 : hote.remove();
@@ -929,7 +1010,7 @@
 		hote.dataset.sciz = genre;
 		hote.dataset.cle = cle;
 		// Sur téléphone, le tableau est plus large que l'écran : la bordure va jusqu'à son bout
-		hote.attachShadow({ mode: "open" }).append(el("style", { textContent: STYLE_CASE + STYLE_BLOC + "details { min-width: min-content; }" }), el("details", {
+		hote.attachShadow({ mode: "open" }).append(el("style", { textContent: STYLE_CASE + STYLE_BLOC + "details { min-width: min-content; } " + barreProie(".ligne-proie td:first-child") + habit(nom) }), el("details", {
 			open: ouvert,
 			ontoggle: (e) => {
 				if (e.target.open !== ouvert) {
@@ -940,10 +1021,14 @@
 					});
 				}
 			}
-		}, el("summary", {}, logo(), titre), el("table", {}, el("thead", {}, el("tr", {}, ...entetes.map((t) => el("th", {
-			textContent: t,
-			scope: "col"
-		})))), el("tbody", {}, ...rangs.map((r) => el("tr", { title: r.titre || "" }, ...r.cases.map((c) => el("td", {}, ...[c !== null && c !== void 0 ? c : ""].flat().map((x) => typeof x === "object" ? x : String(x))))))))));
+		}, el("summary", {}, logo(), titre, ...proies ? [" ", el("span", {
+			className: "proie",
+			innerHTML: dessinPlein(ICONE_PROIES, 11)
+		}, el("span", { textContent: proies > 1 ? proies + " proies" : "1 proie" }))] : []), el("table", {}, tetes(entetes), el("tbody", {}, ...rangs.map((r) => el("tr", {
+			title: r.titre || "",
+			className: r.proie ? "ligne-proie" : "",
+			style: r.proie ? styleTeinte(premierDe(r.proie)) : ""
+		}, ...cases(entetes, r.cases)))))));
 		parent.prepend(hote);
 	}
 	// SCIZ envoie l'heure de Paris étiquetée GMT : on la relit telle quelle
@@ -968,69 +1053,65 @@
 		})
 	});
 	// Choisir les destinataires d'un écho : une colonne de cases avant le nom, comme Mountyzilla
-	const coche = (t) => el("input", {
-		type: "checkbox",
-		checked: coches.has(t.id),
-		ariaLabel: "Choisir " + t.nom,
-		style: "width: 18px; height: 18px; margin: 2px; vertical-align: middle; cursor: pointer;",
-		onchange: (e) => cocheTroll(t.id, e.target.checked)
-	});
+	const nomsCoches = new Map();
+	const coche = (t) => {
+		nomsCoches.set(t.id, t.nom);
+		const la = dejaDedans(t.id);
+		return el("input", {
+			type: "checkbox",
+			checked: la ? !sortantes.has(t.id) : coches.has(t.id),
+			title: la ? "Dans cet écho de chasse : décocher pour la retirer" : "",
+			ariaLabel: "Choisir " + t.nom,
+			style: "display: block; width: 12px; height: 12px; margin: 0 auto; cursor: pointer;",
+			onchange: (e) => cocheTroll(t.id, e.target.checked)
+		});
+	};
+	const dejaDedans = (id) => choix === "proies" && !!echoChasse && mesProies().some(([m, , cle]) => m === id && cle === echoChasse.cle);
+	const choisissable = (id) => choix === "proies" ? !membres.has(id) && id !== troll : membres.has(id);
 	function cocheTroll(id, oui) {
-		if (!membres.has(id)) return;
-		coches[oui ? "add" : "delete"](id);
+		if (!choisissable(id)) return;
+		if (dejaDedans(id)) sortantes[oui ? "delete" : "add"](id);
+		else coches[oui ? "add" : "delete"](id);
 		montreChoix();
 	}
-	const caseMZ = (tr) => {
-		const td = caseNom(tr).previousElementSibling;
-		return td && !td.dataset.sciz ? td.querySelector("input[type=\"checkbox\"]") : null;
-	};
 	// shortcut: Mountyzilla chargé après notre colonne garde ses rangs de titres décalés d'une case, à revoir s'il se charge un jour plus tard que nous
-	function colonneChoix() {
-		const t = document.getElementById("VUE_trolls");
-		const rangs = lignes("trolls");
+	function colonneChoix(nom) {
+		const t = document.getElementById("VUE_" + nom);
+		const rangs = lignes(nom);
 		if (!rangs.length) return;
-		if (!t.querySelector("[data-sciz=\"coche\"]") && !rangs.some(caseMZ)) {
-			try {
-				var _find2;
-				(_find2 = [...document.querySelectorAll("#trolls input[type=\"button\"]")].find((b) => b.value.startsWith("Envoyer..."))) === null || _find2 === void 0 ? void 0 : _find2.click();
-			} catch {}
-		}
-		const siennes = rangs.map(caseMZ);
-		if (siennes.every(Boolean)) {
-			rangs.forEach((tr, i) => {
-				const id = ref(tr);
-				if (coches.has(id)) siennes[i].checked = true;
-				else if (siennes[i].checked && membres.has(id)) coches.add(id);
-			});
-		} else {
-			const ajoute = (avant, ...contenu) => {
-				var _avant$previousElemen;
-				if (!avant || ((_avant$previousElemen = avant.previousElementSibling) === null || _avant$previousElemen === void 0 ? void 0 : _avant$previousElemen.dataset.sciz) === "coche") return;
-				const c = el(avant.tagName.toLowerCase(), { style: "display: table-cell; width: 28px; padding: 0; text-align: center; cursor: pointer;" }, ...contenu);
-				c.dataset.sciz = "coche";
-				avant.before(c);
-			};
-			ajoute([...t.tHead.rows[0].cells].find((c) => c.textContent.trim() === "Nom"));
-			for (const tr of rangs) ajoute(caseNom(tr), ...membres.has(ref(tr)) ? [coche({
-				id: ref(tr),
-				nom: nomDe(tr)
-			})] : []);
-		}
+		const ajoute = (avant, ...contenu) => {
+			var _avant$previousElemen;
+			if (!avant || ((_avant$previousElemen = avant.previousElementSibling) === null || _avant$previousElemen === void 0 ? void 0 : _avant$previousElemen.dataset.sciz) === "coche") return;
+			const c = el(avant.tagName.toLowerCase(), { style: "display: table-cell; width: 18px; padding: 0 2px; vertical-align: middle; cursor: pointer;" }, ...contenu);
+			c.dataset.sciz = "coche";
+			avant.before(c);
+		};
+		const titres = [...t.tHead.rows[0].cells];
+		ajoute(titres.find((c) => c.textContent.trim() === "Nom"));
+		for (const tr of rangs) ajoute(caseNom(tr), ...choisissable(ref(tr)) ? [coche({
+			id: ref(tr),
+			nom: nomDe(tr)
+		})] : []);
+		// Le temps du choix : pas de seconde colonne de cases (celle de Mountyzilla, qui ne se referme pas), et sur un écran étroit
+		// la place vient des Actions, sinon des noms passeraient à la ligne
+		const caches = [[...rangs[0].cells].findIndex((c) => !c.dataset.sciz && c.querySelector("input[type=\"checkbox\"]")), innerWidth < 900 ? [...t.tHead.rows[0].cells].findIndex((c) => c.textContent.trim() === "Actions") : -1].filter((i) => i >= 0);
+		const regle = caches.map((i) => "#" + t.id + " > * > tr > :nth-child(" + (i + 1) + ")").join(", ");
+		const style = document.getElementById("sciz-" + t.id) || document.head.appendChild(el("style", { id: "sciz-" + t.id }));
+		style.dataset.sciz = "coche";
+		if (style.textContent !== (regle && regle + " { display: none !important; }")) style.textContent = regle && regle + " { display: none !important; }";
 		montreChoix();
 	}
 	function finChoix() {
-		document.querySelectorAll("#VUE_trolls [data-sciz=\"coche\"]").forEach((c) => c.remove());
-		for (const tr of lignes("trolls")) {
-			const c = caseMZ(tr);
-			if (c) c.checked = false;
-		}
+		document.querySelectorAll("[data-sciz=\"coche\"]").forEach((c) => c.remove());
 	}
 	if (estVue) {
 		// Toute la case est cliquable, et le clic ne déplie pas la ligne sur téléphone
 		document.addEventListener("click", (e) => {
-			var _e$target$closest, _e$target;
-			const td = choix && ((_e$target$closest = (_e$target = e.target).closest) === null || _e$target$closest === void 0 ? void 0 : _e$target$closest.call(_e$target, "#VUE_trolls tbody td"));
-			const c = td && td.nextElementSibling === caseNom(td.parentElement) && td.querySelector("input[type=\"checkbox\"]");
+			var _e$target$closest, _e$target, _e$target$closest2, _e$target2;
+			// Mountyzilla ouvre ses propres cases : ce sont les siennes ou les nôtres
+			if (choix && ((_e$target$closest = (_e$target = e.target).closest) === null || _e$target$closest === void 0 || (_e$target$closest = _e$target$closest.call(_e$target, "#trolls input[type=\"button\"]")) === null || _e$target$closest === void 0 ? void 0 : _e$target$closest.value.startsWith("Envoyer..."))) choisit(false);
+			const td = choix && ((_e$target$closest2 = (_e$target2 = e.target).closest) === null || _e$target$closest2 === void 0 ? void 0 : _e$target$closest2.call(_e$target2, "#VUE_trolls tbody td[data-sciz=\"coche\"], #VUE_monstres tbody td[data-sciz=\"coche\"]"));
+			const c = td && td.querySelector("input[type=\"checkbox\"]");
 			if (!c) return;
 			e.stopPropagation();
 			if (e.target !== c) {
@@ -1038,15 +1119,13 @@
 				cocheTroll(ref(td.parentElement), c.checked);
 			}
 		}, true);
-		// Les cases de Mountyzilla ; les nôtres préviennent déjà
-		document.addEventListener("change", (e) => {
-			var _e$target$closest2, _e$target2;
-			const tr = choix && ((_e$target$closest2 = (_e$target2 = e.target).closest) === null || _e$target$closest2 === void 0 ? void 0 : _e$target$closest2.call(_e$target2, "#VUE_trolls tbody tr"));
-			if (tr && e.target === caseMZ(tr)) cocheTroll(ref(tr), e.target.checked);
-		});
 	}
 	const cleTroll = (t) => [
-		choix && membres.has(t.id),
+		choix && choisissable(t.id) && [
+			choix,
+			echoChasse === null || echoChasse === void 0 ? void 0 : echoChasse.cle,
+			dejaDedans(t.id)
+		],
 		t.id,
 		t.pdv,
 		t.pdv_max,
@@ -1136,10 +1215,6 @@
 			v: (_ref3 = toute ? null : ici.porteeV) !== null && _ref3 !== void 0 ? _ref3 : ici.vueV
 		} } : {};
 	};
-	const sansGowap = () => {
-		var _document$getElementB2;
-		return /n'affiche pas[^]*Gowap/.test(((_document$getElementB2 = document.getElementById("infoTab")) === null || _document$getElementB2 === void 0 ? void 0 : _document$getElementB2.textContent) || "");
-	};
 	const parDistance = (ici, liste) => liste.map((t) => ({
 		...t,
 		dist: distance(ici, {
@@ -1180,7 +1255,7 @@
 			t.niv,
 			...pos
 		].join("|"), STYLE_CASE + STYLE_BLOC + "table { margin: 4px 0; background: " + PARCHEMIN + "; color: #221a15; border: 1px solid #33261c; font-size: .95em; font-family: " + POLICE + "; }", () => [el("table", { ariaLabel: "Votre trõll" }, el("tbody", {}, el("tr", {}, ...[
-			choix && membres.has(t.id) && coche(t),
+			choix === "trolls" && membres.has(t.id) && coche(t),
 			el("span", {
 				className: "marque",
 				style: "margin: 0",
@@ -1197,14 +1272,680 @@
 			pos.every((v) => v != null) && pos.join(" | ")
 		].filter(Boolean).map((c) => el("td", {}, c)), el("td", {}, ...infosTroll(t)))))]);
 	}
+	// ---------- Échos de chasse : les proies désignées par un admin, signalées sur leur ligne de la vue
+	// [[monstre, trõll, écho de chasse, sa version]] : les miennes, et celles de toute la coterie pour un admin
+	function mesProies() {
+		var _moi$coteries$find;
+		return (moi === null || moi === void 0 || (_moi$coteries$find = moi.coteries.find((c) => c.id === coterie)) === null || _moi$coteries$find === void 0 ? void 0 : _moi$coteries$find.proies) || [];
+	}
+	const adminIci = () => {
+		var _moi$coteries$find2;
+		return !!(moi === null || moi === void 0 || (_moi$coteries$find2 = moi.coteries.find((c) => c.id === coterie)) === null || _moi$coteries$find2 === void 0 ? void 0 : _moi$coteries$find2.admin);
+	};
+	// Ce que mesProies dit maintenant, complété par la réponse du serveur, qui peut dater d'avant un retrait : Map(id → proie)
+	function proiesVues(d) {
+		const su = new Map(((d === null || d === void 0 ? void 0 : d.proies) || []).map((p) => [p.id, p]));
+		const out = new Map();
+		const rangs = {};
+		for (const [id, t, cle] of mesProies()) {
+			var _su$get, _su$get2;
+			const deCetEcho = rangs[cle] || (rangs[cle] = new Map());
+			if (!deCetEcho.has(id)) deCetEcho.set(id, deCetEcho.size + 1);
+			const p = out.get(id) || out.set(id, {
+				nom: "N° " + id,
+				...su.get(id),
+				id,
+				mienne: false,
+				pour: [],
+				echos: new Map()
+			}).get(id);
+			const e = p.echos.get(cle) || p.echos.set(cle, {
+				...(_su$get = su.get(id)) === null || _su$get === void 0 || (_su$get = _su$get.echos) === null || _su$get === void 0 ? void 0 : _su$get[cle],
+				cle,
+				rang: deCetEcho.get(id),
+				pour: [],
+				ids: new Map(),
+				mienne: false
+			}).get(cle);
+			const nom = t === troll ? "vous" : ((_su$get2 = su.get(id)) === null || _su$get2 === void 0 || (_su$get2 = _su$get2.noms) === null || _su$get2 === void 0 ? void 0 : _su$get2[t]) || String(t);
+			const deja = [...p.echos.values()].some((x) => x !== e && x.ids.has(t));
+			e.ids.set(t, nom);
+			for (const x of deja ? [e] : [p, e]) {
+				x.mienne || (x.mienne = t === troll);
+				x.pour[t === troll ? "unshift" : "push"](nom);
+			}
+		}
+		// Donnée par plusieurs échos de chasse : les miens d'abord
+		for (const p of out.values()) p.echos = [...p.echos.values()].sort((a, b) => b.mienne - a.mienne);
+		return out;
+	}
+	const pourQui = (p, liste = p.pour) => p.tous === liste.length ? ["toute la coterie"] : liste;
+	// Pour qui est cet écho : [[texte, bulle]]. Les groupes choisis et leurs membres, puis les trõlls d'aucun de ces groupes
+	function visesPar(p, e) {
+		const g = (e.groupes || []).map(([nom, trolls]) => [nom, trolls.filter((t) => e.ids.has(t))]).filter(([, trolls]) => trolls.length);
+		if (!g.length) return pourQui(p, e.pour).map((nom) => [nom, ""]);
+		const compris = new Set(g.flatMap(([, trolls]) => trolls));
+		return [...g.map(([nom, trolls]) => [nom, nom + " : " + trolls.map((t) => e.ids.get(t)).join(", ")]), ...[...e.ids].filter(([t]) => !compris.has(t)).map(([, nom]) => [nom, ""])];
+	}
+	// Les lignes des proies : le fond des en-têtes du bloc « Échos de chasse », en couleur pleine car le tableau du jeu est vert
+	// Tous de la même profondeur que le rouge de SCIZ, le premier ; les mêmes que dans modules/proies.py
+	const TEINTES = [
+		"#8a0000",
+		"#004395",
+		"#005725",
+		"#7c6702",
+		"#573319",
+		"#484848",
+		"#582493",
+		"#005860",
+		"#800953",
+		"#9a4901"
+	];
+	const teinteDe = (e) => TEINTES.includes(e.couleur) ? e.couleur : TEINTES[0];
+	const styleTeinte = (e) => "--sciz-cible: " + teinteDe(e);
+	// Au hasard, parmi celles qu'aucun écho de la coterie n'a ; toutes prises : une autre que la sienne
+	function autreTeinte(e, proies) {
+		const prises = new Set([...proies.values()].flatMap((p) => p.echos.map(teinteDe)));
+		const libres = TEINTES.filter((c) => !prises.has(c));
+		const parmi = libres.length ? libres : TEINTES.filter((c) => c !== teinteDe(e));
+		return parmi[Math.floor(Math.random() * parmi.length)];
+	}
+	// Une barre de la couleur de l'écho, tout à gauche de la ligne
+	const barreProie = (td) => td + " { box-shadow: inset 5px 0 0 var(--sciz-cible, #8a0000) !important; }";
+	const STYLE_LIGNE_PROIE = barreProie(":is(#VUE_monstres, #VUE_trolls) tr:has(> td > [data-sciz=\"proie\"]) > td:first-child") + " :is(#VUE_monstres, #VUE_trolls) td > [data-sciz] ~ img { margin-left: 6px; vertical-align: middle; }" + " .collapsible-content-inner.horizontal-scroll { height: auto !important; max-height: none !important; overflow-y: hidden !important; }";
+	// La cible seule à l'écran, pour la place ; sa fiche dit le reste et permet aux admins de modifier
+	const texteProie = (p) => "Proie : " + pourQui(p).join(", ");
+	const cleProie = (p) => JSON.stringify([
+		p.id,
+		p.nom,
+		texteProie(p),
+		p.echos.map((e) => [
+			e.cle,
+			e.rang,
+			e.couleur
+		])
+	]);
+	// Dans plusieurs échos : sa meilleure priorité, parmi les miens d'abord
+	const premierDe = (p) => p.echos.filter((e) => e.mienne === p.mienne).reduce((a, b) => b.rang < a.rang ? b : a);
+	const rangDe = (p) => premierDe(p).rang;
+	const etiquetteProie = (p, present) => avecBulle(el("button", {
+		type: "button",
+		className: "proie",
+		style: styleTeinte(premierDe(p)),
+		ariaLabel: "Priorité " + rangDe(p) + ". " + texteProie(p),
+		innerHTML: dessinPlein(ICONE_PROIES, 14)
+	}, el("b", {}, String(rangDe(p)))), "proie " + p.id, {
+		entete: "Écho de chasse",
+		corps: { proie: p.id },
+		present
+	});
+	// Pour les admins : les proies de la coterie, groupées par écho de chasse, le plus récent d'abord
+	function tableEchos(ici, proies) {
+		const rangs = new Map(["monstres", "trolls"].flatMap(lignes).map((tr) => [ref(tr), tr]));
+		const groupes = new Map();
+		for (const p of proies.values()) for (const e of p.echos) groupes.set(e.cle, [...groupes.get(e.cle) || [], [p, e]]);
+		const ligneProie = ([p, e]) => {
+			const tr = rangs.get(p.id);
+			const pos = tr ? [
+				"x",
+				"y",
+				"n"
+			].map((c) => {
+				var _tr$querySelector;
+				return parseInt((_tr$querySelector = tr.querySelector("td." + c)) === null || _tr$querySelector === void 0 ? void 0 : _tr$querySelector.textContent);
+			}) : [
+				p.pos_x,
+				p.pos_y,
+				p.pos_n
+			];
+			const connue = pos.every(Number.isFinite);
+			const poignee = el("button", {
+				type: "button",
+				className: "rang",
+				title: "Glissez pour changer la priorité (ou flèches haut et bas)",
+				ariaLabel: "Priorité " + e.rang + " : " + p.nom + ". Flèches haut et bas pour la changer",
+				innerHTML: dessinPlein(ICONE_POIGNEE, 12)
+			}, el("b", {}, String(e.rang)));
+			return {
+				id: p.id,
+				rang: e.rang,
+				cases: [
+					connue && ici ? distance(ici, {
+						x: pos[0],
+						y: pos[1],
+						n: pos[2]
+					}) : "?",
+					poignee,
+					p.id,
+					nomComplet(el("a", {
+						href: "javascript:" + (p.id > 3e5 ? "PVM(" : "PVT(") + Number(p.id) + ")",
+						draggable: false,
+						textContent: p.nom
+					}), "monstre", [ligne(blessure(p.etat)[0], chauveSouris("Ce que votre coterie sait de cette proie", { etre: p.id }, { present: !!tr }))], null, el("button", {
+						type: "button",
+						className: "retire",
+						title: "Retirer cette proie",
+						innerHTML: dessinPlein(ICONE_CORBEILLE, 18),
+						ariaLabel: "Retirer " + p.nom + " de l'écho de chasse " + nomEcho(e),
+						onclick: async (v) => {
+							const b = v.currentTarget;
+							b.disabled = true;
+							await retireProie({
+								retire: p.id,
+								echo: e.cle
+							});
+							b.disabled = false;
+						}
+					})),
+					tr ? "dans votre vue" : p.vu_le || "",
+					...connue ? pos : [
+						"",
+						"",
+						""
+					]
+				]
+			};
+		};
+		const entete = (p, e) => {
+			const vises = visesPar(p, e);
+			return el("div", { title: "Pour : " + e.pour.join(", ") }, el("button", {
+				type: "button",
+				className: "retire",
+				title: "Modifier cet écho de chasse",
+				ariaLabel: "Modifier l'écho de chasse " + nomEcho(e) + ", pour " + vises.map(([t]) => t).join(", "),
+				innerHTML: dessinPlein(ICONE_CRAYON, 18),
+				onclick: () => choisitProies(true, e.cle)
+			}), el("button", {
+				type: "button",
+				className: "proie",
+				title: "Changer de couleur",
+				ariaLabel: "Changer la couleur de l'écho de chasse " + nomEcho(e),
+				innerHTML: dessinPlein(ICONE_PROIES, 14),
+				onclick: async (v) => {
+					const b = v.currentTarget;
+					b.disabled = true;
+					await retireProie({
+						couleur: autreTeinte(e, proies),
+						echo: e.cle
+					});
+					b.disabled = false;
+				}
+			}), "Pour ", ...vises.flatMap(([texte, bulle], i) => [i ? ", " : "", el("span", bulle ? {
+				title: bulle,
+				className: "nom-groupe"
+			} : {}, texte)]), el("small", { textContent: [e.par && "demandé par " + e.par, e.le && "le " + e.le].filter(Boolean).join(" ") }));
+		};
+		const noms = [
+			"Dist.",
+			"Prio.",
+			"Réf.",
+			"Nom",
+			"Vu le",
+			"X",
+			"Y",
+			"N"
+		];
+		return el("table", {}, tetes(noms), ...[...groupes].sort(([a], [b]) => a < b ? 1 : -1).map(([cle, siennes]) => {
+			const [p, e] = siennes[0];
+			const enCours = choix === "proies" && (echoChasse === null || echoChasse === void 0 ? void 0 : echoChasse.cle) === cle;
+			return glissable(cle, el("tbody", { style: styleTeinte(e) }, el("tr", { className: "groupe" + (enCours ? " modifie" : "") }, el("th", {
+				colSpan: noms.length,
+				scope: "rowgroup"
+			}, entete(p, e))), ...siennes.map(ligneProie).sort((a, b) => a.rang - b.rang).map((l) => {
+				const tr = el("tr", {}, ...cases(noms, l.cases));
+				tr.dataset.proie = l.id;
+				return tr;
+			})));
+		}));
+	}
+	// Ranger les proies d'un écho : glisser leur ligne (par la poignée au doigt), ou les flèches sur la poignée
+	function glissable(cle, corps) {
+		const rangees = () => [...corps.querySelectorAll("tr[data-proie]")];
+		const ordre = () => rangees().map((tr) => Number(tr.dataset.proie));
+		const range = (avant) => {
+			const o = ordre();
+			if (o.join() !== avant) retireProie({
+				ordre: o,
+				echo: cle
+			});
+		};
+		corps.addEventListener("pointerdown", (v) => {
+			const tr = v.target.closest("tr[data-proie]");
+			if (!tr || v.button || rangees().length < 2 || !(v.target.closest(".rang") || v.pointerType === "mouse" && !v.target.closest("a, button"))) return;
+			v.preventDefault();
+			const depart = ordre().join();
+			const bouge = (m) => {
+				const sur = rangees().find((x) => {
+					const r = x.getBoundingClientRect();
+					return x !== tr && m.clientY > r.top && m.clientY < r.bottom;
+				});
+				if (!sur) return;
+				const r = sur.getBoundingClientRect();
+				tr.classList.add("glisse");
+				if (m.clientY < r.top + r.height / 2) sur.before(tr);
+				else sur.after(tr);
+			};
+			const fin = (m) => {
+				for (const [q, f] of [
+					["pointermove", bouge],
+					["pointerup", fin],
+					["pointercancel", fin]
+				]) removeEventListener(q, f);
+				tr.classList.remove("glisse");
+				if (corps.isConnected && m.type === "pointerup") range(depart);
+				else rafraichit();
+			};
+			for (const [q, f] of [
+				["pointermove", bouge],
+				["pointerup", fin],
+				["pointercancel", fin]
+			]) addEventListener(q, f);
+		});
+		corps.addEventListener("keydown", (v) => {
+			var _v$target$closest;
+			const tr = (_v$target$closest = v.target.closest(".rang")) === null || _v$target$closest === void 0 ? void 0 : _v$target$closest.closest("tr");
+			const voisin = tr && {
+				ArrowUp: tr.previousElementSibling,
+				ArrowDown: tr.nextElementSibling
+			}[v.key];
+			if (!(voisin === null || voisin === void 0 ? void 0 : voisin.dataset.proie)) return;
+			v.preventDefault();
+			const depart = ordre().join();
+			if (v.key === "ArrowUp") voisin.before(tr);
+			else voisin.after(tr);
+			tr.querySelector(".rang").focus();
+			range(depart);
+		});
+		return corps;
+	}
+	const nomEcho = (e) => e.le ? "du " + e.le : "";
+	function ficheProie(id, d, present) {
+		var _blessure$;
+		const p = proiesVues(d).get(id);
+		if (!p) return null;
+		const champ = (name, value, inline) => value ? {
+			name,
+			value,
+			inline
+		} : null;
+		return {
+			title: p.nom + (p.nom.includes(id) ? "" : " (" + id + ")"),
+			fields: [champ("État", (_blessure$ = blessure(p.etat)[0]) === null || _blessure$ === void 0 ? void 0 : _blessure$.textContent, true), champ("Dernière position", !present && Number.isFinite(p.pos_x) ? [
+				p.pos_x,
+				p.pos_y,
+				p.pos_n
+			].join(" / ") + (p.vu_le ? ", le " + p.vu_le : "") : "", true)].filter(Boolean),
+			proie: p
+		};
+	}
+	// Ses échos de chasse ; gardee : la fiche est fixée, ses boutons sont donc à portée
+	function echosProie(p, gardee) {
+		return p.echos.map((e) => {
+			const texte = [
+				"Priorité " + e.rang,
+				"Pour " + visesPar(p, e).map(([t, bulle]) => bulle ? bulle.replace(" : ", " (") + ")" : t).join(", "),
+				e.par && "Demandé par " + e.par + (e.le ? ", le " + e.le : "")
+			].filter(Boolean).join("\n");
+			texteCarte += "\nÉcho de chasse :\n" + texte;
+			const ordre = [...new Set(mesProies().filter((x) => x[2] === e.cle).map(([m]) => m))];
+			const k = ordre.indexOf(p.id);
+			const b = (title, icone, quoi, possible = true) => el("button", {
+				type: "button",
+				title,
+				innerHTML: dessinPlein(icone, 18),
+				ariaLabel: title + " : écho de chasse " + nomEcho(e),
+				disabled: !possible,
+				onclick: async (v) => {
+					const c = v.currentTarget;
+					c.disabled = true;
+					await retireProie({
+						...quoi(),
+						echo: e.cle
+					});
+					c.disabled = false;
+				}
+			});
+			const vers = (n) => () => {
+				const o = ordre.filter((m) => m !== p.id);
+				o.splice(n, 0, p.id);
+				return { ordre: o };
+			};
+			return el("div", { className: "echo-proie" }, el("p", { textContent: texte }), gardee && adminIci() ? el("div", {}, b("Monter dans les priorités", ICONE_HAUT, vers(k - 1), k > 0), b("Descendre dans les priorités", ICONE_BAS, vers(k + 1), k >= 0 && k < ordre.length - 1), b("Retirer cette proie", ICONE_CORBEILLE, () => ({ retire: p.id }))) : "");
+		});
+	}
+	function marqueProies(nom, proies) {
+		if (!document.getElementById("sciz-proies")) document.head.appendChild(el("style", {
+			id: "sciz-proies",
+			textContent: STYLE_LIGNE_PROIE
+		})).dataset.sciz = "style";
+		for (const tr of lignes(nom)) {
+			const p = proies.get(ref(tr));
+			if (!p) {
+				retire(caseNom(tr), "proie");
+				continue;
+			}
+			tr.style.setProperty("--sciz-cible", teinteDe(premierDe(p)));
+			pose(caseNom(tr), "proie", cleProie(p), () => [etiquetteProie(p, true)]);
+		}
+	}
+	// Celles que ni le jeu ni la zone ne montrent, avec leur dernière position connue
+	const proiesAilleurs = (proies, connus, troll) => [...proies.values()].filter((p) => p.id > 3e5 !== troll && !connus.has(p.id));
+	// Les proies d'abord, puis par distance ; « ? » sans position
+	function rangeBloc(ici, liste, proies) {
+		const situe = (t) => Number.isFinite(t.pos_x);
+		return [...parDistance(ici, liste.filter(situe)), ...liste.filter((t) => !situe(t)).map((t) => ({
+			...t,
+			dist: "?",
+			pos_x: "",
+			pos_y: "",
+			pos_n: "",
+			vu_le: ""
+		}))].sort((a, b) => proies.has(b.id) - proies.has(a.id));
+	}
+	function gardeProies(paires) {
+		const ici = moi === null || moi === void 0 ? void 0 : moi.coteries.find((c) => c.id === coterie);
+		if (!ici || !paires) return;
+		ici.proies = paires;
+		if (choix === "proies") finChoix();
+		memorise("moi." + troll, moi);
+		rafraichit();
+		// Sa fiche est ouverte : elle suit, ou se ferme si ce n'est plus une proie
+		const id = fixee === null || fixee === void 0 ? void 0 : fixee.fiche.corps.proie;
+		if (!id) return;
+		if (paires.some((x) => x[0] === id)) montreFiche(fixee.fiche, montree, fixee);
+		else fermeBulle(true);
+	}
+	// Montré tout de suite, puis confirmé par le serveur ; refusé : on revient en arrière
+	const vueDesProies = () => "/api/extension/" + coterie + "/vue" + JSON.stringify({ proies: mesProies() });
+	let fileProies = Promise.resolve();
+	let dernierEnvoi = 0;
+	async function retireProie(quoi) {
+		const de = coterie;
+		const envoi = ++dernierEnvoi;
+		const avant = mesProies();
+		const montre = (paires) => {
+			const vue = demandes.get(vueDesProies());
+			const ici = moi === null || moi === void 0 ? void 0 : moi.coteries.find((c) => c.id === de);
+			if (!ici) return;
+			ici.proies = paires;
+			const cle = vueDesProies();
+			if (vue && !demandes.has(cle)) demandes.set(cle, vue.then((d) => !quoi.couleur || !(d === null || d === void 0 ? void 0 : d.proies) ? d : {
+				...d,
+				proies: d.proies.map((p) => {
+					var _p$echos;
+					return ((_p$echos = p.echos) === null || _p$echos === void 0 ? void 0 : _p$echos[quoi.echo]) ? {
+						...p,
+						echos: {
+							...p.echos,
+							[quoi.echo]: {
+								...p.echos[quoi.echo],
+								couleur: quoi.couleur
+							}
+						}
+					} : p;
+				})
+			}));
+			if (choix === "proies" && echoChasse && !paires.some((x) => x[2] === echoChasse.cle)) choisitProies(false);
+			gardeProies(paires);
+		};
+		const siennes = avant.filter((x) => x[2] === quoi.echo);
+		const autres = avant.filter((x) => x[2] !== quoi.echo);
+		montre(quoi.ordre ? [...autres, ...siennes.sort((a, b) => quoi.ordre.indexOf(a[0]) - quoi.ordre.indexOf(b[0]))] : quoi.couleur ? avant.map((x) => x[2] === quoi.echo ? [
+			x[0],
+			x[1],
+			x[2],
+			x[3] + quoi.couleur
+		] : x) : avant.filter((x) => x[2] !== quoi.echo || x[0] !== quoi.retire));
+		const suite = fileProies.then(() => appel("/api/extension/" + de + "/proies", quoi));
+		fileProies = suite.catch(() => {});
+		try {
+			const d = await suite;
+			if (coterie === de && envoi === dernierEnvoi) montre(d.proies);
+		} catch (e) {
+			if (coterie === de && envoi === dernierEnvoi) gardeProies(avant);
+			message = e.statut ? e.message : "SCIZ est injoignable.";
+			panneau();
+			ouvre(true);
+		}
+	}
+	let destinataires = null;
+	const pour = new Set();
+	let echoChasse = null;
+	const sortantes = new Set();
+	let envoi = false;
+	let erreurProie = "";
+	async function choisitProies(oui, cle) {
+		fermeBulle();
+		erreurProie = "";
+		echoChasse = destinataires = null;
+		pour.clear();
+		sortantes.clear();
+		if (choix === "proies") finChoix();
+		choisit(oui && "proies");
+		if (!oui) return;
+		const de = coterie;
+		try {
+			const d = await appel("/api/extension/" + de + "/proies");
+			if (coterie !== de || choix !== "proies") return;
+			destinataires = {
+				coterie: de,
+				...d
+			};
+			destinataires.liste = listePour(destinataires);
+			if (cle) return prendEcho(cle);
+		} catch (e) {
+			erreurProie = e.statut ? e.message : "SCIZ est injoignable.";
+		}
+		montreChoix();
+	}
+	// Modifier un écho existant : ses proies sont cochées d'office
+	function prendEcho(cle) {
+		echoChasse = destinataires.echos.find((e) => e.cle === cle) || null;
+		pour.clear();
+		sortantes.clear();
+		if (echoChasse) {
+			const { membres, groupes } = destinataires;
+			const siens = groupes.filter((g) => {
+				var _echoChasse$groupes;
+				return (_echoChasse$groupes = echoChasse.groupes) === null || _echoChasse$groupes === void 0 ? void 0 : _echoChasse$groupes.includes(g.id);
+			});
+			const ids = new Set(echoChasse.trolls);
+			const seuls = membres.filter((m) => ids.has(m.id) && !siens.some((g) => g.trolls.includes(m.id)));
+			for (const v of !siens.length && seuls.length === membres.length ? ["tous"] : [...siens.map((g) => "groupe:" + g.id), ...seuls.map((m) => "troll:" + m.id)]) pour.add(v);
+		}
+		destinataires.liste = listePour(destinataires);
+		for (const id of [...coches]) if (dejaDedans(id)) coches.delete(id);
+		finChoix();
+		montreChoix();
+		rafraichit();
+	}
+	// Toute la coterie, des groupes, des trõlls : autant de cases que l'on veut
+	function listePour({ membres: m, groupes: g }) {
+		const lus = [
+			["tous", "Toute la coterie"],
+			...g.map((x) => ["groupe:" + x.id, "Groupe " + x.nom]),
+			...m.map((x) => [
+				"troll:" + x.id,
+				x.nom,
+				" (" + x.id + ")" + (x.id === troll ? " (vous)" : "")
+			])
+		];
+		const plat = (x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+		const titre = el("summary", {});
+		const dit = () => {
+			const noms = lus.filter(([v]) => pour.has(v)).map(([, nom]) => nom);
+			titre.textContent = noms.length ? "Pour : " + noms.join(", ") : "Pour qui ?";
+			titre.title = noms.join(", ");
+		};
+		const cases = lus.map(([v, nom, numero]) => el("label", {}, el("input", {
+			type: "checkbox",
+			value: v,
+			onchange: (e) => {
+				pour[e.target.checked ? "add" : "delete"](v);
+				dit();
+				grise();
+				const b = barre.querySelector(".lance");
+				if (b) b.disabled = !pretProies();
+			}
+		}), nom + (numero || "")));
+		// « Toute la coterie » ou le reste ; un membre déjà compris dans un groupe coché est coché et grisé
+		const grise = () => {
+			const tous = pour.has("tous");
+			const compris = new Set(g.filter((x) => pour.has("groupe:" + x.id)).flatMap((x) => x.trolls.map((t) => "troll:" + t)));
+			for (const { firstChild: c } of cases) {
+				c.disabled = c.value === "tous" ? !tous && pour.size > 0 : tous || compris.has(c.value);
+				c.checked = tous || pour.has(c.value) || compris.has(c.value);
+				c.parentElement.style.opacity = c.disabled ? .5 : "";
+			}
+		};
+		dit();
+		grise();
+		return el("details", { className: "pour" }, titre, el("div", { className: "liste" }, el("input", {
+			type: "search",
+			placeholder: "Nom ou numéro",
+			ariaLabel: "Chercher un trõll ou un groupe",
+			oninput: (e) => {
+				const q = plat(e.target.value.trim());
+				for (const c of cases) c.hidden = !plat(c.textContent).includes(q);
+			}
+		}), ...cases));
+	}
+	const pretProies = () => (coches.size > 0 || !!echoChasse) && pour.size > 0 && !envoi;
+	async function lanceProies() {
+		const de = coterie;
+		envoi = true;
+		erreurProie = "";
+		montreChoix();
+		try {
+			const d = await appel("/api/extension/" + de + "/proies", {
+				mobs: [...coches].map((id) => ({
+					id,
+					nom: nomsCoches.get(id)
+				})),
+				pour: [...pour],
+				echo: echoChasse === null || echoChasse === void 0 ? void 0 : echoChasse.cle,
+				sans: [...sortantes]
+			});
+			envoi = false;
+			if (coterie !== de || choix !== "proies") return;
+			choisitProies(false);
+			return gardeProies(d.proies);
+		} catch (e) {
+			envoi = false;
+			erreurProie = e.statut ? e.message : "SCIZ est injoignable.";
+		}
+		montreChoix();
+	}
+	function barreProies() {
+		const annule = el("button", {
+			type: "button",
+			className: "second",
+			textContent: "Annuler",
+			onclick: () => choisitProies(false)
+		});
+		const erreur = erreurProie && el("b", {
+			role: "alert",
+			textContent: erreurProie
+		});
+		const n = coches.size;
+		const connus = (destinataires === null || destinataires === void 0 ? void 0 : destinataires.coterie) === coterie ? destinataires : null;
+		const quoi = n + " proie" + (n > 1 ? "s" : "");
+		return [
+			echoChasse && el("b", { textContent: "Écho de chasse " + nomEcho(echoChasse) }),
+			el("span", {
+				ariaLive: "polite",
+				textContent: echoChasse ? [n && quoi + " à ajouter", sortantes.size && sortantes.size + " à retirer"].filter(Boolean).join(", ") || "Cochez ou décochez des proies" : n ? quoi : "Cochez des monstres ou des trõlls hors coterie"
+			}),
+			connus === null || connus === void 0 ? void 0 : connus.liste,
+			erreur,
+			el("button", {
+				type: "button",
+				className: "lance",
+				textContent: envoi ? "Envoi en cours…" : echoChasse ? "Enregistrer" : "Lancer l'écho de chasse",
+				disabled: !pretProies(),
+				onclick: lanceProies
+			}),
+			annule
+		];
+	}
+	const STYLE_RETIRE = `.groupe th, .groupe td { background: none; border-top: 1px solid #33261c; text-align: left; } .groupe .proie { padding: 1px; margin: 0 6px 0 4px; } td .retire { margin-left: 4px; } .groupe .proie:hover, .groupe .proie:focus-visible { box-shadow: 0 0 0 2px rgba(34,26,21,.35); } .groupe.modifie { outline: 2px dashed #221a15; outline-offset: -2px; } .groupe small { margin-left: 8px; font-weight: normal; } .nom-groupe { border-bottom: 1px dotted currentColor; } button { cursor: pointer; font: inherit; } .retire { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; width: 24px; height: 24px; margin: -2px 0; padding: 0; border: 0; border-radius: 50%; background: none; color: #b00020; } .retire:hover, .retire:focus-visible { background: rgba(176,0,32,.14); } .retire:disabled { opacity: .4; } .rang { display: inline-flex; align-items: center; gap: 2px; margin: 0; padding: 0 2px; border: 0; background: none; color: #221a15; cursor: grab; touch-action: none; } tr.glisse { background: rgba(138,0,0,.14); cursor: grabbing; user-select: none; }`;
 	const VUE = {
+		// Sous la carte, pour les admins seulement : les autres ont leurs cibles dans les tableaux
+		async echos(demande) {
+			const cible = document.getElementById("monstres") || document.getElementById("trolls");
+			const efface = () => {
+				var _document$querySelect2;
+				return (_document$querySelect2 = document.querySelector("[data-sciz=\"echos\"]")) === null || _document$querySelect2 === void 0 ? void 0 : _document$querySelect2.remove();
+			};
+			if (!cible || !adminIci() || !mesProies().length) return efface;
+			const d = await demande("vue", { proies: mesProies() });
+			const ici = position();
+			return () => {
+				const proies = proiesVues(d);
+				if (!proies.size) return efface();
+				const vus = ["monstres", "trolls"].flatMap(refs).filter((id) => proies.has(id));
+				const n = new Set(mesProies().map((x) => x[2])).size;
+				avant(cible, "echos", JSON.stringify([
+					[...proies.values()].map((p) => [
+						cleProie(p),
+						p.etat,
+						p.pos_x,
+						p.pos_y,
+						p.pos_n,
+						p.vu_le,
+						p.echos.map((e) => [e.pour, e.groupes])
+					]),
+					choix === "proies" && (echoChasse === null || echoChasse === void 0 ? void 0 : echoChasse.cle),
+					vus,
+					ici && [
+						ici.x,
+						ici.y,
+						ici.n
+					],
+					coterie
+				]), STYLE_CASE + STYLE_BLOC + habit("monstres") + STYLE_RETIRE + "details { margin-bottom: 4px; }" + " @media (max-width: 700px) { thead { display: none; } table, tbody { display: block; } tr { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 5px 7px; border-top: 1px dotted #33261c; } td { display: block; padding: 0 !important; border: 0 !important; } td:empty { display: none; } tr:not(.groupe) td:first-child::before { content: \"à \"; } tr:not(.groupe) td:nth-child(2) { order: -1; } .x:not(:empty)::after, .y:not(:empty)::after { content: \" /\"; } .milieu { margin-right: -6px; } .groupe th { flex: 1; padding: 0; border: 0; background: none !important; } }", () => {
+					var _lit$echos;
+					return [el("details", {
+						open: (_lit$echos = lit("blocs", {}).echos) !== null && _lit$echos !== void 0 ? _lit$echos : true,
+						ontoggle: (e) => ecrit("blocs", {
+							...lit("blocs", {}),
+							echos: e.target.open
+						})
+					}, el("summary", {}, logo(), "Échos de chasse de la coterie (" + n + ")"), tableEchos(ici, proies))];
+				});
+			};
+		},
+		// Au-dessus des tableaux des monstres et des trõlls, pour les admins de la coterie
+		async chasse() {
+			return () => document.querySelectorAll("#monstres label.lbl-toggle, #trolls label.lbl-toggle").forEach((titre) => {
+				var _titre$querySelector, _moi$coteries$find3;
+				(_titre$querySelector = titre.querySelector("[data-sciz=\"chasse\"]")) === null || _titre$querySelector === void 0 ? void 0 : _titre$querySelector.remove();
+				if (!Array.isArray(moi === null || moi === void 0 || (_moi$coteries$find3 = moi.coteries.find((c) => c.id === coterie && c.admin)) === null || _moi$coteries$find3 === void 0 ? void 0 : _moi$coteries$find3.proies)) return;
+				const nom = choix === "proies" ? "Annuler l'écho de chasse" : "Lancer un écho de chasse";
+				const b = el("span", {}, el("button", {
+					type: "button",
+					className: "mh_form_submit",
+					title: nom,
+					ariaLabel: nom,
+					innerHTML: dessinPlein(ICONE_PROIES, 16),
+					style: "margin-left: 5px; padding: 1px 6px; vertical-align: middle; cursor: pointer;"
+				}));
+				b.dataset.sciz = "chasse";
+				b.addEventListener("click", (e) => {
+					e.preventDefault();
+					e.stopPropagation();
+					choisitProies(choix !== "proies");
+				});
+				titre.append(b);
+			});
+		},
 		async trolls(demande) {
 			if (!table("trolls")) return;
 			const ici = position();
-			const d = await demande("vue", {
+			const [d, dp] = await Promise.all([demande("vue", {
 				trolls: refs("trolls"),
 				...zone(ici)
-			});
+			}), mesProies().length ? demande("vue", { proies: mesProies() }) : null]);
 			if (!d) return;
 			return () => {
 				const connus = new Map(d.trolls.map((t) => [t.id, t]));
@@ -1221,7 +1962,9 @@
 					}, true))]);
 					else retire(caseNom(tr), "troll");
 				}
-				if (choix) colonneChoix();
+				const proies = proiesVues(dp);
+				marqueProies("trolls", proies);
+				if (choix) colonneChoix("trolls");
 				ajusteTrolls();
 				moiEnTete(d.trolls, ici);
 				if (!ici) return;
@@ -1230,12 +1973,13 @@
 					textContent: t.nom
 				});
 				// Ceux de la coterie où qu'ils soient, les autres dans la zone affichée
-				const absents = parDistance(ici, [...d.trolls, ...d.caches || []].filter((t) => !presents.has(t.id) && t.id !== troll && [
+				const ailleurs = [...d.trolls, ...d.caches || []].filter((t) => !presents.has(t.id) && t.id !== troll && [
 					t.pos_x,
 					t.pos_y,
 					t.pos_n
-				].every((v) => v !== null)));
-				const aCocher = choix && absents.some((t) => membres.has(t.id));
+				].every((v) => v !== null));
+				const absents = rangeBloc(ici, [...ailleurs, ...proiesAilleurs(proies, new Set([...presents, ...ailleurs.map((t) => t.id)]), true)], proies);
+				const aCocher = choix && absents.some((t) => choisissable(t.id));
 				bloc("trolls", "absents", "Trõlls non visibles dans votre vue (" + absents.length + ")", false, [
 					"Dist.",
 					"Réf.",
@@ -1243,50 +1987,47 @@
 					"Nom",
 					"Niv.",
 					"Race",
+					"Vu le",
 					"X",
 					"Y",
-					"N",
-					"Vu le",
-					"Position connue par",
-					"État"
+					"N"
 				], absents.map((t) => ({
 					cle: [...cleRang(t), cleTroll(t)],
+					proie: proies.get(t.id),
 					titre: t.last_profile_update_at ? "Profil du " + quand(t.last_profile_update_at) : "",
 					cases: [
 						t.dist,
 						t.id,
-						...aCocher ? [membres.has(t.id) ? coche(t) : ""] : [],
-						[pj(t), membres.has(t.id) ? el("span", {
+						...aCocher ? [choisissable(t.id) ? coche(t) : ""] : [],
+						nomComplet(pj(t), "troll", infosTroll(t), proies.get(t.id), membres.has(t.id) ? el("span", {
 							className: "marque",
 							textContent: "Coterie"
 						}) : el("span", {
 							className: "marque hors",
 							textContent: "Hors coterie"
-						})],
+						})),
 						t.niv,
 						t.race,
+						vuLe(t, !aCocher),
 						t.pos_x,
 						t.pos_y,
-						t.pos_n,
-						t.vu_le,
-						t.source,
-						infosTroll(t)
+						t.pos_n
 					]
 				})));
 			};
 		},
 		async monstres(demande) {
-			if (!lignes("monstres").length) return;
+			if (!table("monstres") || !lignes("monstres").length && !mesProies().length) return;
 			const noms = lignes("monstres").map((tr) => nomAge(nomDe(tr))).filter(Boolean);
 			const uniques = [...new Map(noms.map((n) => [n.join(" "), n])).values()].sort((a, b) => a.join() < b.join() ? -1 : 1);
 			const ici = position();
 			const flous = lignes("monstres").filter((tr) => estDeguise(nomDe(tr))).map(ref).sort((a, b) => a - b);
-			const d = await demande("vue", {
+			const [d, dp] = await Promise.all([demande("vue", {
 				monstres: uniques,
 				suivants: refs("monstres"),
 				...flous.length ? { flous } : {},
 				...zone(ici)
-			});
+			}), mesProies().length ? demande("vue", { proies: mesProies() }) : null]);
 			if (!d) return;
 			return () => {
 				const connus = new Set(d.monstres);
@@ -1317,49 +2058,70 @@
 					}
 					pose(caseNom(tr), "monstre", ref(tr) + "|" + (fiche || vrai ? n.join(" ") : "") + "|" + (maitre || "") + "|" + cleEtat, () => [ligne(vrai && el("b", { textContent: vrai[0] + (vrai[1] ? " [" + vrai[1] + "]" : "") + (etat || maitre ? " | " : "") }), etat, maitre ? (etat ? "| " : "") + "appartenant à " + maitre : null, lien(n, ref(tr), true))]);
 				}
+				const proies = proiesVues(dp);
+				marqueProies("monstres", proies);
+				const aCocher = choix === "proies";
+				if (aCocher) colonneChoix("monstres");
 				if (!ici) return;
-				// Le joueur a masqué les gowaps au-delà d'une case : ils ne sont pas invisibles pour autant
-				const caches = parDistance(ici, (d.caches || []).filter((m) => !presents.has(m.id) && !m.suivant && !estSuivant(m.nom))).filter((m) => m.dist <= 1 || !/gowap/i.test(m.nom) || !sansGowap());
-				bloc("monstres", "caches", "Monstres invisibles dans votre vue (" + caches.length + ")", false, [
+				const invisibles = (d.caches || []).filter((m) => !presents.has(m.id) && (peutSeCacher(m.nom) || proies.has(m.id)));
+				const loin = proiesAilleurs(proies, new Set([...presents, ...invisibles.map((m) => m.id)]), false).map((p) => {
+					const [nom, age] = nomAge(p.nom) || [p.nom];
+					return {
+						...p,
+						nom,
+						age
+					};
+				});
+				const etats = {
+					...Object.fromEntries(loin.map((p) => [p.id, p.etat])),
+					...d.blesses
+				};
+				const caches = rangeBloc(ici, [...invisibles, ...loin], proies);
+				bloc("monstres", "caches", (caches.every((m) => peutSeCacher(m.nom)) ? "Monstres invisibles dans votre vue (" : "Monstres invisibles et proies hors de vue (") + caches.length + ")", false, [
 					"Dist.",
 					"Réf.",
+					...aCocher ? [""] : [],
 					"Nom",
+					"Vu le",
 					"X",
 					"Y",
-					"N",
-					"Vu le",
-					"Position connue par",
-					"État"
-				], caches.map((m) => {
-					var _d$blesses2, _d$blesses3;
-					return {
-						cle: [...cleRang(m), blessure((_d$blesses2 = d.blesses) === null || _d$blesses2 === void 0 ? void 0 : _d$blesses2[m.id])[1]],
-						cases: [
-							m.dist,
-							m.id,
-							el("a", {
-								href: "javascript:PVM(" + Number(m.id) + ")",
-								textContent: m.nom + (m.age ? " [" + m.age + "]" : "")
-							}),
-							m.pos_x,
-							m.pos_y,
-							m.pos_n,
-							m.vu_le,
-							m.source,
-							ligne(blessure((_d$blesses3 = d.blesses) === null || _d$blesses3 === void 0 ? void 0 : _d$blesses3[m.id])[0], lien([m.nom, m.age], m.id))
-						]
-					};
-				}));
+					"N"
+				], caches.map((m) => ({
+					proie: proies.get(m.id),
+					cle: [
+						...cleRang(m),
+						blessure(etats[m.id])[1],
+						aCocher && [echoChasse === null || echoChasse === void 0 ? void 0 : echoChasse.cle, dejaDedans(m.id)],
+						maitres.get(m.id),
+						connus.has([m.nom, m.age].join(" "))
+					],
+					cases: [
+						m.dist,
+						m.id,
+						...aCocher ? [coche({
+							id: m.id,
+							nom: m.nom + (m.age ? " [" + m.age + "]" : "")
+						})] : [],
+						nomComplet(el("a", {
+							href: "javascript:PVM(" + Number(m.id) + ")",
+							textContent: m.nom + (m.age ? " [" + m.age + "]" : "")
+						}), "monstre", [ligne(blessure(etats[m.id])[0], maitres.has(m.id) ? (etats[m.id] ? "| " : "") + "appartenant à " + maitres.get(m.id) : null, lien([m.nom, m.age], m.id))], proies.get(m.id)),
+						vuLe(m, !aCocher),
+						m.pos_x,
+						m.pos_y,
+						m.pos_n
+					]
+				})));
 			};
 		},
 		// À côté des boutons de Mountyzilla, au-dessus du tableau : pour les admins de la coterie
 		async echo() {
 			const titre = document.querySelector("#trolls label.lbl-toggle");
 			return () => {
-				var _titre$querySelector, _moi$coteries$find;
-				titre === null || titre === void 0 || (_titre$querySelector = titre.querySelector("[data-sciz=\"echo\"]")) === null || _titre$querySelector === void 0 ? void 0 : _titre$querySelector.remove();
-				if (!titre || !(moi === null || moi === void 0 || (_moi$coteries$find = moi.coteries.find((c) => c.id === coterie)) === null || _moi$coteries$find === void 0 ? void 0 : _moi$coteries$find.admin)) return;
-				const nom = choix ? "Annuler l'écho" : "Laisser un écho à des trõlls";
+				var _titre$querySelector2, _moi$coteries$find4;
+				titre === null || titre === void 0 || (_titre$querySelector2 = titre.querySelector("[data-sciz=\"echo\"]")) === null || _titre$querySelector2 === void 0 ? void 0 : _titre$querySelector2.remove();
+				if (!titre || !(moi === null || moi === void 0 || (_moi$coteries$find4 = moi.coteries.find((c) => c.id === coterie)) === null || _moi$coteries$find4 === void 0 ? void 0 : _moi$coteries$find4.admin)) return;
+				const nom = choix === "trolls" ? "Annuler l'écho" : "Laisser un écho à des trõlls";
 				const b = el("span", {}, el("button", {
 					type: "button",
 					className: "mh_form_submit",
@@ -1372,7 +2134,7 @@
 				b.addEventListener("click", (e) => {
 					e.preventDefault();
 					e.stopPropagation();
-					choisit(!choix);
+					choisit(choix !== "trolls" && "trolls");
 				});
 				titre.append(b);
 			};
@@ -1383,7 +2145,7 @@
 			const cible = document.getElementById("monstres");
 			const ici = position();
 			if (!cible || !ici) return;
-			return () => avant(cible, "carte", String(coterie), STYLE_CASE + STYLE_BLOC + ".cadre { height: 780px; overflow: hidden; } @media (pointer: coarse) { .cadre { height: min(780px, 70vh); } } iframe { display: block; width: 125%; height: 125%; border: 0; transform: scale(.8); transform-origin: 0 0; } details { margin-bottom: 14px; }", () => {
+			return () => avant(document.querySelector("[data-sciz=\"echos\"]") || cible, "carte", String(coterie), STYLE_CASE + STYLE_BLOC + ".cadre { height: 780px; overflow: hidden; } @media (pointer: coarse) { .cadre { height: min(780px, 70vh); } } iframe { display: block; width: 125%; height: 125%; border: 0; transform: scale(.8); transform-origin: 0 0; } details { margin-bottom: 14px; }", () => {
 				const d = el("details", {}, el("summary", {}, logo(), "Carte"));
 				const montre = () => {
 					if (d.open && !d.querySelector("iframe")) d.append(el("div", { className: "cadre" }, el("iframe", {
@@ -1443,8 +2205,8 @@
 						"y",
 						"n"
 					].map((c) => {
-						var _tr$querySelector;
-						return Number((_tr$querySelector = tr.querySelector("td." + c)) === null || _tr$querySelector === void 0 ? void 0 : _tr$querySelector.textContent);
+						var _tr$querySelector2;
+						return Number((_tr$querySelector2 = tr.querySelector("td." + c)) === null || _tr$querySelector2 === void 0 ? void 0 : _tr$querySelector2.textContent);
 					}).join();
 					const venue = nomDe(tr) === "Sortie de Portail" && (d.sorties || []).find((v) => {
 						var _v$sortie;
@@ -1474,14 +2236,13 @@
 				bloc("lieux", "pieges", "Pièges connus de la coterie (" + pieges.length + ")", true, [
 					"Dist.",
 					"Réf.",
-					"Type",
-					"X",
-					"Y",
-					"N",
+					"Nom",
 					"MM",
 					"Dégâts",
-					"Posé par",
-					"Posé le"
+					"Posé ou vu",
+					"X",
+					"Y",
+					"N"
 				], pieges.map((p) => ({
 					cle: [
 						p.id,
@@ -1496,13 +2257,12 @@
 							className: "danger",
 							textContent: p.nom || "Piège à " + p.type
 						}),
-						p.pos_x,
-						p.pos_y,
-						p.pos_n,
 						p.mm,
 						p.degats,
-						p.vu_par ? "vu par " + p.vu_par : p.owner_nom,
-						p.vu_le ? "vu le " + p.vu_le : p.creation_datetime
+						p.vu_le ? "Vu" + (p.vu_par ? " par " + p.vu_par : "") + " le " + p.vu_le : "Posé" + (p.owner_nom ? " par " + p.owner_nom : "") + (p.creation_datetime ? " le " + p.creation_datetime : ""),
+						p.pos_x,
+						p.pos_y,
+						p.pos_n
 					]
 				})));
 			};
@@ -1526,10 +2286,10 @@
 	const etre = !estEvenements ? 0 : Number(new URLSearchParams(location.search).get("ai_IDPJ")) || (/^Play_/.test(page) ? troll : 0);
 	async function evenements(demande) {
 		const lus = [...document.querySelectorAll("#events tbody tr")].map((tr) => {
-			var _tr$querySelector2;
+			var _tr$querySelector3;
 			return {
 				tr,
-				...heure((_tr$querySelector2 = tr.querySelector("td.eventDate, td")) === null || _tr$querySelector2 === void 0 ? void 0 : _tr$querySelector2.textContent),
+				...heure((_tr$querySelector3 = tr.querySelector("td.eventDate, td")) === null || _tr$querySelector3 === void 0 ? void 0 : _tr$querySelector3.textContent),
 				ids: [...tr.querySelectorAll("a[href*=\"PVT(\"], a[href*=\"PVM(\"]")].map((a) => {
 					var _exec;
 					return Number((_exec = /\((\d+)\)/.exec(a.getAttribute("href"))) === null || _exec === void 0 ? void 0 : _exec[1]);
@@ -1574,19 +2334,19 @@
 	}
 	// ---------- Les échos, au-dessus des événements de la page d'accueil du jeu (lecture seule)
 	async function accueil() {
-		var _moi$coteries$find2;
+		var _moi$coteries$find5;
 		const table = page === "Play_news.php" && document.getElementById("events");
-		if (!table || !Number.isInteger(moi === null || moi === void 0 || (_moi$coteries$find2 = moi.coteries.find((c) => c.id === coterie)) === null || _moi$coteries$find2 === void 0 ? void 0 : _moi$coteries$find2.echos)) return;
+		if (!table || !Number.isInteger(moi === null || moi === void 0 || (_moi$coteries$find5 = moi.coteries.find((c) => c.id === coterie)) === null || _moi$coteries$find5 === void 0 ? void 0 : _moi$coteries$find5.echos)) return;
 		// « attend » : invisible tant que la page n'a pas dit qu'il y a au moins un écho
 		return () => avant(table, "echos", String(coterie), STYLE_CASE + STYLE_BLOC + "iframe { display: block; width: 100%; height: 0; border: 0; } details { margin: 10px 0; text-align: left; } .attend { height: 0; margin: 0; border: 0; overflow: hidden; visibility: hidden; }", () => {
 			const d = el("details", {}, el("summary", {}, logo(), "Échos"));
 			const montre = () => {
 				if (!d.open || d.querySelector("iframe")) return;
 				d.className = "attend";
-				d.append(cadreAccueil = el("iframe", {
+				d.append(cadreAccueil = ecoute(el("iframe", {
 					title: "Échos",
 					src: SCIZ + "/echos?lecture=1&c=" + coterie + "#" + new URLSearchParams({ j: jetons()[troll] })
-				}));
+				})));
 			};
 			d.addEventListener("toggle", () => {
 				ecrit("accueil", d.open);
@@ -1685,8 +2445,8 @@
 	function carte() {
 		const ici = position();
 		const limite = (id, defaut) => {
-			var _document$getElementB3;
-			const v = parseInt((_document$getElementB3 = document.getElementById(id)) === null || _document$getElementB3 === void 0 ? void 0 : _document$getElementB3.value, 10);
+			var _document$getElementB2;
+			const v = parseInt((_document$getElementB2 = document.getElementById(id)) === null || _document$getElementB2 === void 0 ? void 0 : _document$getElementB2.value, 10);
 			return v >= 0 ? v : defaut;
 		};
 		window.open(SCIZ + cheminCarte(limite("MZvueExtMaxH", ici === null || ici === void 0 ? void 0 : ici.vueH), limite("MZvueExtMaxV", ici === null || ici === void 0 ? void 0 : ici.vueV)), "_blank", "noopener");
@@ -1823,6 +2583,8 @@
     .outils a:hover, .outils button:hover { background: rgba(138,0,0,.14); }
     .outils .ferme, .outils .ferme:hover { font-size: 18px; line-height: 1; background: #8a0000; color: #fff; } .outils :focus-visible { outline: 3px solid #1c62b8; outline-offset: 1px; }
     #bulle p { margin: 0; } .titre { font-size: 13px; color: #8a0000; } small { display: block; margin-top: 6px; opacity: .8; white-space: pre-line; }
+    .echo-proie { margin-top: 8px; padding-top: 8px; border-top: 1px dotted #a3967a; } .echo-proie p { margin: 3px 0; white-space: pre-line; overflow-wrap: anywhere; }
+    .echo-proie button { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin: 2px 2px 0 0; padding: 0; border: 0; border-radius: 50%; background: none; color: #b00020; cursor: pointer; } .echo-proie button:hover:enabled, .echo-proie button:focus-visible { background: rgba(176,0,32,.14); } .echo-proie button:disabled { opacity: .3; cursor: default; }
     .champs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px 10px; margin-top: 6px; white-space: pre-line; overflow-wrap: anywhere; }
     .capas { margin-top: 6px; white-space: pre-line; } .capas summary { cursor: pointer; font-weight: bold; color: #8a0000; } .capas > div { margin-top: 5px; }
     .compare { width: 100%; margin-top: 6px; border-collapse: collapse; } .compare th, .compare td { text-align: left; padding: 0 8px 0 0; border-top: 1px dotted #a3967a; } .compare thead th { border: 0; }
@@ -1856,7 +2618,11 @@
     .invitation label { display: flex; align-items: center; gap: 6px; padding: 2px 0; } .invitation input { margin: 0; }
     .reponses { display: flex; gap: 6px; margin-top: 6px; } .reponses .grand.grand { margin: 0; } .reponses .grand:disabled { opacity: .5; }
     .grand + .grand { margin-top: 6px; } .second { background: #6b5a45 !important; }
+    #retrait { width: 340px; max-width: calc(100vw - 24px); padding: 12px; background: ${PARCHEMIN}; color: #221a15; border: 2px solid #33261c; border-radius: 6px; font-size: 13px; } #retrait::backdrop { background: rgba(0,0,0,.45); } #retrait p { margin: 6px 0 10px; } #retrait button:disabled { opacity: .5; }
     #barre { position: fixed; z-index: 2147483001; left: 50%; bottom: 44px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; align-items: center; max-width: calc(100vw - 16px); padding: 6px 9px; background: ${PARCHEMIN}; color: #221a15; border: 2px solid #33261c; border-radius: 6px; box-shadow: 0 3px 12px rgba(0,0,0,.45); font-size: 12px; }
+    #barre label { display: flex; align-items: center; gap: 4px; } #barre [role="alert"] { color: #8a0000; font-weight: bold; }
+    #barre .pour summary { max-width: 260px; padding: 3px 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: rgba(255,255,255,.45); border: 1px solid #33261c; border-radius: 4px; cursor: pointer; }
+    #barre .liste { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(100% + 4px); box-sizing: border-box; width: 250px; max-width: calc(100vw - 40px); max-height: min(320px, 55vh); overflow: auto; padding: 6px 9px; background: ${PARCHEMIN}; border: 2px solid #33261c; box-shadow: 0 3px 12px rgba(0,0,0,.45); border-radius: 6px; } #barre .liste label { padding: 3px 0; cursor: pointer; } #barre .liste label[hidden] { display: none; } #barre .liste input[type="search"] { box-sizing: border-box; width: 100%; margin-bottom: 4px; padding: 4px; font-size: 12px; }
     #barre button { padding: 4px 9px; border: 0; border-radius: 4px; background: #8a0000; color: #fff; font-size: 12px; cursor: pointer; } #barre button:disabled { opacity: .5; cursor: default; }
 ` }), chauve, boite, bulle, onglets, barre);
 	// Dans une page d'un autre site, sciz.fr n'a pas sa session : l'aperçu reçoit le jeton de lecture de l'extension,
@@ -1873,13 +2639,13 @@
 	};
 	// La position est gardée depuis le bord droit : elle reste bonne si la fenêtre change de largeur
 	function place() {
-		var _document$querySelect2;
+		var _document$querySelect3;
 		onglets.style.bottom = hautFixe("#footer") + "px";
 		hote.style.setProperty("--pied", onglets.style.bottom);
 		const p = lit("position." + page);
 		if (p) return dansEcran(chauve, innerWidth - p.droite, p.haut);
 		// Par défaut : en haut à droite, au-dessus de [Refresh] [Logout] ; à leur gauche s'il n'y a pas la place
-		const r = (_document$querySelect2 = document.querySelector("a[href$=\"TurnStart.php\"]")) === null || _document$querySelect2 === void 0 ? void 0 : _document$querySelect2.getBoundingClientRect();
+		const r = (_document$querySelect3 = document.querySelector("a[href$=\"TurnStart.php\"]")) === null || _document$querySelect3 === void 0 ? void 0 : _document$querySelect3.getBoundingClientRect();
 		const dessus = !r || r.top + scrollY >= TAILLE + 8;
 		dansEcran(chauve, dessus ? innerWidth : r.left - TAILLE - 10, r ? dessus ? r.top + scrollY - TAILLE - 4 : 4 : hautFixe("body > nav > .level1") + 4);
 	}
@@ -1946,14 +2712,14 @@
 		});
 		const tete = el("div", { className: "tete" }, el("span", { textContent: titre }), el("span", { className: "outils" }, lienSciz(chemin()), boutonReduire(() => reduit(f)), boutonFermer(() => ferme(f))));
 		// Sans « clipboard-write », le navigateur interdit à la page intégrée de copier (image de la carte, noms)
-		e.append(tete, el("div", { className: "cadre" }, el("iframe", {
+		e.append(tete, el("div", { className: "cadre" }, ecoute(el("iframe", {
 			title: titre,
 			allow: "clipboard-write",
 			src: SCIZ + chemin() + (trolls ? "&t=" + trolls.join() : "") + (echo ? "&e=" + echo : "") + "#" + new URLSearchParams({
 				j: jetons()[troll],
 				...secret()
 			})
-		})));
+		}))));
 		e.style.zIndex = ++dessus;
 		cadres.set(f.cle, e);
 		ombre.append(e);
@@ -2047,7 +2813,7 @@
 		if (trolls) {
 			oteCadre(cle);
 			creeCadre(f, trolls);
-		} else if (cadres.has(cle)) cadres.get(cle).querySelector("iframe").contentWindow.postMessage({ sciz_vise: echo || 0 }, SCIZ);
+		} else if (cadres.has(cle)) ditA(cadres.get(cle).querySelector("iframe"), { sciz_vise: echo || 0 });
 		else creeCadre(f, null, echo);
 		rouvre(f);
 	}
@@ -2099,6 +2865,8 @@
 	function montreChoix() {
 		const n = coches.size;
 		barre.hidden = !choix;
+		barre.ariaLabel = choix === "proies" ? "Écho de chasse" : "Trõlls choisis pour un écho";
+		if (choix === "proies") return metDans(barre, ...barreProies().filter(Boolean));
 		metDans(barre, el("span", {
 			ariaLive: "polite",
 			textContent: n ? n + " trõll" + (n > 1 ? "s" : "") + " coché" + (n > 1 ? "s" : "") : "Cochez des trõlls de votre coterie"
@@ -2118,7 +2886,7 @@
 		}));
 	}
 	function choisit(oui) {
-		if (choix && !oui) finChoix();
+		if (choix && choix !== oui) finChoix();
 		choix = oui;
 		coches.clear();
 		montreChoix();

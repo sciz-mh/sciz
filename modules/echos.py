@@ -13,6 +13,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
 import base64, datetime, re
+from modules import proies
 import modules.globals as sg
 
 MAX = 100             # échos par coterie
@@ -348,7 +349,8 @@ def enregistre_groupe(coterie, data):
         g = q.filter(EchoGroupe.id == data['id']).one_or_none() if type(data['id']) is int else None
         if g is None:
             raise ValueError('Ce groupe n\'existe plus.')
-        g.nom, g.trolls = nom, trolls
+        avant, g.nom, g.trolls = g.trolls, nom, trolls
+        proies.suit_groupe(coterie, g.id, avant, trolls)
     sg.db.session.commit()
 
 

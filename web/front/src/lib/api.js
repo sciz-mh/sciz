@@ -139,6 +139,8 @@ export const saveEcho = (cid, echo) => post('/echos/' + cid, echo)
 export const deleteEcho = (cid, id) => del(`/echos/${cid}/${id}`)
 export const ordreEchos = (cid, ids) => post(`/echos/${cid}/ordre`, ids)
 export const luEchos = (cid, ids) => post(`/echos/${cid}/lu`, ids)
+export const getProies = (cid) => get(`/echos/${cid}/proies`) // { membres, groupes, echos }
+export const lanceProies = (cid, chasse) => post(`/echos/${cid}/proies`, chasse) // { proies }
 export const saveEchoGroupe = (cid, groupe) => post(`/echos/${cid}/groupes`, groupe)
 export const deleteEchoGroupe = (cid, id) => del(`/echos/${cid}/groupes/${id}`)
 

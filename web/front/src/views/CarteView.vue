@@ -116,7 +116,7 @@
         <div ref="toile" class="toile">
           <CarteCanvas ref="canvas" v-model:vue="vue" v-model:zones="zones" :cases="cases" :trous="cats.includes('danger') ? trous : VIDE" :moi="donnees?.moi || null" :heure="(!commune && donnees?.heure) || null" :marques="marques" :trajet="trajet" :choix="choix" :liens="liensChoix" class="fill-height" @choisir="choisir" @double="doubleClic" />
           <CarteCalques v-if="calques" :zones="zones" :choisie="canvas?.choisie" :annulable="canvas?.peutAnnuler" :retablissable="canvas?.peutRetablir" @annuler="canvas.reprend(true)" @retablir="canvas.reprend(false)" @choisir="(i) => canvas.choisitZone(i)" @masquer="masque" @ranger="rangeCalque" @supprimer="(i) => { zones = zones.filter((_, j) => j !== i) }" @effacer="effaceOuvert = true" @fermer="calques = false" :style="placeCalques" @pointerdown="saisitCalques" />
-          <v-card v-if="choix && desktop" class="card-outlined detail" :style="place" @pointerdown="saisit"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" @zoom="approche" @aller="allerA" @montrer="va" @resultats="choix = resultats" /></v-card>
+          <v-card v-if="choix && desktop" class="card-outlined detail" :style="place" @pointerdown="saisit"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @chasser="(p) => { proie = p }" @trajet="poseTrajet" @zoom="approche" @aller="allerA" @montrer="va" @resultats="choix = resultats" /></v-card>
         </div>
         <div class="text-body-small text-medium-emphasis mt-2">
           <template v-if="donnees?.partiel">Alentours affichés, le reste de la carte se charge…</template>
@@ -129,7 +129,7 @@
     </div>
 
     <v-bottom-sheet v-if="!desktop" :model-value="!!choix" scrollable @update:model-value="choix = null">
-      <v-card v-if="choix" class="detail-mobile"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @trajet="poseTrajet" @zoom="approche" @aller="allerA" @montrer="va" @resultats="choix = resultats" /></v-card>
+      <v-card v-if="choix" class="detail-mobile"><CarteCase v-bind="detail" @fermer="choix = null" @marquer="ouvreDiplo" @chasser="(p) => { proie = p }" @trajet="poseTrajet" @zoom="approche" @aller="allerA" @montrer="va" @resultats="choix = resultats" /></v-card>
     </v-bottom-sheet>
     <!-- Résultats du filtre, ou éléments de la diplomatie en vue : un clic montre l'élément sur la carte -->
     <v-dialog :model-value="!!fenetre" max-width="560" scrollable @update:model-value="fenetre = null">
@@ -147,6 +147,7 @@
       </v-card>
     </v-dialog>
     <ConfirmDialog v-model="effaceOuvert" title="Effacer les annotations ?" :text="zones.length > 2 ? `Les ${zones.length - 1} zones et flèches de la carte seront effacées.` : 'La zone ou la flèche de la carte sera effacée.'" confirm="Effacer" @confirm="zones = zones.filter((z) => z.carte); effaceOuvert = false" />
+    <ProiesDialog v-if="donnees?.chasse && coterieId > 0" :coterie-id="coterieId" :proie="proie" @fermer="proie = null" />
     <DiplomatieDialog v-if="donnees && coterieId > 0" v-model="diploOuverte" :coterie-id="coterieId" :lignes="donnees.diplomatie" :admin="donnees.admin" :depart="diploDepart" @change="(l) => { donnees = { ...donnees, diplomatie: l } }" />
   </div>
 </template>
@@ -166,6 +167,7 @@ import CarteCalques from '../components/CarteCalques.vue'
 import CarteCanvas from '../components/CarteCanvas.vue'
 import CarteCase from '../components/CarteCase.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import ProiesDialog from '../components/ProiesDialog.vue'
 import DiplomatieDialog from '../components/DiplomatieDialog.vue'
 import CoterieSelect from '../components/CoterieSelect.vue'
 import TrajetPanel from '../components/TrajetPanel.vue'
@@ -280,7 +282,7 @@ async function charge () {
       if (d) { if (apercu) d.admin = false; applique(d) }
     }
     const d = await getCarte(coterieId.value, jours.value)
-    if (apercu) d.admin = false   // dans le jeu, la carte se lit seulement
+    if (apercu) d.admin = false   // dans le jeu, la carte se lit seulement (sauf les échos de chasse)
     if (moi !== tour) return
     dernieres.clear(); dernieres.set(cle, d)
     if (apercu) garde('coterie', cle, d)   // avant l'affichage, qui peut compléter la réponse
@@ -397,6 +399,7 @@ const marques = computed(() => {
   return out
 })
 const diploOuverte = ref(false)
+const proie = ref(null)   // { id, nom } de l'écho de chasse en cours
 // Fenêtre de liste : 'trouves' (filtre) ou 'diplo' (diplomatie en vue)
 const fenetre = ref(null)
 
@@ -507,13 +510,13 @@ const choisir = (c) => { resultats.value = null; choix.value = choix.value && !c
 const fond = computed(() => (n.value[0] === n.value[1] ? n.value[0] : donnees.value?.moi?.n ?? 0)) // profondeur proposée pour une case vide
 const detail = computed(() => {
   const c = choix.value
-  if (c.recherche) return { diplo: diplo.value, heure: donnees.value?.heure || '', coterieId: coterieId.value, choix: c, els: c.els }
+  if (c.recherche) return { diplo: diplo.value, chasse: !!donnees.value?.chasse && coterieId.value > 0, heure: donnees.value?.heure || '', coterieId: coterieId.value, choix: c, els: c.els }
   if (c.cases) {
     const cles = new Set(c.cases)
-    return { diplo: diplo.value, admin: !!donnees.value?.admin, heure: donnees.value?.heure || '', coterieId: coterieId.value, choix: c, els: affiches.value.filter((e) => !CAT[e.cat].danger && cles.has(cle(e.x, e.y))) }
+    return { diplo: diplo.value, chasse: !!donnees.value?.chasse && coterieId.value > 0, admin: !!donnees.value?.admin, heure: donnees.value?.heure || '', coterieId: coterieId.value, choix: c, els: affiches.value.filter((e) => !CAT[e.cat].danger && cles.has(cle(e.x, e.y))) }
   }
   const k = cle(c.x, c.y)
-  return { diplo: diplo.value, admin: !!donnees.value?.admin, heure: donnees.value?.heure || '', coterieId: coterieId.value, choix: choix.value, retour: !!resultats.value && !!c.element, els: cases.value.get(k)?.els || [], trous: (cats.value.includes('danger') && trous.value.get(k)) || null, fond: fond.value }
+  return { diplo: diplo.value, chasse: !!donnees.value?.chasse && coterieId.value > 0, admin: !!donnees.value?.admin, heure: donnees.value?.heure || '', coterieId: coterieId.value, choix: choix.value, retour: !!resultats.value && !!c.element, els: cases.value.get(k)?.els || [], trous: (cats.value.includes('danger') && trous.value.get(k)) || null, fond: fond.value }
 })
 function effaceRecherche () { recherche.value = ''; liste.value = []; nivMin.value = ''; nivMax.value = ''; familles.value = [] }
 

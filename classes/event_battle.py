@@ -12,7 +12,7 @@ from classes.tresor_private import TresorPrivate
 from classes.event import camouflage_perdu, evenements, Event, mouches_perdues, PIEGE, sortilege_texte, subir_evenements, suivre_course
 from classes.lieu_piege import Piege, retirer_pieges
 from classes.capa_meta import MetaCapa
-from sqlalchemy import event, inspect, and_, Column, Integer, String, Boolean, ForeignKey
+from sqlalchemy import text as sql, event, inspect, and_, Column, Integer, String, Boolean, ForeignKey
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
 from modules import zone
@@ -1134,6 +1134,8 @@ def upsert_targetted_beings(mapper, connection, target):
             sg.db.upsert(Mob(mort=mort, **obj))
         else:
             sg.db.upsert(Troll(**obj))
+        if mort:   # écho de chasse terminé ; effacé, car un mail en retard peut remettre « mort » à faux
+            connection.execute(sql('delete from sciz.echo_proie where mob_id = :m'), {'m': obj['id']})
     # Treasure
     if target.tresor_id is not None:
         if target.tresor_nom is not None:

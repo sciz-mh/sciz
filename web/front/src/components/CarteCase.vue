@@ -20,6 +20,7 @@
         <v-btn size="x-small" variant="tonal" @click="$emit('trajet', 'arrivee', element || { ...choix, n })">Aller ici</v-btn>
         </template>
         <template v-if="element">
+          <v-btn v-if="chassable(element)" size="x-small" variant="tonal" @click="$emit('chasser', proie(element))">Écho de chasse</v-btn>
           <v-btn v-for="m in marquables" :key="m.genre" size="x-small" variant="tonal" @click="$emit('marquer', m)">{{ m.label }}</v-btn>
           <v-btn v-if="fiche?.lien" size="x-small" variant="tonal" :href="fiche.lien" target="_blank" rel="noopener">MountyHall</v-btn>
           <v-btn v-if="events.length" size="x-small" variant="tonal" :to="{ path: '/voliere', query: { numero: element.id } }">Événements</v-btn>
@@ -42,6 +43,7 @@
           </span>
           <span class="n">{{ choix.cases ? `${e.x} / ${e.y} / ${e.n}` : `N ${e.n}` }}</span>
         </button>
+        <button v-if="chassable(e)" type="button" class="copie" title="Lancer un écho de chasse" :aria-label="'Lancer un écho de chasse : ' + complet(e)" @click="$emit('chasser', proie(e))"><v-icon :icon="mdiTarget" size="13" /></button>
         <button type="button" class="copie" title="Copier le nom complet" :aria-label="'Copier ' + complet(e)" @click="copyText(complet(e), 'Copié : ' + complet(e))"><v-icon :icon="mdiContentCopy" size="11" /></button>
         </div>
       </details>
@@ -78,7 +80,7 @@ const replies = reactive(new Set())
 <script setup>
 import { apercu } from '../lib/session'
 import { computed, ref, watch } from 'vue'
-import { mdiAlert, mdiArrowLeft, mdiClose, mdiContentCopy, mdiGhost } from '@mdi/js'
+import { mdiAlert, mdiArrowLeft, mdiClose, mdiContentCopy, mdiGhost, mdiTarget } from '@mdi/js'
 import TrollAvatar from './TrollAvatar.vue'
 import { CAT, STATUTS, anciennete, couleurDe, niveau, resume, vuParLe } from '../lib/carte'
 import { getCarteFiche, getEvents } from '../lib/api'
@@ -94,17 +96,20 @@ const props = defineProps({
   trous: { type: Number, default: null }, // fond du puits de météorite de la case
   diplo: { type: Function, required: true }, // élément -> ligne de diplomatie ou null
   admin: Boolean,
+  chasse: Boolean, // peut lancer un écho de chasse
   heure: { type: String, required: true }, // du chargement de la carte
   retour: Boolean, // on vient d'une liste de résultats
   fond: { type: Number, default: 0 }, // profondeur proposée pour un trajet depuis une case vide
 })
-defineEmits(['fermer', 'marquer', 'trajet', 'zoom', 'aller', 'montrer', 'resultats'])
+defineEmits(['fermer', 'marquer', 'trajet', 'zoom', 'aller', 'montrer', 'resultats', 'chasser'])
 // « Destination » et « Origine » d'un portail : on va voir l'autre bout
 const position = (k, v) => { const m = (k === 'Destination' || k === 'Origine') && v.match(/^(-?\d+) \/ (-?\d+) \/ (-?\d+)$/); return m ? { x: +m[1], y: +m[2], n: +m[3] } : null }
 
 const commune = computed(() => props.coterieId === COMMUNE.id)
 const depuis = (e) => (commune.value && e.vu < 1440 ? 'il y a moins de 24 h' : commune.value ? anciennete(e.vu) : vuParLe(props.heure, e)) // la carte communautaire ne dit que le jour
 const complet = (e) => `${e.nom}${e.age ? ` [${e.age}]` : ''}${e.tag ? ' ' + e.tag : ''} (${e.id})`
+const chassable = (e) => props.chasse && (e.genre === 'monstres' || (e.genre === 'trolls' && !e.membre))
+const proie = (e) => ({ id: e.id, nom: e.nom + (e.age ? ` [${e.age}]` : '') })
 const element = ref(null)
 const n = ref(props.fond)
 const fiche = ref(null)

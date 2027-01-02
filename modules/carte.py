@@ -262,6 +262,7 @@ def carte(coterie, user_id, jours=7, pres=None):
     out['liens'] = [[p['x'], p['y'], p['n'], p['xd'], p['yd'], p['nd'], p['id']] for p in portails(coterie) if p['sur']]
     out['pieges'] = [{'id': p['id'], 'nom': p['nom'], 'x': p['x'], 'y': p['y'], 'n': p['n'], 'coterie': p['coterie']} for p in _pieges(coterie, vue)]
     out['diplomatie'], out['statuts'], out['admin'] = diplomatie.liste(coterie.id), diplomatie.statuts(coterie.id), coterie.has_partage(user_id, True)
+    out['chasse'] = coterie.grouped and out['admin']   # peut lancer un écho de chasse, y compris depuis le jeu
     return out
 
 
@@ -579,6 +580,20 @@ def dans_zone(coterie, genre, x, y, n, h, v, jours=7):
     src = origines([(i, p[0], par[i], avec.get((i, par[i], p[0])), None) for i, p in vus.items()], vue)
     return [{'id': i, 'nom': d[i][0], **({'niv': d[i][1], 'race': d[i][2]} if genre == 'trolls' else {'age': d[i][1]}),
              'pos_x': p[1], 'pos_y': p[2], 'pos_n': p[3], 'vu_le': src[i][0], 'source': src[i][1]} for i, p in vus.items()]
+
+
+def positions_connues(coterie, ids, jours=7):
+    """{monstre ou trõll : dernière position vue par la coterie}"""
+    vue, starts = coterie_sharers(coterie)[2], share_starts(coterie)
+    out = {}
+    for genre in ('trolls', 'monstres') if vue and ids else ():
+        table, cle = VUS[genre]
+        rows = sg.db.session.execute(text(
+            'select %(c)s, viewer_id, pos_x, pos_y, pos_n, last_seen_at from sciz.%(t)s where %(c)s = any(:i) and viewer_id = any(:m) and last_seen_by = viewer_id '
+            'and last_seen_at > now() - make_interval(days => :j) and pos_x is not null and pos_y is not null and pos_n is not null' % {'t': table, 'c': cle}),
+            {'i': ids, 'm': list(vue), 'j': jours}).fetchall()
+        out.update({i: {'pos_x': p[1], 'pos_y': p[2], 'pos_n': p[3], 'vu_le': p[0].strftime('%d/%m %Hh%M')} for i, p in dernieres(rows, starts, []).items()})
+    return out
 
 
 def _fiche(titre, lignes, lien=None, blason=None):
