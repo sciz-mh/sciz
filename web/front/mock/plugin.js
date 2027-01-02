@@ -51,6 +51,25 @@ const CARTE = (() => {
   }
 })()
 
+// Styles de jeu : valeurs d'essai
+const CAPAS = { envoute: ['Rafale Psychique', 'Hypnotisme', 'Glue'], eclaire: ['Connaissance des Monstres', 'Pistage'], ombre: ['Camouflage', 'Invisibilité'], voyage: ['Déplacement Eclair', 'Téléportation'], trappe: ['Pistage'], support: ['Lancer de Potions', 'Mélange Magique'], booste: ['Armure Ethérée', 'Bulle Magique'], esquive: ['Bulle Anti-Magie'], pille: ['Identification des Trésors', 'Télékinésie'], protege: ['Hurlement Effrayant'] }
+const CLES = ['frappe', 'tank', 'esquive', 'protege', 'soin', 'envoute', 'eclaire', 'ombre', 'trappe', 'voyage', 'support', 'booste', 'pille']
+const STYLES_ESSAI = Object.fromEntries(CLES.map((k, i) => [k, { n: [744273, 80284, 30151, 1111, 15688, 3535, 5207, 928, 471, 14669, 1131, 3200, 3646][i], joueurs: [366, 371, 386, 207, 124, 268, 345, 181, 90, 364, 126, 210, 347][i], principal: [42, 42, 42, 16, 9, 44, 45, 38, 5, 60, 18, 30, 34][i],
+  capas: (CAPAS[k] || []).map((nom, j) => ({ nom, n: 900 - 300 * j })) }]))
+function coterieStats () {
+  const noms = ['Guldur (64130)', 'Cageux (92255)', 'Sisyphe (113073)', 'Gandalf (3)', 'Slayer (9280)', 'mormorod (82165)', 'And You Will Know My Name Is The Trõll (112873)']
+  const valeur = (i, k) => (k === 7 || (i * 7 + k * 5) % 6 === 0 ? 0 : ((i * 37 + k * 53) % 89) * (k < 2 ? 41 : k === 4 ? 9 : 1))
+  const rangees = CLES.map((_, k) => noms.map((nom, i) => ({ nom, i, n: valeur(i, k) })).filter((x) => x.n).sort((a, b) => b.n - a.n))
+  const simple = (k) => noms.slice(k % 4).map((nom, j) => ({ nom, n: 900 - 130 * j - 9 * k }))
+  const classements = Object.fromEntries(['degats', 'tues', 'encaisse', 'danse', 'miracule', 'gaffe', 'interpos', 'insultes', 'def_esq', 'pouv_resi', 'parees', 'objets', 'capas', 'px', 'mm', 'rm', 'pv1', 'soigne', 'sacrifie', 'esq', 'arm', 'reg', 'deg', 'att', 'vue', 'flash', ...Object.values(CAPAS).flat().map((c) => 'capa:' + c)].map((k, i) => [k, simple(i)]))
+  CLES.forEach((k, i) => { classements['style:' + k] = rangees[i].map(({ nom, n }) => ({ nom, n })) })
+  return {
+    periode: STATS.stats.periode, membres: noms.length, totaux: { def: 210, def_esq: 88, tues: 48, degats: 15230, subis: 8120, morts: 3, px: 912 }, classements,
+    styles: Object.fromEntries(CLES.map((k, i) => [k, { n: rangees[i].reduce((t, x) => t + x.n, 0), joueurs: rangees[i].length, principal: i % 3, capas: STYLES_ESSAI[k].capas }])),
+    profils: noms.map((nom, i) => ({ id: i, nom, styles: Object.fromEntries(CLES.map((k, j) => [k, rangees[j].findIndex((x) => x.i === i), rangees[j]]).filter(([, r]) => r >= 0).map(([k, r, l]) => [k, [l[r].n, r + 1, l.length]])) })),
+  }
+}
+
 // Comme le serveur : « depuis le début » n'a ni comparaison ni moyenne
 function statsDe (req, s) {
   if (!req.url.includes('gran=tout')) return s
@@ -230,8 +249,9 @@ const routes = [
   }],
   // Statistiques : toujours les mêmes, quelle que soit la période
   ['GET', /^\/stats\/trolls$/, () => [200, STATS.trolls]],
-  ['GET', /^\/stats$/, (req) => [200, statsDe(req, STATS.stats)]],
-  ['GET', /^\/mes-stats$/, (req) => [200, statsDe(req, STATS.moi)]],
+  ['GET', /^\/stats\/coterie\/(\d+)$/, () => [200, coterieStats()]],
+  ['GET', /^\/stats$/, (req) => [200, { ...statsDe(req, STATS.stats), actifs: 395, styles: STYLES_ESSAI }]],
+  ['GET', /^\/mes-stats$/, (req) => [200, { ...statsDe(req, STATS.moi), styles: { frappe: [1662, 182, 366], tank: [5, 350, 371], esquive: [12, 343, 386], protege: [4, 83, 207], soin: [631, 5, 124], envoute: [26, 45, 268], eclaire: [13, 149, 350], voyage: [22, 265, 364], trappe: [4, 20, 90], support: [15, 12, 126], booste: [9, 60, 210], pille: [20, 40, 347] } }]],
   ['DELETE', /^\/profil$/, () => [200, { message: 'Profil supprimé !' }]],
   ['GET', /^\/calls\/(\d+)$/, (req, res, [page]) => [200, { total: CALLS.length, depuis_toujours: CALLS.length + 1843, jours: 30, calls: CALLS.slice((page - 1) * 10, page * 10) }]],
   ['POST', /^\/mh_sp_call\/(\w+)$/, (req, res, [script]) => {

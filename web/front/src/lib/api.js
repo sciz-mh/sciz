@@ -152,6 +152,7 @@ export const codeDiscord = () => post('/discord/code')
 const periodeQuery = ({ gran, debut, types = [] }) => new URLSearchParams([['gran', gran], ...(debut ? [['debut', debut]] : []), ...types.map((t) => ['type', t])])
 export const getStats = (p) => get('/stats?' + periodeQuery(p))
 export const getMesStats = (p) => get('/mes-stats?' + periodeQuery(p))
+export const getStatsCoterie = (id, p) => get('/stats/coterie/' + id + '?' + periodeQuery(p))
 export const getStatsTrolls = () => get('/stats/trolls')
 
 // Administration (le serveur refuse tout autre trõll que le créateur)

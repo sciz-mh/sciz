@@ -9,8 +9,9 @@
 </template>
 
 <script setup>
-// v-model : { gran, debut } de la période choisie
+// v-model : { gran, debut } de la période choisie, retenue d'une visite à l'autre
 import { computed, ref, watch } from 'vue'
+import { retenu } from '../lib/prefs'
 import { GRANS, iso } from '../lib/stats'
 
 const FIRST_YEAR = 2021   // premier événement gardé en base
@@ -23,8 +24,10 @@ function monday (d) {
   return m
 }
 
-const gran = ref(model.value.gran)
-const jour = ref(iso(today))
+// debut null : la période en cours, qui avance donc toute seule le mois suivant
+const garde = retenu('stats.periode', { gran: model.value.gran, debut: null }, { valide: (p) => GRANS.some((g) => g.value === p?.gran) && (p.debut === null || (/^\d{4}-\d\d-\d\d$/.test(p.debut) && p.debut >= FIRST_YEAR + '-01-01' && p.debut <= iso(today))) })
+const gran = ref(garde.value.gran)
+const jour = ref((gran.value === 'jour' && garde.value.debut) || iso(today))
 const debut = ref(null)
 // Les périodes proposées, de la plus récente à la plus ancienne
 const options = computed(() => {
@@ -42,10 +45,14 @@ const options = computed(() => {
   }
   return list
 })
-watch(gran, () => { if (!['jour', 'tout'].includes(gran.value)) debut.value = options.value[0].value }, { immediate: true })
+if (!['jour', 'tout'].includes(gran.value)) debut.value = (options.value.find((o) => o.value === garde.value.debut) || options.value[0]).value
+watch(gran, () => { if (!['jour', 'tout'].includes(gran.value)) debut.value = options.value[0].value })
 watch([gran, debut, jour], () => {
   const d = gran.value === 'tout' ? '' : gran.value === 'jour' ? jour.value : debut.value
-  if (d !== null) model.value = { gran: gran.value, debut: d }
+  if (d === null) return
+  model.value = { gran: gran.value, debut: d }
+  const enCours = gran.value === 'jour' ? iso(today) : gran.value === 'tout' ? '' : options.value[0].value
+  garde.value = { gran: gran.value, debut: d === enCours ? null : d }
 }, { immediate: true })
 </script>
 

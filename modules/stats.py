@@ -204,6 +204,49 @@ select troll_id, jour, genre, left(nom, 150) as nom, sum(n) as n, sum(tues) as t
 ) z where nom is not null group by 1, 2, 3, 4
 """
 
+# Classements de l'onglet « Ma coterie » (genre « mesure » ; « gaffe » : PV infligés à un trõll, son numéro comme nom).
+# Potion ou parchemin lancé : le mail ne donne que des D3, comptés 2 PV chacun (leur moyenne).
+# Un malus compte pour la valeur de la notification, sans la multiplier par sa durée ;
+# dés pour Hypnotisme, Fracassage et Paralysie, points pour les autres.
+MALUS = {'esq': ('hypnotisme', r'ESQ[^-]{0,4}-(\d+)'), 'arm': ('fracassage', r'Arm[^-]{0,4}-(\d+)'), 'reg': ('rafale psychique', r'REG[^-]{0,4}-(\d+)'),
+         'deg': ('faiblesse passagère', r'DEG[^-]{0,4}-(\d+)'), 'att': ('siphon des âmes', r'ATT[^-]{0,4}-(\d+)'), 'vue': ('vue troublée', r'VUE[^-]{0,4}-(\d+)'),
+         'flash': ('flash aveuglant', r'Att[^-]{0,4}-(\d+)'), 'tour': ('paralysie', r'TOUR[^+]{0,4}\+(\d+)')}
+_MESURES = r"""
+with ev as materialized (
+    select id, owner_id, time, time::date as jour, mm, rm,
+        mail_subject like '%Utiliser une Potion%' as utilise,
+        mail_subject ~ 'Résultat (de la Potion|du Parchemin)\s*$' as effet   -- sur soi ; « de X » : utilisé par un autre
+    from sciz.event where time >= :a and time < :b and owner_id is not null and sciz_type in ('Combat', 'Déplacement')),   -- seuls mails avec MM ou RM
+c as (
+    select ev.id, ev.owner_id, ev.jour, lower(b.type) as type, b.soin, b.vie, b.def_id, b.capa_effet, b.deg,
+        b.att_id = ev.owner_id and b.def_id is distinct from ev.owner_id as agit,
+        b.def_id = ev.owner_id and b.att_id is distinct from ev.owner_id and not coalesce(b.vie <= 0, false) as survit,
+        coalesce(b.esq >= b.att, false) as esquive,
+        case when b.esq >= b.att then null else coalesce(b.pdv, b.deg) end as pv
+    from ev join sciz.event_battle b on b.id = ev.id)
+select owner_id as troll_id, jour, case when nom ~ '^\d+$' then 'gaffe' else 'mesure' end as genre, nom, sum(n) as n, 0 as tues, max(n) as maxi from (
+    select owner_id, jour, 'pv1' as nom, 1 as n from c where agit and pv = 1
+    union all select owner_id, jour, 'encaisse', pv from c where survit and pv > 0
+    union all select owner_id, jour, 'brut', greatest(deg, pv) from c where agit and pv > 0
+    union all select owner_id, jour, 'parees', 1 from c where survit and type like '%parée%' and not esquive   -- une attaque déjà esquivée compte dans def_esq
+    union all select owner_id, jour, 'objets', 1 from (select distinct owner_id, jour, time from ev where utilise or (effet and not exists (   -- l'effet seul : ancien mail, ou « Utiliser » non reçu
+        select 1 from ev u where u.utilise and u.owner_id = ev.owner_id and u.time between ev.time - interval '2 minutes' and ev.time + interval '2 minutes'))) o
+    union all select owner_id, jour, 'mm', mm from ev
+    union all select owner_id, jour, 'rm', rm from ev
+    union all select owner_id, jour, 'miracule', 1 from c where survit and pv > 0 and vie <= 10
+    union all select owner_id, jour, 'interpos', 1 from c where agit and type = 'interposition'
+    union all select owner_id, jour, 'insultes', 1 from c where agit and type ~ '^insultes.* efficace'
+    union all select owner_id, jour, 'soigne', 2 * substring(capa_effet from '(?i)PV[^-+]{0,4}\+(\d+) ?D3')::int from c where agit and def_id < 300000 and soin is null
+    union all select owner_id, jour, def_id::text, coalesce(pv, 2 * substring(capa_effet from '(?i)PV[^-+]{0,4}-(\d+) ?D3')::int) from c where agit and def_id < 300000
+    union all select owner_id, jour, 'soigne', soin from c where agit and soin > 0 and type like 'sacrifice%'
+    union all select c.owner_id, c.jour, 'sacrifie', substring(e.mail_body from 'perdu\s+(\d+)\s+Point')::int from c join sciz.event e on e.id = c.id where agit and type like 'sacrifice%'
+    union all select c.owner_id, c.jour, x.nom, substring(e.mail_body from x.motif)::int from c join sciz.event e on e.id = c.id
+        join (values ('reg', 'rafale psychique', 'malus de -(\d+) points?\s+pour'), ('att', 'siphon des âmes', 'nécrose\s+de\s+(\d+)\s+point')) as x(nom, debut, motif)
+        on starts_with(c.type, x.debut) where agit and coalesce(capa_effet, '') !~* '(REG|ATT)[^-]{0,4}-\d'   -- effet non lu à l'époque : il est dans le mail
+""" + ''.join("    union all select owner_id, jour, '%s', substring(capa_effet from '%s')::int from c where agit and type like '%s%%'\n" % (k, motif, t)
+             for k, (t, motif) in MALUS.items()) + """) z where n > 0 group by 1, 2, 4
+"""
+
 SOMMES = ('evts', 'px', 'tues', 'morts', 'degats', 'subis', 'soins', 'att', 'att_esq', 'def', 'def_esq',
           'sorts', 'sorts_resi', 'pouv', 'pouv_resi', 'dla_depassees')
 _COLS_TROLL = 'troll_id, jour, ' + ', '.join(SOMMES) + ', heures, max_coup, max_coup_nom, max_recu, max_recu_nom'
@@ -234,8 +277,9 @@ def remplir(session, tout=False, debut=None, frais=15):
         fin = min(debut + 14 * JOUR, auj + JOUR)
         p = {'a': debut, 'b': fin}
         session.execute(text("set local work_mem = '32MB'"))
-        for table, cols, sql in (('stat_troll', _COLS_TROLL, _TROLL), ('stat_troll_detail', _COLS_DETAIL, _DETAIL)):
-            session.execute(text('delete from sciz.%s where jour >= :a and jour < :b' % table), p)
+        for table, cols, sql in (('stat_troll', _COLS_TROLL, _TROLL), ('stat_troll_detail', _COLS_DETAIL, _DETAIL), ('stat_troll_detail', _COLS_DETAIL, _MESURES)):
+            if sql is not _MESURES:   # même table que _DETAIL, déjà vidée
+                session.execute(text('delete from sciz.%s where jour >= :a and jour < :b' % table), p)
             session.execute(text('insert into sciz.%s (%s) select %s from (%s) x' % (table, cols, cols, sql)), p)
         if fin > auj:
             now = datetime.datetime.now()
@@ -422,6 +466,103 @@ def serie(session, troll):
     return {'jours': r[0], 'debut': r[1].isoformat(), 'fin': r[2].isoformat()} if r else None
 
 
+# STYLES DE JEU : ce que chaque style additionne. « troll » : colonnes de stat_troll ; « mesure » et « capa » : noms de stat_troll_detail
+STYLES = {
+    'frappe': {'troll': 'degats'},
+    'tank': {'mesure': ['encaisse']},
+    'esquive': {'troll': 'def_esq + s.pouv_resi', 'mesure': ['parees'], 'capa': ['Bulle Anti-Magie']},
+    'protege': {'mesure': ['interpos', 'insultes'], 'capa': ['Hurlement Effrayant']},
+    'soin': {'mesure': ['soigne']},
+    'envoute': {'capa': ['Hypnotisme', 'Fracassage', 'Rafale Psychique', 'Faiblesse Passagère', 'Siphon des âmes', 'Vue Troublée', 'Flash Aveuglant', 'Paralysie', 'Glue', 'Baroufle']},
+    'eclaire': {'capa': ['Connaissance des Monstres', 'Analyse Anatomique', 'Vision lointaine', 'Vision Accrue']},
+    'ombre': {'capa': ['Camouflage', 'Invisibilité', 'Retraite', 'Voir le Caché']},
+    'trappe': {'capa': ['Construire un Piège', 'Pistage']},
+    'voyage': {'capa': ['Déplacement Eclair', 'Téléportation', 'Lévitation']},
+    'support': {'mesure': ['objets'], 'capa': ['Mélange Magique', 'Painthure de Guerre', 'Lancer de Potions', 'Réparation', 'Bidouille', 'Grattage', 'Concassage']},
+    'booste': {'capa': ['Augmentation des Dégâts', 'Augmentation de l´Attaque', 'Augmentation de l´Esquive', 'Accélération du Métabolisme', 'Armure Ethérée', 'Régénération Accrue', 'Bulle Magique']},
+    'pille': {'capa': ['Identification des Trésors', 'Identification des Champignons', 'Télékinésie']},
+}
+
+
+def profils(session, p, membres=''):
+    """{trõll: {style: [valeur, rang, nombre de pratiquants]}} sur les jours [:a, :b[ ; membres : jointure qui restreint les trõlls et leurs jours.
+    Le rang se compte parmi ceux qui pratiquent le style : un petit soigneur n'est pas comparé à ceux qui ne soignent jamais."""
+    noms = [(k, genre, nom) for k, v in STYLES.items() for genre in ('mesure', 'capa') for nom in v.get(genre, ())]
+    sql = ' union all '.join(["select s.troll_id, '%s' as style, s.%s as n from sciz.stat_troll s %s where s.jour >= :a and s.jour < :b" % (k, v['troll'], membres) for k, v in STYLES.items() if 'troll' in v]
+                             + ['select s.troll_id, x.style, s.n from sciz.stat_troll_detail s %s join unnest(cast(:sk as text[]), cast(:sg as text[]), cast(:sn as text[])) as x(style, genre, nom) '
+                                'on x.genre = s.genre and x.nom = s.nom where s.jour >= :a and s.jour < :b' % membres])
+    res = {}
+    for t, k, n, rg, sur in session.execute(text('select troll_id, style, sum(n), rank() over (partition by style order by sum(n) desc), count(*) over (partition by style) '
+                                                 'from (%s) x group by 1, 2 having sum(n) > 0' % sql), {**p, **dict(zip(('sk', 'sg', 'sn'), map(list, zip(*noms))))}):
+        res.setdefault(t, {})[k] = [int(n), rg, sur]
+    return res
+
+
+def principaux(profil):
+    """Styles d'un profil, du plus marqué au moins marqué : meilleure place parmi les pratiquants ; à égalité, le style le plus rare"""
+    return sorted(profil, key=lambda k: (profil[k][1] / profil[k][2], profil[k][2]))
+
+
+def resume_styles(ps, capas=()):
+    """{style: {total, pratiquants, principal : trõlls dont c'est le premier style, capas : utilisations de chacune}}"""
+    res = {k: {'n': 0, 'joueurs': 0, 'principal': 0, 'capas': []} for k in STYLES}
+    for nom, n in capas:
+        for k, v in STYLES.items():
+            if nom in v.get('capa', ()):
+                res[k]['capas'].append({'nom': nom, 'n': int(n)})
+    for p in ps.values():
+        for k, v in p.items():
+            res[k]['n'] += v[0]
+            res[k]['joueurs'] += 1
+        res[principaux(p)[0]]['principal'] += 1
+    return res
+
+
+ATTAQUES_MIN = 10   # attaques reçues pour que le taux d'esquive ait un sens
+
+
+def coterie(session, gran, debut, membres):
+    """Onglet « Ma coterie » : totaux et classements des membres {id: début de leur partage ou None}, chacun depuis le début de son partage"""
+    remplir(session)
+    session.execute(text('set local statement_timeout = 20000'))
+    m = {'i': list(membres), 'd': [d.date() if d else datetime.date(2000, 1, 1) for d in membres.values()]}
+    source = ' from sciz.%s s join unnest(cast(:i as int[]), cast(:d as date[])) as m(id, depuis) on m.id = s.troll_id and s.jour >= m.depuis and s.troll_id = any(:i) '
+    if gran == 'tout':
+        a, b = _midnight(session.execute(text('select min(jour)' + source % 'stat_troll'), m).scalar() or datetime.date.today()), datetime.datetime.now()
+    else:
+        a, b, _, _ = periods(gran, debut)
+    m.update(_ou(a, b, None)[1])
+    noms = {i: '%s (%d)' % (n, i) for i, n in session.execute(text('select id, nom from sciz.being where id = any(:i)'), m)}
+    cols, res, listes = ('tues', 'morts', 'degats', 'subis', 'px', 'def', 'def_esq', 'pouv_resi'), {}, {}
+    for r in session.execute(text('select s.troll_id, ' + ', '.join('sum(s.%s)' % c for c in cols) + source % 'stat_troll' + 'where s.jour >= :a and s.jour < :b group by 1'), m):
+        for c, n in zip(cols, r[1:]):
+            res[c] = res.get(c, 0) + int(n)
+            listes.setdefault(c, []).append((int(n), r[0]))
+        recues, esquives = int(r[6]), int(r[7])
+        if recues >= ATTAQUES_MIN:
+            listes.setdefault('danse', []).append((round(100 * esquives / recues), r[0], '(%d sur %d)' % (esquives, recues)))
+    for i, n in session.execute(text('select s.troll_id, sum(s.n)' + source % 'stat_troll_detail' + "where s.genre = 'gaffe' and s.nom = any(:v) and s.jour >= :a and s.jour < :b group by 1"), {**m, 'v': [str(i) for i in membres]}):
+        listes.setdefault('gaffe', []).append((int(n), i))
+    for i, nom, n in session.execute(text('select s.troll_id, s.nom, sum(s.n)' + source % 'stat_troll_detail' + "where s.genre = 'mesure' and s.jour >= :a and s.jour < :b group by 1, 2"), m):
+        listes.setdefault(nom, []).append((int(n), i))
+    brut = {i: n for n, i in listes.pop('brut', [])}
+    listes['degats'] = [(n, i, '(%d avant armure)' % brut[i]) if i in brut else (n, i) for n, i in listes.get('degats', [])]
+    usages = session.execute(text('select s.nom, s.troll_id, sum(s.n)' + source % 'stat_troll_detail' + "where s.genre = 'capa' and s.jour >= :a and s.jour < :b group by 1, 2 order by 3 desc, 2"), m).all()
+    capas, premiers = {}, {}
+    for nom, i, n in usages:
+        capas[nom] = capas.get(nom, 0) + int(n)
+        premiers.setdefault(nom, (i, int(n)))
+        listes.setdefault('capa:' + nom, []).append((int(n), i))
+    ps = profils(session, m, 'join unnest(cast(:i as int[]), cast(:d as date[])) as m(id, depuis) on m.id = s.troll_id and s.jour >= m.depuis and s.troll_id = any(:i)')
+    for i, profil in ps.items():
+        for k, v in profil.items():
+            listes.setdefault('style:' + k, []).append((v[0], i))
+    return {'periode': {'debut': a.isoformat(), 'fin': b.isoformat()}, 'membres': len(membres), 'totaux': res,
+            'styles': resume_styles(ps, sorted(capas.items(), key=lambda x: -x[1])), 'profils': [{'id': i, 'nom': noms.get(i, str(i)), 'styles': ps.get(i, {})} for i in membres],
+            'classements': {k: [{'nom': noms.get(x[1], str(x[1])), 'n': x[0], 'detail': ' ' + x[2] if len(x) > 2 else ''} for x in sorted(v, reverse=True) if x[0]] for k, v in listes.items()}
+            | {'capas': [{'nom': '%s : %s' % (c, noms.get(i, str(i))), 'n': n} for c, (i, n) in sorted(premiers.items(), key=lambda x: -x[1][1])]}}
+
+
 def page(session, gran, debut, types=None, troll=None):
     """Contenu de « Stats » (troll None) ou de « Mes stats » pour une période ; « tout » : depuis le début, sans comparaison ni moyenne"""
     remplir(session)
@@ -441,15 +582,18 @@ def page(session, gran, debut, types=None, troll=None):
         'tues': palmares(session, ['tue'], a, b, troll, nom=ESPECE), 'tueurs': palmares(session, ['tueur'], a, b, troll),
         'coup': record(session, 'max_coup', a, b, troll),
     }
+    jours = _ou(a, b, None)[1]
+    ps = profils(session, jours)
     if troll:
         total = session.execute(text('select coalesce(sum(evts), 0), min(jour) from sciz.stat_troll where troll_id = :t'), {'t': troll}).one()
         m = maitrises(session, troll)
         res.update(total={'n': int(total[0]), 'depuis': total[1].isoformat() if total[1] else None}, gibier=gibier(session, a, b, troll), recu=record(session, 'max_recu', a, b, troll),
                    capas=[{**c, 'maitrise': m.get(c['nom'])} for c in palmares(session, ['capa'], a, b, troll)], tous=_sommes(session, a, b),
-                   rangs=rangs(session, a, b, troll), serie=serie(session, troll))
+                   styles=ps.get(troll, {}), rangs=rangs(session, a, b, troll), serie=serie(session, troll))
     else:
         evt, mh = [c['n'] for c in res['courbe'][:-1]], moyenne_jour(session, gran, ['mh'])
-        res.update(evenements=[events(session, a, b, types), events(session, pa, pb, types), sum(evt), 0 if gran == 'tout' else len(evt)],
+        capas = [(c['nom'], c['n']) for c in palmares(session, ['capa'], a, b, limite=200)]
+        res.update(styles=resume_styles(ps, capas), actifs=len(ps), evenements=[events(session, a, b, types), events(session, pa, pb, types), sum(evt), 0 if gran == 'tout' else len(evt)],
                    appels_mh=[mh_calls(session, a, b), mh_calls(session, pa, pb), *mh],
                    ages=ages(session, a, b), cdm=palmares(session, ['cdm'], a, b), armes=palmares(session, ['capa', 'autre'], a, b, mesure='tues'))
     return res
@@ -469,5 +613,12 @@ if __name__ == '__main__':
     assert fenetre('mois', d(2026, 10, 20), d(2026, 12, 17)) == (d(2026, 10, 1), d(2026, 12, 1), 2)
     assert fenetre('annee', d(2021, 1, 1), d(2026, 12, 17)) == (d(2021, 1, 1), d(2026, 1, 1), 5)
     assert fenetre('semaine', d(2021, 1, 1), d(2026, 12, 17)) == (d(2026, 9, 21), d(2026, 12, 14), 12)
+    assert principaux({'frappe': [900, 50, 100], 'soin': [20, 5, 10], 'voyage': [3, 40, 40]}) == ['soin', 'frappe', 'voyage']   # à égalité, le plus rare
+    r = resume_styles({1: {'soin': [20, 1, 2]}, 2: {'soin': [5, 2, 2], 'frappe': [9, 1, 1]}}, [('Camouflage', 4)])
+    assert (r['soin']['n'], r['soin']['joueurs'], r['soin']['principal'], r['frappe']['principal'], r['ombre']['capas']) == (25, 2, 1, 1, [{'nom': 'Camouflage', 'n': 4}])
+    import re
+    for k, ex in (('esq', 'ESQ -40D6'), ('arm', 'concentration de 8 %.\n - Arm : -22D3.'), ('reg', 'REG -21'), ('deg', 'DEG : -11'), ('att', 'ATT -26'), ('vue', 'VUE : -9'),
+                  ('flash', 'Att : -9 | Esq : -9 | Vue : -9'), ('tour', 'TOUR +99D3 min')):
+        assert re.search(MALUS[k][1], ex)[1] == re.search(r'[-+](\d+)', ex)[1], k
     assert fenetre('jour', None) [2] == 0 and fenetre('mois', d(2026, 12, 3), d(2026, 12, 17))[2] == 0
     print('OK')

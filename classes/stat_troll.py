@@ -46,7 +46,7 @@ class StatTrollDetail(sg.sqlalchemybase):
     __table_args__ = (Index('stat_troll_detail_jour', 'jour'), Index('stat_troll_detail_troll', 'troll_id', 'jour'))
     troll_id = Column(Integer, nullable=False)
     jour = Column(Date, nullable=False)
-    # « capa » (compétence ou sortilège), « autre » (autre façon de frapper), « tue » (monstre [âge]), « tueur », « cdm »
+    # « capa » (compétence ou sortilège), « autre » (autre façon de frapper), « tue » (monstre [âge]), « tueur », « cdm », « mesure » et « gaffe » (classements de coterie)
     genre = Column(String(10), nullable=False)
     nom = Column(String(150), nullable=False)
     n = Column(Integer, nullable=False)

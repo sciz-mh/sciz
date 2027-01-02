@@ -1,5 +1,5 @@
-// Préférences locales (navigateur) : thème et dernière coterie consultée.
-import { reactive, watch } from 'vue'
+// Préférences locales (navigateur) : thème, dernière coterie consultée et filtres.
+import { reactive, ref, watch } from 'vue'
 
 export function read (key, fallback) {
   try {
@@ -8,6 +8,19 @@ export function read (key, fallback) {
   } catch {
     return fallback
   }
+}
+
+/** Filtre retenu d'une visite à l'autre. valide : écarte une valeur gardée qui n'existe plus ;
+ *  onglet : seulement jusqu'à la fermeture de l'onglet du navigateur (textes cherchés, qui cacheraient des données le lendemain) */
+export function retenu (cle, defaut, { valide = () => true, onglet = false } = {}) {
+  let v = defaut
+  try {
+    const brut = (onglet ? sessionStorage : localStorage).getItem('sciz.' + cle)
+    if (brut !== null) { const lu = JSON.parse(brut); if (valide(lu)) v = lu }
+  } catch { /* stockage refusé ou valeur illisible : réglage d'origine */ }
+  const r = ref(v)
+  watch(r, (x) => { try { (onglet ? sessionStorage : localStorage).setItem('sciz.' + cle, JSON.stringify(x ?? null)) } catch { /* stockage refusé */ } }, { deep: true })
+  return r
 }
 
 // Compatibilité avec l'ancienne interface : 'mode' valait 'light' ou 'dark' (chaîne brute)

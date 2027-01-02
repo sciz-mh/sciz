@@ -158,7 +158,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import CoterieSelect from '../components/CoterieSelect.vue'
 import Destinataires from '../components/Destinataires.vue'
 import { deleteEcho, deleteEchoGroupe, getEchos, luEchos, ordreEchos, saveEcho, saveEchoGroupe } from '../lib/api'
-import { CLE_ECHOS, chargeNonLus, coterieEchos, groups, loadGroups, nonLus } from '../lib/coteries'
+import { chargeNonLus, groupeEnCours, groups, loadGroups, nonLus, retient } from '../lib/coteries'
 import { notify } from '../lib/notify'
 import { apercu, brouillonApercu, session } from '../lib/session'
 
@@ -181,22 +181,16 @@ const occupe = ref(false)
 // Trõlls cochés dans la vue du jeu
 const choisis = String(route.query.t || '').split(',').map(Number).filter(Boolean)
 
-// Sans coterie dans l'adresse : la dernière consultée, sauf si un écho attend seulement ailleurs. Décidé à l'arrivée, pour
-// qu'un écho laissé entre-temps ne change pas la page sous les yeux du lecteur
-const choix = ref(null)
-let pret = false
-function choisit () {
-  const derniere = groups.coteries.find((x) => x.id === coterieEchos.value)
-  choix.value = (derniere && nonLus[derniere.id] ? derniere : groups.coteries.find((x) => nonLus[x.id]) || derniere || groups.coteries[0])?.id ?? null
-}
+// Coterie de l'adresse, sinon la coterie en cours ; les non lus des autres sont signalés dans la liste des coteries
 if (!apercu) {
-  Promise.all([loadGroups(), chargeNonLus().catch(() => {})]).then(() => { pret = true; choisit() }).catch((e) => { erreur.value = e.message })
-  watch(() => route.query.c, (c) => { if (c === undefined && pret) choisit() })
+  loadGroups().catch((e) => { erreur.value = e.message })
+  chargeNonLus().catch(() => {})
 }
 const coterieId = computed(() => {
   if (apercu) return Number(route.query.c)
-  return groups.coteries.find((x) => x.id === Number(route.query.c))?.id ?? choix.value
+  return groups.coteries.find((x) => x.id === Number(route.query.c))?.id ?? groupeEnCours.value
 })
+if (!apercu) watch([() => route.query.c, () => groups.loaded], ([c]) => { if (route.name === 'echos' && c !== undefined) retient(Number(c)) }, { immediate: true })
 
 const nomme = (t) => t.groupe ? 'Groupe ' + t.nom : `${t.nom} (${t.id})`
 const quand = (d) => d.replace(/^(\d+)-(\d+)-(\d+)T(\d+):(\d+)$/, '$3/$2/$1 à $4h$5')
@@ -213,7 +207,6 @@ watch(coterieId, async (c) => {
     if (ce !== tour) return
     r.value = d
     if (vise.value) montre(vise.value)
-    if (!apercu) { coterieEchos.value = c; localStorage.setItem(CLE_ECHOS, JSON.stringify(c)) }
     const repris = d.admin ? brouillonApercu : null
     if (choisis.length && d.admin) ouvre(repris && !repris.id ? { ...repris, general: false, trolls: d.membres.map((t) => t.id).filter((id) => choisis.includes(id)) } : null)
     else if (repris) ouvre(repris)

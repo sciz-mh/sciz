@@ -9,7 +9,35 @@
     <v-alert v-if="error" type="error" variant="tonal" class="mb-4">{{ error }}</v-alert>
 
     <template v-if="data">
-      <h2 class="section">SCIZ</h2>
+      <v-tabs v-model="partie" color="primary" density="comfortable" class="mb-4">
+        <v-tab value="styles" :prepend-icon="mdiShape">Styles de jeu</v-tab>
+        <v-tab value="combat" :prepend-icon="mdiSwordCross">Monstres et combat</v-tab>
+        <v-tab value="sciz" :prepend-icon="mdiChartBar">Activité</v-tab>
+        <v-tab value="trolls" :prepend-icon="mdiAccountGroup">Trõlls</v-tab>
+      </v-tabs>
+
+      <template v-if="partie === 'styles'">
+        <p class="mb-4">{{ fmt(data.actifs) }} trõll{{ data.actifs > 1 ? 's ont' : ' a' }} joué sur cette période. Chacun est <b>spécialiste</b> du style où il est le mieux placé parmi ceux qui le pratiquent.</p>
+        <StyleCards v-model="style" :styles="data.styles">
+          <template #default="{ stat }"><v-progress-linear :model-value="pct(stat.principal, data.actifs)" :max="plusGrand" color="primary" height="6" rounded class="my-1" /></template>
+        </StyleCards>
+        <v-card class="card-outlined pa-4 pa-sm-6 mt-3 detail">
+          <img :src="image(choisi.icone)" alt="" class="embleme">
+          <div>
+            <div class="titre">{{ choisi.pluriel }}</div>
+            <div class="devise">{{ choisi.devise }}</div>
+            <p class="mt-3">{{ choisi.quoi }}.</p>
+            <div class="d-flex flex-wrap ga-2 mt-3">
+              <v-chip variant="tonal">{{ fmt(s.joueurs) }} pratiquant{{ s.joueurs > 1 ? 's' : '' }} ({{ pct(s.joueurs, data.actifs) || 0 }} %)</v-chip>
+              <v-chip variant="tonal" color="primary">{{ fmt(s.principal) }} spécialiste{{ s.principal > 1 ? 's' : '' }} ({{ pct(s.principal, data.actifs) || 0 }} %)</v-chip>
+              <v-chip variant="tonal">{{ fmt(s.joueurs ? Math.round(s.n / s.joueurs) : 0) }} {{ choisi.unite }} en moyenne</v-chip>
+            </div>
+          </div>
+        </v-card>
+        <BarList v-if="s.capas.length" :key="style" class="mt-3" title="Leurs capacités préférées" note="Nombre d'utilisations, tous trõlls confondus." :items="s.capas" />
+      </template>
+
+      <template v-else-if="partie === 'sciz'">
       <div class="cards">
         <StatCard label="Événements" :stat="data.evenements" :sur="data.evenements[3]" v-bind="commun" class="wide">
           <template #action>
@@ -33,7 +61,10 @@
         <BarChart title="Quand jouent les trõlls ?" unit="DLA activées" :points="pointsHeures(data.heures)" note="DLA activées à chaque heure de la journée." />
       </div>
 
-      <h2 class="section">Monstres</h2>
+      </template>
+
+      <template v-else-if="partie === 'combat'">
+      <h2 class="section mt-0">Monstres</h2>
       <div class="cards">
         <StatCard label="Monstres tués" :stat="c.tues" :sur="data.moyenne_sur" v-bind="commun" />
         <StatCard label="Le plus tué" :value="data.tues[0]?.nom || 'Aucun'" :note="data.tues[0] ? fmt(data.tues[0].n) + ' tués' : ''" :loading="loading" />
@@ -55,11 +86,11 @@
         <StatCard v-for="t in taux" :key="t.label" v-bind="t" :loading="loading" />
       </div>
       <div class="duo"><BarList title="Ce qui tue le plus" note="Cibles tuées, monstres et trõlls." :items="data.armes" /></div>
+      </template>
     </template>
-    <v-progress-linear v-else-if="loading" indeterminate color="primary" />
+    <v-skeleton-loader v-else-if="loading" type="heading, image, article" />
 
-    <template v-if="trolls">
-      <h2 class="section">Trõlls</h2>
+    <template v-if="data && trolls && partie === 'trolls'">
       <div class="text-body-small text-medium-emphasis mb-3">Situation actuelle des inscrits, quelle que soit la période choisie.</div>
       <div class="cards">
         <StatCard label="Meurtres" :value="fmt(trolls.meurtres)" note="Total des inscrits dans MountyHall" />
@@ -87,23 +118,32 @@
 
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
+import { mdiAccountGroup, mdiChartBar, mdiShape, mdiSwordCross } from '@mdi/js'
 import StatCard from './StatCard.vue'
+import StyleCards from './StyleCards.vue'
 import BarList from './BarList.vue'
 import BarChart from './BarChart.vue'
 import { getStats, getStatsTrolls } from '../lib/api'
 import { EVENT_TYPES } from '../lib/events'
 import { image } from '../lib/images'
+import { retenu } from '../lib/prefs'
 import { fmt, pct, points, pointsHeures, range, jourLong } from '../lib/stats'
+import { STYLES, styleDe } from '../lib/styles'
 import { useStats } from '../lib/useStats'
 
 const props = defineProps({ periode: { type: Object, required: true } })
-const types = ref([])
+const types = retenu('stats.types', [], { valide: (l) => Array.isArray(l) && l.every((t) => EVENT_TYPES.some((e) => e.sciz === t)) })
 const { data, loading, error } = useStats(() => getStats({ ...props.periode, types: types.value }), [() => props.periode, types])
 // Période des chiffres affichés : elle ne change qu'avec eux
 const vue = ref(props.periode)
 watch(data, () => { vue.value = props.periode })
 const commun = computed(() => ({ gran: vue.value.gran, loading: loading.value }))
 const c = computed(() => data.value.chiffres)
+const partie = retenu('stats.globales.partie', 'styles', { valide: (p) => ['styles', 'combat', 'sciz', 'trolls'].includes(p) })
+const style = retenu('stats.style', 'soin', { valide: styleDe })
+const choisi = computed(() => styleDe(style.value))
+const s = computed(() => data.value.styles[style.value])
+const plusGrand = computed(() => Math.max(1, ...STYLES.map((x) => pct(data.value.styles[x.cle].principal, data.value.actifs) || 0)))
 
 const taux = computed(() => [
   ['Attaques esquivées par les trõlls', 'def_esq', 'def', 'attaques reçues'],
@@ -118,8 +158,8 @@ const taux = computed(() => [
 
 const trolls = ref(null)
 onMounted(() => { getStatsTrolls().then((r) => { trolls.value = r }).catch((e) => { error.value = e.message }) })
-const type = ref('Compétence')
-const race = ref('')
+const type = retenu('stats.capas', 'Compétence', { valide: (t) => ['Compétence', 'Sortilège'].includes(t) })
+const race = retenu('stats.race', '')
 const races = computed(() => [{ value: '', title: 'Toutes les races' }, ...trolls.value.races.filter((r) => r.connus).map((r) => ({ value: r.nom, title: r.nom }))])
 const connus = computed(() => trolls.value.races.reduce((s, r) => s + (!race.value || r.nom === race.value ? r.connus : 0), 0))
 const capas = computed(() => trolls.value.capas.filter((x) => x.type === type.value).map((x) => {
@@ -132,4 +172,9 @@ const capas = computed(() => trolls.value.capas.filter((x) => x.type === type.va
 .types { max-width: 170px; margin-top: -6px; margin-bottom: -6px; }
 .race { min-width: 170px; max-width: 200px; }
 .compare { min-height: 1.5em; }
+.detail { display: flex; align-items: center; gap: 24px; }
+.embleme { width: 96px; height: 96px; object-fit: contain; flex: none; }
+.titre { font-size: 1.8rem; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; }
+.devise { margin-top: 4px; opacity: 0.75; font-style: italic; }
+@media (max-width: 600px) { .detail { align-items: flex-start; gap: 14px; } .embleme { width: 52px; height: 52px; } .titre { font-size: 1.4rem; } }
 </style>

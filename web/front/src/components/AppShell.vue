@@ -117,7 +117,7 @@ import InvitationsDialog from './InvitationsDialog.vue'
 import { session } from '../lib/session'
 import { stopImpersonation } from '../lib/api'
 import { notify } from '../lib/notify'
-import { chargeNonLus, coterieEchos, groups, loadGroups, resumeEchos } from '../lib/coteries'
+import { chargeNonLus, groupeEnCours, groups, loadGroups, resumeEchos } from '../lib/coteries'
 import { image } from '../lib/images'
 import { prefs } from '../lib/prefs'
 import { iconeDuJour, nomDuJour, texteDateMh, texteProchainMundidey } from '../lib/calendrier'
@@ -134,7 +134,7 @@ const nomJour = nomDuJour()
 const bulleMh = texteProchainMundidey()
 
 // Rouge : dans la coterie choisie sur la page Échos ; bleu : dans une autre
-const echos = computed(() => resumeEchos(coterieEchos.value))
+const echos = computed(() => resumeEchos(groupeEnCours.value))
 const nav = computed(() => [
   { to: '/voliere', title: 'Volière', icon: mdiBat },
   { to: '/carte', title: 'Carte', icon: mdiMapOutline },

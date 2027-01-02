@@ -202,7 +202,7 @@ import EventRow from '../components/EventRow.vue'
 import { deleteEvent, getAdminCoteries, getEvents } from '../lib/api'
 import { EVENT_TYPES, normalizeEvent } from '../lib/events'
 import { TOUTES, groups, loadGroups, allMemberCoteries } from '../lib/coteries'
-import { prefs, REFRESH_OPTIONS } from '../lib/prefs'
+import { prefs, REFRESH_OPTIONS, retenu } from '../lib/prefs'
 import { copyText, notify } from '../lib/notify'
 import { dayKey, dayLabel, formatDateTime, wallToEpoch } from '../lib/time'
 import { image } from '../lib/images'
@@ -217,7 +217,7 @@ const refreshLabel = computed(() => {
 })
 
 const coterieId = ref(null)
-const parmi = ref(null) // administrateur : une coterie parmi toutes
+const parmi = retenu('voliere.parmi', null) // administrateur : une coterie parmi toutes
 const parmiListe = ref([])
 const items = ref([])
 const loading = ref(false)
@@ -225,9 +225,11 @@ const loaded = ref(false)
 const refreshing = ref(false)
 const done = ref(false)
 const error = ref(null)
-const search = ref('')
 const route = useRoute()
-const numero = ref(/^\d+$/.test(route.query.numero || '') ? route.query.numero : '') // ?numero= : depuis la carte ou le Trollarium
+// Un lien vers un trõll ou un événement précis ne reprend pas la recherche précédente, qui le cacherait
+const lien = route.query.numero !== undefined || route.query.avant !== undefined
+const search = lien ? ref('') : retenu('voliere.recherche', '', { onglet: true })
+const numero = lien ? ref(/^\d+$/.test(route.query.numero || '') ? route.query.numero : '') : retenu('voliere.numero', '', { onglet: true }) // ?numero= : depuis la carte ou le Trollarium
 const expanded = reactive(new Set())
 const incoming = ref([])
 const anchor = ref(null) // heure murale (ms) ou null

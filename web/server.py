@@ -688,11 +688,12 @@ def search_diplomatie():
 # STATISTIQUES
 @webapp.route('/api/stats', endpoint='get_stats', methods=('GET',))
 @webapp.route('/api/mes-stats', endpoint='get_stats', methods=('GET',))
+@webapp.route('/api/stats/coterie/<int:coterie>', endpoint='get_stats', methods=('GET',))
 @user_jwt_check
-def get_stats():
+def get_stats(coterie=None):
     """Statistiques d'une période (?gran=jour|semaine|mois|annee&debut=AAAA-MM-JJ), comparée à la précédente à durée égale,
     ou depuis le début (?gran=tout) :
-    tous les trõlls (?type=<sciz_type>, répétable, restreint les événements), ou celui qui est connecté."""
+    tous les trõlls (?type=<sciz_type>, répétable, restreint les événements), celui qui est connecté, ou les membres d'une de ses coteries."""
     gran, s = request.args.get('gran', 'mois'), sg.db.session
     if gran not in stats.MOYENNES:
         return jsonify(message='Période inconnue'), 400
@@ -702,6 +703,12 @@ def get_stats():
         return jsonify(message='Date invalide'), 400
     if not datetime.date(2000, 1, 1) <= debut <= datetime.date.today():
         return jsonify(message='Date hors de l\'historique'), 400
+    if coterie is not None:
+        c = s.get(Coterie, coterie)
+        if c is None or not c.has_partage(get_jwt_identity()):
+            return jsonify(message='Autorisation requise'), 401
+        events, starts = troll_lookup.coterie_sharers(c)[1], troll_lookup.share_starts(c)
+        return jsonify(stats.coterie(s, gran, debut, {i: starts[i] for i in events})), 200
     if request.path == '/api/mes-stats':
         return jsonify(stats.page(s, gran, debut, troll=int(get_jwt_identity()))), 200
     stats.fill_days(s)

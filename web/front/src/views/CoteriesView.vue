@@ -94,7 +94,7 @@ import { useDisplay } from 'vuetify'
 import { mdiPlus, mdiArrowLeft, mdiWifiOff } from '@mdi/js'
 import TrollAvatar from '../components/TrollAvatar.vue'
 import CoterieDetail from '../components/CoterieDetail.vue'
-import { groups, loadGroups } from '../lib/coteries'
+import { groups, loadGroups, retient } from '../lib/coteries'
 import { createGroup } from '../lib/api'
 import { prefs } from '../lib/prefs'
 import { notify } from '../lib/notify'
@@ -123,6 +123,8 @@ const current = computed(() => {
   return groups.invitations[0] || all.find((c) => c.id === prefs.coterieId) || groups.perso
 })
 const isInvitation = computed(() => !!current.value && groups.invitations.some((c) => c.id === current.value.id))
+
+watch([routeId, () => groups.loaded], ([id]) => { if (id !== null) retient(id) }, { immediate: true })
 
 // Coterie introuvable dans l'adresse : retour à la liste
 watch([routeId, () => groups.loaded], () => {

@@ -224,8 +224,8 @@ import { mdiArrowLeft, mdiEmailOutline, mdiMagnify, mdiShieldHalfFull, mdiSword 
 import CoterieSelect from '../components/CoterieSelect.vue'
 import TrollAvatar from '../components/TrollAvatar.vue'
 import { getTrollarium, getTrollariumEnnemis, getTrollariumMail, getTrollariumRaccourcis, searchTrollarium } from '../lib/api'
-import { allMemberCoteries, groups, loadGroups } from '../lib/coteries'
-import { read } from '../lib/prefs'
+import { allMemberCoteries, groups, loadGroups, retient } from '../lib/coteries'
+import { prefs } from '../lib/prefs'
 import { formatDateTime, wallMs } from '../lib/time'
 
 const route = useRoute()
@@ -238,15 +238,14 @@ const r = ref(null)
 const loading = ref(false)
 const erreur = ref('')
 const survol = ref(null)
-const CLE = 'sciz.trollariumCoterie'
 
 loadGroups().catch(() => {})
-// Coterie : celle de l'adresse, sinon la dernière choisie dans ce navigateur, sinon la première (0 : toutes, pour l'administrateur)
+// Coterie : celle de l'adresse, sinon la coterie en cours, sinon la première (0 : toutes, pour l'administrateur)
 const coterieId = computed(() => {
-  const c = route.query.c !== undefined ? Number(route.query.c) : read(CLE, null)
+  const c = route.query.c !== undefined ? Number(route.query.c) : prefs.coterieId
   return allMemberCoteries().some((x) => x.id === c) ? c : groups.coteries[0]?.id ?? groups.perso?.id ?? null
 })
-watch(coterieId, (c) => { if (c !== null) localStorage.setItem(CLE, JSON.stringify(c)) })
+watch([() => route.query.c, () => groups.loaded], ([c]) => { if (route.name === 'trollarium' && c !== undefined) retient(Number(c)) }, { immediate: true })
 
 let timer = null
 let seq = 0
