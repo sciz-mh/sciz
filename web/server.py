@@ -31,7 +31,7 @@ from flask_jwt_extended.exceptions import NoAuthorizationError
 from sqlalchemy import func, or_, and_, text
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from oauthlib.oauth2 import WebApplicationClient
-import datetime, gzip, json, re, sys, logging
+import datetime, gzip, html, json, re, sys, logging
 import modules.globals as sg
 import traceback
 
@@ -269,7 +269,7 @@ def authorize():
     # Update the current user (celui qui vient de se connecter, pas le dernier de la liste)
     _id = int(userinfo['sub'])
     user = sg.db.session.get(User, _id)
-    user.troll.nom = userinfo['nom']
+    user.troll.nom = html.unescape(str(userinfo['nom']))   # « &#337; » : accents rares, comme dans mh_caller
     user.troll.niv = userinfo['niveau']
     user.troll.race = userinfo['race']
     if userinfo['blason'].startswith('/MH_Blasons/'):
