@@ -189,6 +189,20 @@ def copy_properties(src, dst, names, with_none):
                 setattr(dst, n, v)
 
 
+def plus_recents(private, cle, session):
+    """Membres dont la fiche du même être (ou objet) a été vue après celle-ci"""
+    cls = type(private)
+    if private.last_seen_at is None:
+        return set()
+    with session.no_autoflush:
+        return {r[0] for r in session.query(cls.viewer_id).filter(getattr(cls, cle) == getattr(private, cle), cls.last_seen_at > private.last_seen_at)}
+
+
+def copie_partagee(src, dst, names, recents):
+    """Partage à un membre : sa position plus récente reste. Sinon un mail de combat ramènerait à l'ancienne, et la carte croirait l'être disparu"""
+    copy_properties(src, dst, [n for n in names if dst.viewer_id not in recents or n not in ('pos_x', 'pos_y', 'pos_n', 'last_seen_at')], False)
+
+
 CARACS = {'Attaque': 'ATT', 'Esquive': 'ESQ', 'Dégâts': 'DEG', 'Régénération': 'REG', 'Vue': 'VUE', 'Armure': 'ARM', 'Concentration': 'CONC', 'Fatigue': 'FAT'}
 
 

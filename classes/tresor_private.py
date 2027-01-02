@@ -111,6 +111,7 @@ class TresorPrivate(sg.sqlalchemybase):
         user = sg.db.session.get(User, self.viewer_id)
         if user is not None:
             now = datetime.datetime.now()
+            recents = sg.plus_recents(self, 'tresor_id', given_session or sg.db.session)
             for my_partage in user.partages_actifs:
                 # Sharing view
                 if my_partage.sharingView:
@@ -118,7 +119,7 @@ class TresorPrivate(sg.sqlalchemybase):
                         tresor_private = TresorPrivate(tresor_id=self.tresor_id, viewer_id=partage.user_id,
                                                        last_reconciliation_at=now,
                                                        last_reconciliation_by=self.viewer_id)
-                        sg.copy_properties(self, tresor_private, ['pos_x', 'pos_y', 'pos_n'], False)
+                        sg.copie_partagee(self, tresor_private, ['pos_x', 'pos_y', 'pos_n'], recents)
                         sg.db.upsert(tresor_private, given_session, False)
                 # Sharing Event
                 if my_partage.sharingEvents:
@@ -126,7 +127,7 @@ class TresorPrivate(sg.sqlalchemybase):
                         tresor_private = TresorPrivate(tresor_id=self.tresor_id, viewer_id=partage.user_id,
                                                        last_reconciliation_at=now,
                                                        last_reconciliation_by=self.viewer_id)
-                        sg.copy_properties(self, tresor_private, ['owner_id', 'pos_x', 'pos_y', 'pos_n', 'last_seen_at'], False)
+                        sg.copie_partagee(self, tresor_private, ['owner_id', 'pos_x', 'pos_y', 'pos_n', 'last_seen_at'], recents)
                         sg.db.upsert(tresor_private, given_session, False)
 
 

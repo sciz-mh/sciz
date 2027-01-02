@@ -372,13 +372,14 @@ class TrollPrivate(sg.sqlalchemybase):
         user = sg.db.session.get(User, self.viewer_id)
         if user is not None:
             now = datetime.datetime.now()
+            recents = sg.plus_recents(self, 'troll_id', given_session or sg.db.session)
             for my_partage in user.partages_actifs:
                 # Sharing view
                 if my_partage.sharingView:
                     for partage in my_partage.coterie.partages_actifs:
                         troll_private = TrollPrivate(troll_id=self.troll_id, viewer_id=partage.user_id,
                                                      last_reconciliation_at=now, last_reconciliation_by=self.viewer_id)
-                        sg.copy_properties(self, troll_private, ['pos_x', 'pos_y', 'pos_n'], False)
+                        sg.copie_partagee(self, troll_private, ['pos_x', 'pos_y', 'pos_n'], recents)
                         sg.db.upsert(troll_private, given_session, False)
                 # Sharing Event or Profile
                 if (my_partage.sharingEvents and self.viewer_id != user.id) or (my_partage.sharingProfile and self.viewer_id == user.id):
@@ -386,13 +387,13 @@ class TrollPrivate(sg.sqlalchemybase):
                         troll_private = TrollPrivate(troll_id=self.troll_id, viewer_id=partage.user_id,
                                                      last_reconciliation_at=now,
                                                      last_reconciliation_by=self.viewer_id)
-                        sg.copy_properties(self, troll_private,
+                        sg.copie_partagee(self, troll_private,
                                            ['pos_x', 'pos_y', 'pos_n', 'blessure', 'pdv', 'malus_arm', 'fatigue',
                                             'camouflage', 'invisible', 'immobile', 'terre', 'course', 'levite',
                                             'nb_att_sub', 'nb_parade_prog', 'nb_ctr_att_prog', 'nb_retraite_prog',
                                             'dir_retraite_prog', 'base_concentration', 'bonus_concentration_phy',
                                             'bonus_concentration_mag', 'last_sp4_update_at',
-                                            'last_seen_at', 'last_event_at'], False)
+                                            'last_seen_at', 'last_event_at'], recents)
                         if my_partage.sharingProfile:
                             sg.copy_properties(self, troll_private,
                                                ['pi', 'pi_disp', 'pa', 'next_dla', 'malus_poids_phy', 'malus_poids_mag'],

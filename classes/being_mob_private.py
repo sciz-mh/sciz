@@ -204,18 +204,19 @@ class MobPrivate(sg.sqlalchemybase):
         user = sg.db.session.get(User, self.viewer_id)
         if user is not None:
             now = datetime.datetime.now()
+            recents = sg.plus_recents(self, 'mob_id', given_session or sg.db.session)
             for my_partage in user.partages_actifs:
                 # Sharing view
                 if my_partage.sharingView:
                     for partage in my_partage.coterie.partages_actifs:
                         mob_private = MobPrivate(mob_id=self.mob_id, viewer_id=partage.user_id,
                                                  last_reconciliation_at=now, last_reconciliation_by=self.viewer_id)
-                        sg.copy_properties(self, mob_private, ['pos_x', 'pos_y', 'pos_n'], False)
+                        sg.copie_partagee(self, mob_private, ['pos_x', 'pos_y', 'pos_n'], recents)
                         sg.db.upsert(mob_private, given_session, False)
                 # Sharing Event
                 if my_partage.sharingEvents:
                     for partage in my_partage.coterie.partages_actifs:
                         mob_private = MobPrivate(mob_id=self.mob_id, viewer_id=partage.user_id,
                                                  last_reconciliation_at=now, last_reconciliation_by=self.viewer_id)
-                        sg.copy_properties(self, mob_private, ['owner_id', 'pos_x', 'pos_y', 'pos_n', 'last_seen_at'], False)
+                        sg.copie_partagee(self, mob_private, ['owner_id', 'pos_x', 'pos_y', 'pos_n', 'last_seen_at'], recents)
                         sg.db.upsert(mob_private, given_session, False)
